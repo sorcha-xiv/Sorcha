@@ -1,3 +1,4 @@
+using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 
@@ -25,6 +26,23 @@ internal static partial class StudioTheme
         if (!Cached.IconTexts.TryGetValue(icon, out var text))
             Cached.IconTexts[icon] = text = icon.ToIconString();
         return text;
+    }
+
+    // Draws the icon with its drawn shape centered on center. A glyph's text box (CalcTextSize: advance width by line
+    // height) is not where FontAwesome draws its shape, so centering the box left a row's remove X visibly off-center
+    // (owner's report, 2026-12-09); the glyph's own bounds are offsets from the text position at the font's size.
+    internal static unsafe void DrawIconCentered(ImDrawListPtr draw, FontAwesomeIcon icon, Vector2 center, uint color)
+    {
+        ImGui.PushFont(UiBuilder.IconFont);
+        var font = ImGui.GetFont();
+        var text = IconText(icon);
+        // ImGui's font owns the glyph; it lives as long as the font atlas, past this call.
+        var glyph = font.FindGlyph(text[0]);
+        var middle = glyph is null
+            ? ImGui.CalcTextSize(text) / 2f
+            : new Vector2(glyph->X0 + glyph->X1, glyph->Y0 + glyph->Y1) * (ImGui.GetFontSize() / font.FontSize / 2f);
+        draw.AddText(center - middle, color, text);
+        ImGui.PopFont();
     }
 
     // The text cut to fit the width, ending in "...". The game font has no ellipsis character.

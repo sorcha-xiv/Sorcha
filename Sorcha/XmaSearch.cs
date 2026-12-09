@@ -27,7 +27,7 @@ namespace Sorcha;
 // session whichever comes first. A mod whose page has no such file keeps its card for the session, marked as opening
 // on XMA, and is left out of later sessions until its creator updates it.
 // What reads found is kept on disk under online\xma: files.json (resolved mods in OnlineCatalog's format, named so
-// that OnlineLibrary does not list them on its own), not-one-click-2.json (mods without a one-click file, by version
+// that OnlineLibrary does not list them on its own), not-one-click-3.json (mods without a one-click file, by version
 // time) and pictures.json (each opened mod's first page picture with its version time, for the hover preview in later
 // sessions; OnlineLibrary keeps that picture itself under images\, named after its address).
 //
@@ -73,8 +73,8 @@ internal sealed partial class XmaSearch : IDisposable
     private const string FilesName = "files.json";
     // Renamed whenever a new kind of mod becomes one click (RetiredStateNames holds the old names), so the mods an old
     // file left out for having no one-click file are looked at again (EnsureLoaded deletes it).
-    private const string StateName = "not-one-click-2.json";
-    private static readonly string[] RetiredStateNames = ["state.json", "skipped.json", "unlisted.json", "left-out.json", "not-one-click.json"];
+    private const string StateName = "not-one-click-3.json";
+    private static readonly string[] RetiredStateNames = ["state.json", "skipped.json", "unlisted.json", "left-out.json", "not-one-click.json", "not-one-click-2.json"];
     // XMA's mod type for tattoos (TypeName), the one type whose loose textures Sorcha installs (TattooBuilder).
     private const int TattooType = 10;
     private const int AnimationType = 15;
@@ -254,8 +254,8 @@ internal sealed partial class XmaSearch : IDisposable
         {
             ModCategory.Hair => [4],
             ModCatalog.FaceParts => [3],
-            ModCategory.Body => [2, 12],
-            ModCategory.Skin => [2],
+            // Body Replacement (shapes and skins alike) and Character Scaling.
+            ModCatalog.BodyParts => [2, 12],
             // XMA's search knows gear but not its slot, so Clothes lists every kind of gear and its cards name their slots
             // (GearSlots). Piercings searches gear for the word (below).
             ModCategory.Clothing or ModCategory.Piercings => [1],
@@ -991,7 +991,7 @@ internal sealed partial class XmaSearch : IDisposable
 
     // XMA's mod types (clientHelpers.js) as Sorcha parts. Face and gear mods are placed by the words in their name and
     // affected items, with the rules installed mods use (ModCatalog): a sculpt is a Face mod that also reshapes every
-    // face part; anything else on the face is a HeadDetails mod. All of them list under Head > Face (ModCatalog.FaceParts).
+    // face part; anything else on the face is a HeadDetails mod. All of them list under Face (ModCatalog.FaceParts).
     internal static ModCategory Parts(int type, string text)
     {
         switch (type)
@@ -1105,7 +1105,7 @@ internal sealed partial class XmaSearch : IDisposable
         }
     }
 
-    // The ids of mods left out for having no one-click file (not-one-click-2.json), for /sorcha test hosts. Reads the disk on
+    // The ids of mods left out for having no one-click file (not-one-click-3.json), for /sorcha test hosts. Reads the disk on
     // first use, so not on the framework thread.
     internal string[] LeftOutIds()
     {
@@ -1171,7 +1171,7 @@ internal sealed partial class XmaSearch : IDisposable
         }
     }
 
-    // not-one-click-2.json: { id: version time } of mods without a one-click file. Older builds wrapped it as
+    // not-one-click-3.json: { id: version time } of mods without a one-click file. Older builds wrapped it as
     // { "Skipped": { ... } }.
     private static Dictionary<string, long> ReadState(string json)
     {
@@ -1408,7 +1408,8 @@ internal sealed partial class XmaSearch : IDisposable
             || QueryFor(ModCategory.Hair, string.Empty, string.Empty, " lost ark&x ", "time_edited")?.Path(1) != "/search?types=4&races=511&genders=0&nsfw=false&sortby=time_edited&sortorder=desc&page=1&basic_text=lost%20ark%26x&json=true"
             || QueryFor(ModCategory.Tattoos, "Male", "Au Ra", string.Empty, string.Empty)?.Path(1) != "/search?types=10&races=64&genders=1&nsfw=false&sortby=followers&sortorder=desc&page=1&json=true"
             || QueryFor(ModCategory.Hair, string.Empty, string.Empty, string.Empty, "views_today&x=1")?.Sort != "followers"
-            || QueryFor(ModCategory.Body, "Male", "Au Ra", string.Empty, "views_today")?.Key != "2,12|64|1||views_today"
+            || QueryFor(ModCatalog.BodyParts, "Male", "Au Ra", string.Empty, "views_today")?.Key != "2,12|64|1||views_today"
+            || QueryFor(ModCategory.Skin, string.Empty, string.Empty, string.Empty, string.Empty) is not null
             || QueryFor(ModCatalog.FaceParts, "Female", "Midlander", string.Empty, string.Empty)?.Key != "3|1|2||followers"
             || QueryFor(ModCategory.Chin, string.Empty, string.Empty, string.Empty, string.Empty) is not null
             || QueryFor(ModCategory.Clothing, string.Empty, "Hrothgar", string.Empty, string.Empty)?.Key != "1|256|0||followers"
@@ -1422,9 +1423,9 @@ internal sealed partial class XmaSearch : IDisposable
             || QueryFor(ModCategory.Clothing, "Female", string.Empty, string.Empty, string.Empty, bodyMod: "RUE+") is not { } tagged
             || tagged.Key != "1|0|2||followers|tag:rue"
             || tagged.Path(1) != "/search?types=1&races=511&genders=2&nsfw=false&sortby=followers&sortorder=desc&page=1&tags=rue&json=true"
-            || QueryFor(ModCategory.Body, "Female", string.Empty, string.Empty, string.Empty, bodyMod: "RUE+")?.Key != "2,12|0|2||followers")
+            || QueryFor(ModCatalog.BodyParts, "Female", string.Empty, string.Empty, string.Empty, bodyMod: "RUE+")?.Key != "2,12|0|2||followers")
             throw new InvalidOperationException("A body mod filter must send its tag on per-body parts only, and any race every race bit.");
-        if (QueryFor(ModCategory.Body, "Female", string.Empty, "rue+", string.Empty, nsfw: true) is not { } signedIn
+        if (QueryFor(ModCatalog.BodyParts, "Female", string.Empty, "rue+", string.Empty, nsfw: true) is not { } signedIn
             || signedIn.Key != "2,12|0|2|rue+|followers|nsfw"
             || signedIn.Path(2) != "/search?types=2%2C12&races=511&genders=2&sortby=followers&sortorder=desc&page=2&basic_text=rue%2B&json=true")
             throw new InvalidOperationException("A signed-in search must ask XMA for SFW and NSFW mods together (no nsfw), under its own key.");

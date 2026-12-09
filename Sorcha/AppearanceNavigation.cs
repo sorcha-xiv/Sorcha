@@ -11,32 +11,26 @@ internal sealed record AppearanceSection(string Name, FontAwesomeIcon Icon, Appe
 
 // The studio's left-rail sections, their categories, and the camera frame each category uses.
 //
-// Mods and the game's own options live apart. Mod sections follow what XIV Mod Archive tells apart, so Head is Face and
-// Hair only: one tab per facial feature would show the same Face mods under each name. The game's options live in the
-// Character section, so a mod list starts at the same height on every part.
+// Mods and the game's own options live apart. Mod sections follow what XIV Mod Archive tells apart, one list each, so
+// no mod section has tabs: Face holds every face part (one tab per facial feature showed the same Face mods under each
+// name) and Body holds shape and skin (XMA's skin mods are Body Replacement mods, so a Skin tab listed Shape's mods
+// again). The game's options live in the Character section, so a mod list starts at the same height on every part.
 internal static class AppearanceNavigation
 {
     private static readonly AppearanceSection[] ModSections =
     [
-        new("Head", FontAwesomeIcon.UserCircle,
-        [
-            new("Face", ModCatalog.FaceParts, CameraFrame.Face),
-            new("Hair", ModCategory.Hair, CameraFrame.Face),
-        ]),
+        new("Face", FontAwesomeIcon.UserCircle, [new("Face", ModCatalog.FaceParts, CameraFrame.Face)]),
+        new("Hair", FontAwesomeIcon.Cut, [new("Hair", ModCategory.Hair, CameraFrame.Face)]),
         // Body mods are mostly judged on chest details, so Body frames the upper body like Chest; a full-body fit leaves
-        // them too small to read. The wheel still zooms out for height. Shape shows the body bare, as Character > Body
-        // does, so armor does not hide the body being judged.
-        new("Body", FontAwesomeIcon.Male,
-        [
-            new("Shape", ModCategory.Body, CameraFrame.UpperBody, ShowsBareBody: true),
-            new("Skin", ModCategory.Skin, CameraFrame.UpperBody, ShowsBareBody: true),
-        ]),
+        // them too small to read. The wheel still zooms out for height. It shows the body bare, as Character > Body
+        // does, so armor does not hide the body or skin being judged.
+        new("Body", FontAwesomeIcon.Male, [new("Body", ModCatalog.BodyParts, CameraFrame.UpperBody, ShowsBareBody: true)]),
         // One list for every slot: XIV Mod Archive's search cannot filter gear by slot, and slot tabs that filter only
         // installed mods are not worth their row. A gear card's hover and details name its slots (GearSlots); installed
         // mods keep their slot categories, which all include Clothing.
         new("Clothes", FontAwesomeIcon.Tshirt, [new("Clothing", ModCategory.Clothing, CameraFrame.FullBody)]),
         new("Tattoos", FontAwesomeIcon.PaintBrush, [new("Designs", ModCategory.Tattoos, CameraFrame.FullBody, ShowsBareBody: true)]),
-        // Bare like Tattoos, and framed on the upper body like Body > Skin: clothes hide body piercings, and the face
+        // Bare like Tattoos, and framed on the upper body like Body: clothes hide body piercings, and the face
         // framing leaves them below the view.
         new("Piercings", FontAwesomeIcon.Ring, [new("Sets", ModCategory.Piercings, CameraFrame.UpperBody, ShowsBareBody: true)]),
         // Animation mods that replace an emote; a previewed one plays on the character (SorchaWindow.Emotes.cs).

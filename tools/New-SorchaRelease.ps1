@@ -1,10 +1,10 @@
 <#
 .SYNOPSIS
-Packages the current Release build for a custom Dalamud repository: latest.zip and repo.json.
+Checks the current Release build's latest.zip and writes repo.json for it.
 
 .DESCRIPTION
-Run tools\Invoke-SorchaValidation.ps1 -Live first. This script does not build, so it never hot-reloads the game.
-It refuses a package older than the source, and a package holding any file that is neither Sorcha's own nor a
+tools\Publish-Sorcha.ps1 runs it after tools\Invoke-SorchaValidation.ps1 -Live. This script does not build, so it
+never hot-reloads the game. It refuses a package older than the source, and a package holding any file that is neither Sorcha's own nor a
 library listed in Sorcha\THIRD-PARTY-NOTICES.md (the libraries come from the installed plugins, so a Penumbra or
 Glamourer update can add one).
 
@@ -12,7 +12,7 @@ repo.json is what players add in Dalamud (Settings, Experimental, Custom Plugin 
 <RepoUrl>/releases/download/v<version>/latest.zip and at the icon on the repository's main branch, so publishing
 means a GitHub release tagged v<version> holding latest.zip, and repo.json at the repository root, where this
 script writes it to be committed with the version change. <version> is <Version> in Sorcha.csproj; Dalamud
-offers an update only when it goes up. latest.zip is copied to OutputDirectory (.tmp\release by default).
+offers an update only when it goes up.
 
 .EXAMPLE
 .\tools\New-SorchaRelease.ps1 -RepoUrl https://github.com/owner/Sorcha
@@ -20,8 +20,7 @@ offers an update only when it goes up. latest.zip is copied to OutputDirectory (
 param(
     [Parameter(Mandatory)]
     [ValidatePattern('^https://github\.com/[\w.-]+/[\w.-]+$')]
-    [string]$RepoUrl,
-    [string]$OutputDirectory
+    [string]$RepoUrl
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,9 +28,6 @@ $root = Split-Path $PSScriptRoot -Parent
 $project = Join-Path $root 'Sorcha'
 $build = Join-Path $project 'bin\x64\Release\Sorcha'
 $zip = Join-Path $build 'latest.zip'
-if (-not $OutputDirectory) {
-    $OutputDirectory = Join-Path $root '.tmp\release'
-}
 
 if (-not (Test-Path -LiteralPath $zip)) {
     throw "No Release package at $zip. Run tools\Invoke-SorchaValidation.ps1 first."
@@ -91,9 +87,7 @@ $listing = [ordered]@{
     LastUpdate          = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 }
 
-New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
-Copy-Item -LiteralPath $zip -Destination (Join-Path $OutputDirectory 'latest.zip') -Force
 ConvertTo-Json -InputObject @($listing) -Depth 4 | Set-Content -LiteralPath (Join-Path $root 'repo.json') -Encoding utf8NoBOM
 
 $size = (Get-Item -LiteralPath $zip).Length / 1MB
-Write-Output ("Sorcha {0}: latest.zip ({1:N1} MB, {2} files) in {3}, repo.json for v{4} at the repository root" -f $version, $size, $entries.Count, $OutputDirectory, $release)
+Write-Output ("Sorcha {0}: latest.zip ({1:N1} MB, {2} files) checked, repo.json for v{3} at the repository root" -f $version, $size, $entries.Count, $release)

@@ -3,7 +3,7 @@
 The one validation command: formatting, offline checks, the Release build, and optionally the live checks.
 
 .DESCRIPTION
-Stops at the first failure. With -Live, a Release build that changed Sorcha.dll hot-reloads it in the running
+Stops at the first failure, and refuses to start while the studio is open in the game. With -Live, a Release build that changed Sorcha.dll hot-reloads it in the running
 game (Dalamud's dev-plugin auto-reload); the script waits for that reload, then runs tools\Invoke-SorchaHarness.ps1.
 An up-to-date build reloads nothing, so the checks then run against the already loaded DLL.
 Live checks need FFXIV running, logged in, outside GPose, with Chat 2's web interface on 127.0.0.1:9000.
@@ -28,6 +28,14 @@ function Invoke-Step([string]$Name, [scriptblock]$Command) {
     & $Command
     if ($LASTEXITCODE -ne 0) {
         throw "$Name failed."
+    }
+}
+
+# The Release build reloads Sorcha in the running game, which would end the player's studio session.
+if (Get-Process -Name ffxiv_dx11 -ErrorAction SilentlyContinue) {
+    $session = & (Join-Path $PSScriptRoot 'Get-SorchaLog.ps1') -Filter 'session\.(open|close) ' | Select-Object -Last 1
+    if ($session -match 'session\.open ') {
+        throw 'The studio is open in the game. Close Sorcha first.'
     }
 }
 

@@ -8,7 +8,7 @@ namespace Sorcha;
 // "bibo" also finds "bibo+". Clothes search counts: bibo 3,975, yab 2,783, rue 2,581, gen3 1,326, lavabod 1,221 (female),
 // tbse 2,898 (male); hr3 finds only 76 and is not offered, and an unknown tag finds none. A mod tagged for several bodies
 // matches each; one that names its body only in its title or description is missed. Only parts whose mods are made per
-// body take the filter (AppliesTo): Body > Shape is where a body mod is chosen, so it lists every body.
+// body take the filter (AppliesTo): Body is where a body mod is chosen, so it lists every body, skins included.
 internal static class BodyMods
 {
     // Name recognizes the body mod among installed mod names (Detect).
@@ -26,7 +26,7 @@ internal static class BodyMods
 
     public static readonly string[] Labels = [.. All.Select(body => body.Label)];
 
-    public static bool AppliesTo(ModCategory part) => part is ModCategory.Clothing or ModCategory.Skin or ModCategory.Tattoos;
+    public static bool AppliesTo(ModCategory part) => part is ModCategory.Clothing or ModCategory.Tattoos;
 
     // The XMA tag for a filter label; empty for Any or a label this version does not know.
     public static string TagFor(string label) => All.FirstOrDefault(body => body.Label == label)?.Tag ?? string.Empty;
@@ -74,7 +74,7 @@ internal static class BodyMods
             || Detect([], "Female") != string.Empty)
             throw new InvalidOperationException("The body filter must start on the one body mod of the character's gender, else Any.");
         if (TagFor("RUE+") != "rue" || TagFor(string.Empty) != string.Empty || TagFor("Unknown") != string.Empty
-            || !AppliesTo(ModCategory.Clothing) || AppliesTo(ModCategory.Body) || AppliesTo(ModCategory.Hair))
+            || !AppliesTo(ModCategory.Clothing) || AppliesTo(ModCatalog.BodyParts) || AppliesTo(ModCategory.Hair))
             throw new InvalidOperationException("Only per-body parts take the body filter, as its XMA tag.");
         string[] obsesso = ["[alee] Obsesso - LavaBod & LaRue", "[alee] Obsesso - Muse+", "[alee] Obsesso - Rue+", "[alee] Obsesso - Tre+", "[alee] Obsesso - YAB+"];
         if (FittingVersion(["[Pocky] Aviator Jacket Rue-Yab S-M-L", "[Pocky] Aviator Jacket TBSE X-Q-Z"], "RUE+") != 0

@@ -212,6 +212,7 @@ internal sealed partial class SorchaWindow
         lookPictureDue = null;
         lookPicturesTaken.Clear();
         staleTattoos.Clear();
+        FoldAllParts();
         ResetSlowPictures();
         nextConnectionAttemptFrame = 0;
         waitingForGpose = false;

@@ -5,7 +5,7 @@ namespace Sorcha;
 // /sorcha test hosts: a survey of where XIV Mod Archive mods without a one-click file keep their downloads, to tell
 // which hosts are worth an adapter. It always passes once it read pages; its result is the counts. It reads at most
 // HostSurveyMaxReads mod pages: first the mods
-// Sorcha left out of the player's lists (not-one-click-2.json), then the similar mods those pages list without any XMA
+// Sorcha left out of the player's lists (not-one-click-3.json), then the similar mods those pages list without any XMA
 // download, which are likely hosted elsewhere too. Mod pages only (robots.txt leaves /modid/ open and closes /search),
 // through XmaClient's queue, which spaces requests 1 s apart, plus HostSurveyGap: XMA sees one page every 3 s or more,
 // about four minutes for 80 pages. Three failed reads stop it. LinkHosts names each link's site; the trace gives, per

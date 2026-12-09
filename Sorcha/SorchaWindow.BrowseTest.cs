@@ -8,7 +8,7 @@ namespace Sorcha;
 // first pass pays one-time costs (first draw of each panel, first thumbnail loads), the second shows what every later
 // visit costs. It times every frame Sorcha draws on the way. A stop whose slowest frame passes SlowDrawMilliseconds is
 // traced; one that passes DroppedFrameMilliseconds fails the test. Every stop also checks the outfit
-// (SorchaWindow.BareBody.cs): hidden on Body > Shape, Body > Skin and Tattoos unless the player shows it, worn
+// (SorchaWindow.BareBody.cs): hidden on Body, Tattoos and Piercings unless the player shows it, worn
 // everywhere else, and never part of the look. Leaving Tattoos runs the same put-back as the shirt icon. The list's
 // scrollbar must not flip on and off at any stop (StableScroll). Record it with tools\Record-Sorcha.ps1 -Test browse
 // to see camera moves and card loading between stops.

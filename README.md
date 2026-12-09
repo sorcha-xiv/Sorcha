@@ -42,12 +42,12 @@ it is usually missing, and that tab then says so while your installed mods keep 
 - `/sorcha` opens the studio. Your character appears in GPose, facing you. The first time, Sorcha shows the notice
   under Disclaimer below and opens once you accept it.
 - Choose a section on the left and a part above the list. Each part lists mods in two tabs: XIV Mod Archive's mods for
-  that part, with gender, race and order filters, and your installed mods. Head has Face (sculpts, eyes, makeup and
-  every other face mod) and Hair, the two kinds XIV Mod Archive tells apart.
+  that part, with gender, race and order filters, and your installed mods. The parts follow what XIV Mod Archive tells
+  apart: Face (sculpts, eyes, makeup and every other face mod), Hair and Body (body mods, scaling and skins).
 - Character, under the mod sections, holds the game's own options, as in the character creator: Head (face, hair,
   eyes, nose, jaw, mouth, face paint), Body (race, clan, gender, height, bust size, skin) and Outfit (one row per
   equipment slot with the game's own gear and dyes, then Glasses). A face sculpt's details also offer the Face choice, since a sculpt replaces
-  one face, and a hair mod Sorcha can't match to a hairstyle offers the Hairstyle choice. Clothes, Skin and Tattoos also filter by body mod (Bibo+, Gen3, RUE+, YAB,
+  one face, and a hair mod Sorcha can't match to a hairstyle offers the Hairstyle choice. Clothes and Tattoos also filter by body mod (Bibo+, Gen3, RUE+, YAB,
   Lavabod or TBSE), since most of their mods fit only the body they were made for. It starts on the body mod your
   character uses when Sorcha recognizes exactly one for its gender, and it relies on the authors' tags on XIV Mod
   Archive, so a mod that names its body only in its title or description doesn't show under that filter. Rest the pointer on a card to see its picture larger (only while no details are open). Click a card to open its
@@ -84,7 +84,7 @@ it is usually missing, and that tab then says so while your installed mods keep 
   checkboxes it turns on by default show checked.
 - Character > Body has Clan beside Race; changing clan keeps every choice the new clan also offers, such as your
   hairstyle.
-- Body > Shape, Body > Skin, Tattoos, Piercings and Character > Body show your character without clothes, so body shape, skin,
+- Body, Tattoos, Piercings and Character > Body show your character without clothes, so body shape, skin,
   tattoos and piercings are easy to see; the shirt icon beside the panel's title shows your outfit again, and Sorcha remembers that choice. Only the
   view changes: a look you keep keeps your clothes, so a kept tattoo shows only where your outfit leaves skin bare.
 - Tattoos' Installed tab lists the tattoos that fit the body on screen, so a tattoo made for another race or body mod

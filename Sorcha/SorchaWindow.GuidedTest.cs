@@ -9,12 +9,14 @@ internal sealed partial class SorchaWindow
         Idle,
         WaitingForStudio,
         WaitingForBody,
-        WaitingForHead,
+        WaitingForFace,
         WaitingForLooksOpen,
         WaitingForLooksClosed,
         WaitingForEscape,
         WaitingForExit,
     }
+
+    private static readonly int GuidedBodySection = AppearanceNavigation.Locate(ModCatalog.BodyParts).Section;
 
     private GuidedTestStep guidedTestStep;
     private ulong guidedTestDeadline;
@@ -60,44 +62,44 @@ internal sealed partial class SorchaWindow
 
                 if (selectedSection != 0 || selectedCategory != 0)
                 {
-                    FailGuidedTest("Sorcha did not open on Head / Hair.");
+                    FailGuidedTest("Sorcha did not open on Face.");
                     return;
                 }
 
-                Trace("test.guided.default", true, "Head / Hair selected.");
+                Trace("test.guided.default", true, "Face selected.");
                 guidedTestStep = GuidedTestStep.WaitingForBody;
                 guidedTestDeadline = frame + LongTestTimeoutFrames;
-                chatGui.Print("[Sorcha guided] 1/5 PASS - Head / Hair is the default. Select Body.");
+                chatGui.Print("[Sorcha guided] 1/5 PASS - Face is the default. Select Body.");
                 break;
 
             case GuidedTestStep.WaitingForBody:
-                if (selectedSection != 1)
+                if (selectedSection != GuidedBodySection)
                     return;
                 if (selectedCategory != 0)
                 {
-                    FailGuidedTest("Body did not select its first category.");
+                    FailGuidedTest("Body did not select its list.");
                     return;
                 }
 
-                Trace("test.guided.body", true, "Body / Shape selected.");
-                guidedTestStep = GuidedTestStep.WaitingForHead;
+                Trace("test.guided.body", true, "Body selected.");
+                guidedTestStep = GuidedTestStep.WaitingForFace;
                 guidedTestDeadline = frame + LongTestTimeoutFrames;
-                chatGui.Print("[Sorcha guided] 2/5 PASS - Body / Shape selected. Select Head.");
+                chatGui.Print("[Sorcha guided] 2/5 PASS - Body selected. Select Face.");
                 break;
 
-            case GuidedTestStep.WaitingForHead:
+            case GuidedTestStep.WaitingForFace:
                 if (selectedSection != 0)
                     return;
                 if (selectedCategory != 0)
                 {
-                    FailGuidedTest("Head did not return to Hair.");
+                    FailGuidedTest("Face did not select its list.");
                     return;
                 }
 
-                Trace("test.guided.head", true, "Head returned to Hair.");
+                Trace("test.guided.face", true, "Face selected again.");
                 guidedTestStep = GuidedTestStep.WaitingForLooksOpen;
                 guidedTestDeadline = frame + LongTestTimeoutFrames;
-                chatGui.Print("[Sorcha guided] 3/5 PASS - Head returned to Hair. Open Saved looks.");
+                chatGui.Print("[Sorcha guided] 3/5 PASS - Face selected again. Open Saved looks.");
                 break;
 
             case GuidedTestStep.WaitingForLooksOpen:
@@ -107,14 +109,14 @@ internal sealed partial class SorchaWindow
                 Trace("test.guided.looks-open", true, "Saved looks opened.");
                 guidedTestStep = GuidedTestStep.WaitingForLooksClosed;
                 guidedTestDeadline = frame + LongTestTimeoutFrames;
-                chatGui.Print("[Sorcha guided] 4/5 PASS - Saved looks opened in the inspector. Select Head.");
+                chatGui.Print("[Sorcha guided] 4/5 PASS - Saved looks opened in the inspector. Select Face.");
                 break;
 
             case GuidedTestStep.WaitingForLooksClosed:
                 if (selectedSection != 0)
                     return;
 
-                Trace("test.guided.looks-close", true, "Saved looks returned to Head navigation.");
+                Trace("test.guided.looks-close", true, "Saved looks returned to Face.");
                 guidedTestStep = GuidedTestStep.WaitingForEscape;
                 guidedTestDeadline = frame + LongTestTimeoutFrames;
                 chatGui.Print("[Sorcha guided] Saved looks closed. Press Escape to verify cleanup.");

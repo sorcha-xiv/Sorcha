@@ -7,9 +7,11 @@ namespace Sorcha;
 // robots.txt closes /api/ and /file; Sorcha uses the public endpoints the post page uses, and if Patreon objects, this
 // source is removed.
 //
-// Forms read: https://www.patreon.com/posts/<slug>-<id> and /posts/<id> (also on patreon.com, any query). A creator's
-// page names no post, so it is not read. Address writes https://www.patreon.com/posts/<id>, with #media-<media id> when
-// it names one attachment of the post. Post links are public and carry no key, but the download addresses the post
+// Forms read: https://www.patreon.com/posts/<slug>-<id> and /posts/<id>, and the same under a creator's name,
+// /<creator>/posts/<slug>-<id>, which is the address Patreon itself now gives a post (its API's url, 2026-12-09: post
+// 173996693 on /LStudioStore/posts/), also on patreon.com, any query. A creator's page names no post, so it is not
+// read. Address writes https://www.patreon.com/posts/<id>, with #media-<media id> when it names one attachment of the
+// post. Post links are public and carry no key, but the download addresses the post
 // gives are signed and are never logged or kept.
 internal sealed record PatreonLink(string PostId, string MediaId = "")
 {
@@ -19,6 +21,7 @@ internal sealed record PatreonLink(string PostId, string MediaId = "")
     private const string FileHostSuffix = ".patreonusercontent.com";
     private const string MediaPrefix = "#media-";
     private const int MaxIdLength = 20;
+    private const int MaxCreatorLength = 64;
 
     public string Address => $"https://{Host}/posts/{PostId}{(MediaId.Length > 0 ? MediaPrefix + MediaId : string.Empty)}";
 
@@ -34,7 +37,13 @@ internal sealed record PatreonLink(string PostId, string MediaId = "")
             || uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || uri.UserInfo.Length > 0
             || uri.Host.ToLowerInvariant() is not (Host or "patreon.com"))
             return null;
-        if (uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries) is not ["posts", var slug])
+        var slug = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries) switch
+        {
+            ["posts", var bare] => bare,
+            [var creator, "posts", var named] when IsCreator(creator) => named,
+            _ => null,
+        };
+        if (slug is null)
             return null;
         var id = slug[(slug.LastIndexOf('-') + 1)..];
         var media = uri.Fragment.StartsWith(MediaPrefix, StringComparison.Ordinal) ? uri.Fragment[MediaPrefix.Length..] : string.Empty;
@@ -52,6 +61,11 @@ internal sealed record PatreonLink(string PostId, string MediaId = "")
 
     public static bool IsId(string text) => text.Length is > 0 and <= MaxIdLength && text.All(char.IsAsciiDigit);
 
+    // A creator's name in a post address: letters, digits and underscores. "api" is Patreon's API, not a creator.
+    private static bool IsCreator(string text)
+        => text.Length is > 0 and <= MaxCreatorLength && text.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')
+            && !text.Equals("api", StringComparison.OrdinalIgnoreCase);
+
 #if DEBUG
     public static void SelfCheck()
     {
@@ -63,12 +77,17 @@ internal sealed record PatreonLink(string PostId, string MediaId = "")
             || Parse(post.WithMedia("335842800").Address) is not { PostId: "86856657", MediaId: "335842800" } withMedia
             || withMedia.Address != "https://www.patreon.com/posts/86856657#media-335842800")
             throw new InvalidOperationException("A Patreon post link must name its post, and any attachment Sorcha chose.");
+        // Post 173996693 under its creator's name, the address Patreon itself gives it.
+        if (Parse("https://www.patreon.com/LStudioStore/posts/bratty-bounce-173996693")?.Address != "https://www.patreon.com/posts/173996693")
+            throw new InvalidOperationException("A Patreon post link under its creator's name must name its post.");
         foreach (var refused in new[]
         {
             "http://www.patreon.com/posts/86856657", "https://www.patreon.com.evil.example/posts/86856657", "https://user@www.patreon.com/posts/86856657",
             "https://www.patreon.com:8443/posts/86856657", "https://www.patreon.com/holowolfy", "https://www.patreon.com/posts/free-mod",
             "https://www.patreon.com/posts/86856657/comments", "https://www.patreon.com/file?h=86856657&i=1", "https://www.patreon.com/posts/86856657#media-x",
             "https://www.patreon.com/posts/123456789012345678901", "https://ko-fi.com/posts/86856657",
+            "https://www.patreon.com/api/posts/86856657", "https://www.patreon.com/LStudioStore/posts", "https://www.patreon.com/a/b/posts/86856657",
+            "https://www.patreon.com/L.Studio/posts/86856657", "https://www.patreon.com/LStudioStore/posts/86856657/comments",
         })
             if (Parse(refused) is not null)
                 throw new InvalidOperationException("Only an https Patreon post link with a numeric id may name a Patreon post.");

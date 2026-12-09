@@ -35,11 +35,15 @@ internal enum ModCategory
 
 internal static class ModCatalog
 {
-    // Every face part: Head > Face lists their mods as one list, since XIV Mod Archive has one Face type for them all
-    // and a tab per part would show the same mods under each name. Installed mods keep their part, which Locate and the
+    // Every face part: Face lists their mods as one list, since XIV Mod Archive has one Face type for them all and a
+    // tab per part would show the same mods under each name. Installed mods keep their part, which Locate and the
     // search's mapping still use.
     internal const ModCategory FaceParts = ModCategory.Face | ModCategory.Eyebrows | ModCategory.Eyes | ModCategory.Nose | ModCategory.Lips
         | ModCategory.Ears | ModCategory.Cheeks | ModCategory.Chin | ModCategory.HeadDetails;
+
+    // Body shape and skin: Body lists their mods as one list, since XIV Mod Archive files skin mods under Body
+    // Replacement with body mods, so a Skin list repeated Body's. Installed mods keep their part, as for FaceParts.
+    internal const ModCategory BodyParts = ModCategory.Body | ModCategory.Skin;
 
     private static readonly Regex FaceNumber = new(@"face[ _]?\d", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 

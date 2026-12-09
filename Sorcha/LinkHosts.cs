@@ -67,8 +67,9 @@ internal static class LinkHosts
                 || uri.Fragment.StartsWith("#F!", StringComparison.Ordinal) ? "Mega folder" : "Mega file",
             "drive.google.com" => path.Contains("/folders/", StringComparison.OrdinalIgnoreCase) ? "Google Drive folder" : "Google Drive file",
             "docs.google.com" => "Google Docs",
-            // /file?h=... is a post's attachment, a direct download for whoever may see the post.
-            "patreon.com" => path.StartsWith("/posts/", StringComparison.OrdinalIgnoreCase) ? "Patreon post"
+            // /file?h=... is a post's attachment, a direct download for whoever may see the post. A post is /posts/... or,
+            // as Patreon now writes it, /<creator>/posts/...
+            "patreon.com" => path.Contains("/posts/", StringComparison.OrdinalIgnoreCase) ? "Patreon post"
                 : path.Equals("/file", StringComparison.OrdinalIgnoreCase) ? "Patreon file" : "Patreon page",
             "heliosphere.app" => "Heliosphere",
             "discord.com" or "discord.gg" or "discordapp.com" or "cdn.discordapp.com" => "Discord",
@@ -104,6 +105,7 @@ internal static class LinkHosts
             ("https://drive.google.com/drive/folders/abc?usp=sharing", "Google Drive folder"),
             ("https://drive.google.com/file/d/abc/view", "Google Drive file"),
             ("https://www.patreon.com/posts/free-mod-123", "Patreon post"),
+            ("https://www.patreon.com/LStudioStore/posts/bratty-bounce-173996693", "Patreon post"),
             ("https://www.patreon.com/file?h=1&i=2", "Patreon file"),
             ("https://www.patreon.com/someone", "Patreon page"),
             ("https://heliosphere.app/mod/abc", "Heliosphere"),

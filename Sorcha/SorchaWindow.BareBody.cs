@@ -3,7 +3,7 @@ using static Sorcha.StudioTheme;
 
 namespace Sorcha;
 
-// A part judged on the body (Body > Shape, Body > Skin, Tattoos, Piercings and Character > Body,
+// A part judged on the body (Body, Tattoos, Piercings and Character > Body,
 // AppearanceCategory.ShowsBareBody) shows the body without its chest, hand, leg and foot gear, the way the game's
 // character creator shows body features, so clothes do not hide what is tried. It changes the view only: the look
 // keeps its outfit (GlamourerPreview.Bare.cs), so Keep this look and Reset are unaffected, and leaving the part or the

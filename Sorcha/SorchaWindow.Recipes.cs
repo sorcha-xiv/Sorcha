@@ -405,6 +405,8 @@ internal sealed partial class SorchaWindow
         {
             ClearUndo();
             NoteActorChanged();
+            // The new look's mods are not the player's new previews: they stay folded in Current appearance.
+            FoldAllParts();
         }
         if (isOpen && wear.NativeChanges != changes)
             glamourer.AdoptCurrentState();
