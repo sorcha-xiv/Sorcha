@@ -1,0 +1,84 @@
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <Version>0.0.22</Version>
+    <Author>Sorcha</Author>
+    <Name>Sorcha</Name>
+    <Punchline>Try appearance mods on your character, then keep the look you like.</Punchline>
+    <Description>Pick a body part and browse the game's own options and your installed Penumbra mods in one list. Every click previews on your character in GPose, and Exit puts everything back. Keep this look saves it and wears it on your character. Needs Penumbra, Glamourer, Brio and Chat 2.</Description>
+    <Tags>appearance;character;mods;penumbra;glamourer;brio;gpose</Tags>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- The plugin APIs' XML docs help only the compiler; keep them out of the package. -->
+    <AllowedReferenceRelatedFileExtensions>.pdb</AllowedReferenceRelatedFileExtensions>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Build against whichever version Dalamud currently has installed so plugin updates do not break the build;
+         runtime IPC calls still gate on each plugin's API version. Releases are built locally
+         (tools\New-SorchaRelease.ps1), so no build server needs these files. Penumbra.Api and Glamourer.Api 1.7 need
+         Luna at runtime, which ships in the package; Luna is AGPL-3.0, like Sorcha (THIRD-PARTY-NOTICES.md). -->
+    <InstalledPluginApi Include="$(APPDATA)\XIVLauncher\installedPlugins\Brio\*\Brio.API.dll" />
+    <InstalledPluginApi Include="$(APPDATA)\XIVLauncher\installedPlugins\Glamourer\*\Glamourer.Api.dll" />
+    <InstalledPluginApi Include="$(APPDATA)\XIVLauncher\installedPlugins\Penumbra\*\Penumbra.Api.dll" />
+    <InstalledPluginApi Include="$(APPDATA)\XIVLauncher\installedPlugins\Penumbra\*\Luna.dll" />
+    <Reference Include="@(InstalledPluginApi)" Private="true" />
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>$(APPDATA)\XIVLauncher\addon\Hooks\dev\Newtonsoft.Json.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <!-- Exactly one installed version of each API must match; zero means a plugin is missing, more means Dalamud kept an old folder. -->
+  <Target Name="CheckInstalledPluginApis" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'@(InstalledPluginApi->Count())' != '4'" Text="Expected one installed Brio.API, Glamourer.Api, Penumbra.Api and Luna under %25APPDATA%25\XIVLauncher\installedPlugins; found: @(InstalledPluginApi)" />
+  </Target>
+  <!-- Luna's own dependencies resolve from Dalamud's folder (TerraFX alone is 28 MB). Dalamud already loads those for
+       every plugin, and Penumbra's package leaves them out too, so they are not copied. -->
+  <Target Name="SkipDalamudProvidedCopies" AfterTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <_DalamudProvidedCopy Include="@(ReferenceCopyLocalPaths)" Condition="'%(RootDir)%(Directory)' == '$([MSBuild]::NormalizeDirectory($(DalamudLibPath)))'" />
+      <ReferenceCopyLocalPaths Remove="@(_DalamudProvidedCopy)" />
+    </ItemGroup>
+  </Target>
+  <ItemGroup>
+    <!-- Reads .zip, .7z and .rar mod packages (PackageArchive.cs). Same version Penumbra 1.7.2.1 ships; Dalamud loads
+         each plugin's copy in its own load context, so the two never clash. -->
+    <PackageReference Include="SharpCompress" Version="0.48.1" />
+    <!-- XIV Mod Archive answers non-browser clients with a Cloudflare challenge, so its JSON pages and downloads go
+         through a real browser engine (XmaBrowser.cs): the Edge WebView2 runtime that ships with Windows, hosted on a
+         WinForms window that Dalamud's runtime already provides (Microsoft.WindowsDesktop.App). -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" GeneratePathProperty="true" />
+    <!-- The studio's button standard (StudioTheme.Buttons.cs): BannedSymbols.txt makes a raw ImGui button a build
+         error outside that file, so every button takes its padding, height and width from one place. Build only;
+         nothing from it ships. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="4.14.0" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+    <AdditionalFiles Include="BannedSymbols.txt" />
+  </ItemGroup>
+  <PropertyGroup>
+    <!-- The game is x64: ship only the x64 loader, beside Sorcha.dll, where XmaBrowser points WebView2 at it
+         (SetLoaderDllFolderPath). The package would otherwise copy all three architectures under runtimes\. -->
+    <WebView2NeverCopyLoaderDllToOutputDirectory>true</WebView2NeverCopyLoaderDllToOutputDirectory>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(PkgMicrosoft_Web_WebView2)\runtimes\win-x64\native\WebView2Loader.dll" Link="WebView2Loader.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+  <Target Name="SkipWebView2RuntimeTargets" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)" Condition="'%(Filename)' == 'WebView2Loader'" />
+    </ItemGroup>
+  </Target>
+  <!-- Sorcha uses only WebView2's Core API on its own window; the package also references its WPF and WinForms
+       controls, which would ship unused (and the WPF one pulls a conflicting WindowsBase). -->
+  <Target Name="SkipUnusedWebView2Controls" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf' or '%(Filename)' == 'Microsoft.Web.WebView2.WinForms'" />
+    </ItemGroup>
+  </Target>
+  <ItemGroup>
+    <None Include="images\icon.png" TargetPath="images\icon.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Sorcha is AGPL-3.0; the license travels with every copy. -->
+    <None Include="..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,379 @@
+using System.Text;
+using System.Text.Json;
+
+namespace Sorcha;
+
+internal sealed record RecipeLayer(
+    string ModDirectory,
+    string ModName,
+    bool Enabled,
+    Dictionary<string, string[]> Options);
+
+// Looks saved by older builds may also hold bodyScalePercent, a removed GPose-only Body scale. Reading skips the field,
+// so those looks still load. ButtPercent (ButtSize.cs) is missing from older looks, which read as 100.
+internal sealed record AppearanceRecipe(
+    int SchemaVersion,
+    string Id,
+    string Name,
+    string GlamourerState,
+    RecipeLayer[] Layers,
+    int ButtPercent = ButtSize.Default);
+
+// The recipe worn on the player's real character and the Penumbra collection it was worn through. The collection id
+// (not a character name) decides whether a later login is the same character, so it can be worn again.
+internal sealed record WornRecipe(string RecipeId, Guid CollectionId);
+
+internal sealed class RecipeStore
+{
+    private const int SchemaVersion = 2;
+    private const int MaximumStateLength = 4 * 1024 * 1024;
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        WriteIndented = true,
+    };
+
+    private readonly string recipesDirectory;
+    private readonly string wornPath;
+    // The Saved looks order the player dragged (LookOrder): look ids, outside recipes\ so it is not read as a look.
+    private readonly string orderPath;
+
+    // Older builds also wrote preview-journal.json and active-recipe.json for a recipe activated in the studio. The
+    // studio no longer activates recipes (Keep this look wears them), so those files are not read.
+    public RecipeStore(string configDirectory)
+    {
+        recipesDirectory = Path.Combine(configDirectory, "recipes");
+        wornPath = Path.Combine(configDirectory, "worn-recipe.json");
+        orderPath = Path.Combine(configDirectory, "look-order.json");
+        Reload();
+    }
+
+    public IReadOnlyList<AppearanceRecipe> Recipes { get; private set; } = [];
+
+    public string Status { get; private set; } = "No saved looks.";
+
+    // The files the last Reload could not read or refused; the window logs the count, since nothing shows it.
+    public int Rejected { get; private set; }
+
+    public void Reload()
+    {
+        if (!Directory.Exists(recipesDirectory))
+        {
+            Recipes = [];
+            Rejected = 0;
+            Status = "No saved looks.";
+            return;
+        }
+
+        var loaded = new List<AppearanceRecipe>();
+        var rejected = 0;
+        foreach (var path in Directory.EnumerateFiles(recipesDirectory, "*.json", SearchOption.TopDirectoryOnly))
+        {
+            try
+            {
+                var recipe = Read<AppearanceRecipe>(path);
+                Validate(recipe);
+                if (!Path.GetFileNameWithoutExtension(path).Equals(recipe.Id, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Recipe identifier does not match its file name.");
+                loaded.Add(recipe);
+            }
+            catch (Exception)
+            {
+                rejected++;
+            }
+        }
+
+        Recipes = LookOrder.Sort(loaded, ReadOrder());
+        Rejected = rejected;
+        if (rejected > 0)
+            Status = $"{Recipes.Count} saved look(s); {rejected} unreadable file(s) ignored.";
+        else if (Recipes.Count > 0)
+            Status = $"{Recipes.Count} saved look(s).";
+        else
+            Status = "No saved looks.";
+    }
+
+    public AppearanceRecipe Save(string name, string glamourerState, IReadOnlyList<RecipeLayer> layers, int buttPercent)
+    {
+        var recipe = new AppearanceRecipe(
+            SchemaVersion,
+            Guid.NewGuid().ToString("N"),
+            CleanName(name),
+            glamourerState,
+            layers.ToArray(),
+            buttPercent);
+        Validate(recipe);
+        WriteAtomic(RecipePath(recipe.Id), recipe);
+        Reload();
+        Status = $"Saved {recipe.Name}.";
+        return recipe;
+    }
+
+    public void Delete(string id)
+    {
+        DeleteIfExists(RecipePath(id));
+        DeleteIfExists(PicturePath(id));
+        Reload();
+    }
+
+    // The look's picture (LookPicture), beside its file; Reload reads only *.json, so it is never taken for a look.
+    public string PicturePath(string id) => Path.Combine(recipesDirectory, id + ".jpg");
+
+    // Keeps the id, so a worn look stays worn under its new name.
+    public AppearanceRecipe Rename(string id, string name)
+    {
+        var path = RecipePath(id);
+        var recipe = Read<AppearanceRecipe>(path);
+        Validate(recipe);
+        if (!recipe.Id.Equals(id, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Recipe identifier does not match its file name.");
+        // Looks nobody ordered yet sort by name, so a renamed one would jump: keep the order on screen first.
+        var order = ReadOrder();
+        if (Recipes.Any(look => !order.Contains(look.Id, StringComparer.OrdinalIgnoreCase)))
+            WriteAtomic(orderPath, Recipes.Select(look => look.Id).ToArray());
+        var renamed = recipe with { Name = CleanName(name) };
+        Validate(renamed);
+        WriteAtomic(path, renamed);
+        Reload();
+        Status = $"Renamed to {renamed.Name}.";
+        return renamed;
+    }
+
+    // Save to <look> (SorchaWindow.Recipes.cs): the studio's look over a saved one, keeping its id, name and place, so a
+    // worn look stays worn. Its picture showed the old look, so it goes; the studio writes a new one when it has a frame.
+    public AppearanceRecipe Update(string id, string glamourerState, IReadOnlyList<RecipeLayer> layers, int buttPercent)
+    {
+        var path = RecipePath(id);
+        var recipe = Read<AppearanceRecipe>(path);
+        Validate(recipe);
+        if (!recipe.Id.Equals(id, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Recipe identifier does not match its file name.");
+        var updated = recipe with { SchemaVersion = SchemaVersion, GlamourerState = glamourerState, Layers = layers.ToArray(), ButtPercent = buttPercent };
+        Validate(updated);
+        WriteAtomic(path, updated);
+        DeleteIfExists(PicturePath(id));
+        Reload();
+        Status = $"Saved {updated.Name}.";
+        return updated;
+    }
+
+    public void Arrange(IReadOnlyList<string> ids)
+    {
+        foreach (var id in ids)
+            RecipePath(id);
+        WriteAtomic(orderPath, ids.ToArray());
+        Reload();
+        Status = "Saved looks reordered.";
+    }
+
+    // An unreadable order file only loses the order: the looks then sort by name.
+    private string[] ReadOrder()
+    {
+        if (!File.Exists(orderPath))
+            return [];
+        try
+        {
+            return Read<string[]>(orderPath);
+        }
+        catch (Exception)
+        {
+            return [];
+        }
+    }
+
+    public void SetWorn(WornRecipe worn)
+    {
+        ValidateWorn(worn);
+        WriteAtomic(wornPath, worn);
+    }
+
+    public WornRecipe? ReadWorn()
+    {
+        if (!File.Exists(wornPath))
+            return null;
+        var worn = Read<WornRecipe>(wornPath);
+        ValidateWorn(worn);
+        return worn;
+    }
+
+    public void ClearWorn() => DeleteIfExists(wornPath);
+
+    private static void ValidateWorn(WornRecipe worn)
+    {
+        if (!Guid.TryParseExact(worn.RecipeId, "N", out _) || worn.CollectionId == Guid.Empty)
+            throw new InvalidDataException("The worn recipe record is incomplete or invalid.");
+    }
+
+    // The config directory may not exist yet, where File.Delete would throw.
+    private static void DeleteIfExists(string path)
+    {
+        if (File.Exists(path))
+            File.Delete(path);
+    }
+
+    private string RecipePath(string id)
+    {
+        if (!Guid.TryParseExact(id, "N", out _))
+            throw new InvalidDataException("Recipe identifiers must be compact GUIDs.");
+        return Path.Combine(recipesDirectory, $"{id}.json");
+    }
+
+    // The name a look is saved under; the Saved looks page shows a rename with it before the write lands.
+    internal const int MaxNameLength = 80;
+
+    internal static string CleanName(string name)
+    {
+        var cleaned = string.Join(" ", name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (string.IsNullOrWhiteSpace(cleaned))
+            cleaned = $"Look {DateTime.Now:yyyy-MM-dd HHmm}";
+        return cleaned.Length <= MaxNameLength ? cleaned : cleaned[..MaxNameLength];
+    }
+
+    private static void Validate(AppearanceRecipe recipe)
+    {
+        if (recipe.SchemaVersion is not (1 or SchemaVersion))
+            throw new InvalidDataException($"Unsupported recipe schema {recipe.SchemaVersion}.");
+        if (!Guid.TryParseExact(recipe.Id, "N", out _))
+            throw new InvalidDataException("Recipe identifiers must be compact GUIDs.");
+        if (string.IsNullOrWhiteSpace(recipe.Name) || recipe.Name.Length > 80)
+            throw new InvalidDataException("Recipe names must contain 1 to 80 characters.");
+        if (string.IsNullOrWhiteSpace(recipe.GlamourerState) || recipe.GlamourerState.Length > MaximumStateLength)
+            throw new InvalidDataException("The Glamourer state is empty or too large.");
+        if (recipe.Layers.Length > 64)
+            throw new InvalidDataException("Recipes may contain at most 64 mod layers.");
+        if (!ButtSize.IsValid(recipe.ButtPercent))
+            throw new InvalidDataException("The butt size is out of range.");
+
+        foreach (var layer in recipe.Layers)
+        {
+            if (string.IsNullOrWhiteSpace(layer.ModDirectory) || layer.ModDirectory.Length > 256 || layer.ModName.Length > 256)
+                throw new InvalidDataException("A recipe layer has invalid mod metadata.");
+            if (layer.Options.Count > 128 || layer.Options.Any(group => group.Key.Length > 256 || group.Value.Length > 128 || group.Value.Any(option => option.Length > 256)))
+                throw new InvalidDataException("A recipe layer has too many or invalid options.");
+        }
+    }
+
+    // Shared with TryoutLedger and XmaSearch: Sorcha's bounded JSON read and atomic writes for its own data files.
+    internal static T Read<T>(string path)
+    {
+        // JSON may escape every state character as \uXXXX (6 bytes); leave room for that plus the other fields.
+        var info = new FileInfo(path);
+        if (info.Length > MaximumStateLength * 7L)
+            throw new InvalidDataException("Sorcha data file is too large.");
+        return JsonSerializer.Deserialize<T>(File.ReadAllText(path), JsonOptions)
+            ?? throw new InvalidDataException("Sorcha data file is empty.");
+    }
+
+    internal static void WriteAtomic<T>(string path, T value)
+        => WriteAtomic(path, stream => JsonSerializer.Serialize(stream, value, JsonOptions));
+
+    // Text already serialized by its owner (XmaSearch's state files), UTF-8 without a byte order mark.
+    internal static void WriteAtomicText(string path, string text)
+        => WriteAtomic(path, stream => stream.Write(Encoding.UTF8.GetBytes(text)));
+
+    // The one atomic write: a temporary file next to the target, flushed to disk, then renamed over it.
+    private static void WriteAtomic(string path, Action<Stream> write)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temporaryPath = path + ".tmp";
+        try
+        {
+            using (var stream = new FileStream(temporaryPath, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                write(stream);
+                // Reach the disk before the rename so a crash cannot leave an empty or partial record.
+                stream.Flush(true);
+            }
+            File.Move(temporaryPath, path, true);
+        }
+        finally
+        {
+            File.Delete(temporaryPath);
+        }
+    }
+
+#if DEBUG
+    public static void SelfCheck()
+    {
+        var temporaryRoot = Path.Combine(Path.GetTempPath(), $"SorchaRecipeStore-{Guid.NewGuid():N}");
+        try
+        {
+            var store = new RecipeStore(temporaryRoot);
+            var layer = new RecipeLayer("fixture", "Fixture", true, new Dictionary<string, string[]> { ["Color"] = ["Red"] });
+            var recipe = store.Save(" Test   Recipe ", "{\"Customize\":{}}", [layer], 140);
+            if (!store.Save("  ", "{}", [], ButtSize.Default).Name.StartsWith("Look ", StringComparison.Ordinal))
+                throw new InvalidOperationException("An unnamed look was not given a dated name.");
+
+            var reloaded = new RecipeStore(temporaryRoot);
+            if (reloaded.Recipes.SingleOrDefault(candidate => candidate.Id == recipe.Id) is not { Name: "Test Recipe", SchemaVersion: SchemaVersion, ButtPercent: 140 } roundTrip
+                || roundTrip.Layers.Single().Options["Color"].Single() != "Red"
+                || Directory.EnumerateFiles(temporaryRoot, "*.tmp", SearchOption.AllDirectories).Any())
+                throw new InvalidOperationException("Recipe persistence self-check failed.");
+
+            // Schema 1 looks, and looks saved with the removed Body scale, still load; looks without a butt size read 100.
+            var legacy = JsonSerializer.Deserialize<AppearanceRecipe>(
+                "{\"schemaVersion\":1,\"id\":\"" + recipe.Id + "\",\"name\":\"Legacy\",\"glamourerState\":\"{}\",\"layers\":[]}", JsonOptions)!;
+            Validate(legacy);
+            if (legacy.ButtPercent != ButtSize.Default)
+                throw new InvalidOperationException("A look saved before butt size must read as 100.");
+            Validate(JsonSerializer.Deserialize<AppearanceRecipe>(
+                "{\"schemaVersion\":2,\"id\":\"" + recipe.Id + "\",\"name\":\"Scaled\",\"glamourerState\":\"{}\",\"layers\":[],\"bodyScalePercent\":139}", JsonOptions)!);
+
+            // A recipe file whose name does not match its identifier is ignored, not loaded.
+            var count = reloaded.Recipes.Count;
+            File.Copy(reloaded.RecipePath(recipe.Id), reloaded.RecipePath(Guid.NewGuid().ToString("N")));
+            reloaded.Reload();
+            if (reloaded.Recipes.Count != count)
+                throw new InvalidOperationException("A recipe with a mismatched file name was loaded.");
+
+            var collection = Guid.NewGuid();
+            reloaded.SetWorn(new WornRecipe(recipe.Id, collection));
+            if (new RecipeStore(temporaryRoot).ReadWorn() != new WornRecipe(recipe.Id, collection))
+                throw new InvalidOperationException("The worn recipe record did not round-trip.");
+            File.WriteAllText(Path.Combine(temporaryRoot, "worn-recipe.json"), "{\"recipeId\":\"" + recipe.Id + "\"}");
+            try
+            {
+                reloaded.ReadWorn();
+                throw new InvalidOperationException("A worn record without a collection was accepted.");
+            }
+            catch (InvalidDataException)
+            {
+            }
+            reloaded.ClearWorn();
+            reloaded.ClearWorn();
+
+            // A rename keeps the look's id, content and place (by name it would move first), a dragged order survives a
+            // reload, and a look saved after it comes first.
+            var before = reloaded.Recipes.Select(look => look.Id).ToArray();
+            var renamed = reloaded.Rename(recipe.Id, "  Aa   Renamed ");
+            if (renamed is not { Name: "Aa Renamed" } || renamed.Id != recipe.Id
+                || renamed.Layers.Single().ModDirectory != "fixture"
+                || !reloaded.Recipes.Select(look => look.Id).SequenceEqual(before))
+                throw new InvalidOperationException("Renaming a look changed more than its name.");
+            var reversed = Enumerable.Reverse(before).ToArray();
+            reloaded.Arrange(reversed);
+            var newest = reloaded.Save("Zz Newest", "{}", [], ButtSize.Default);
+            if (!new RecipeStore(temporaryRoot).Recipes.Select(look => look.Id).SequenceEqual(reversed.Prepend(newest.Id)))
+                throw new InvalidOperationException("The Saved looks order was not kept.");
+
+            // Saving over a look keeps its id, name and place, replaces its content and drops its old picture.
+            var order = reloaded.Recipes.Select(look => look.Id).ToArray();
+            File.WriteAllBytes(reloaded.PicturePath(recipe.Id), [1]);
+            var edited = reloaded.Update(recipe.Id, "{\"Customize\":{\"Edited\":1}}", [layer with { Options = [] }, new("second", "Second", true, [])], 60);
+            if (edited is not { Name: "Aa Renamed", ButtPercent: 60 } || edited.Id != recipe.Id || edited.Layers.Length != 2 || edited.Layers[0].Options.Count != 0
+                || !edited.GlamourerState.Contains("Edited", StringComparison.Ordinal) || File.Exists(reloaded.PicturePath(recipe.Id))
+                || !new RecipeStore(temporaryRoot).Recipes.Select(look => look.Id).SequenceEqual(order))
+                throw new InvalidOperationException("Saving over a look changed its identity or kept its old content.");
+
+            reloaded.Delete(recipe.Id);
+            reloaded.Delete(recipe.Id);
+            if (reloaded.Recipes.Any(candidate => candidate.Id == recipe.Id) || reloaded.ReadWorn() is not null)
+                throw new InvalidOperationException("Recipe cleanup self-check failed.");
+        }
+        finally
+        {
+            if (Directory.Exists(temporaryRoot))
+                Directory.Delete(temporaryRoot, true);
+        }
+    }
+#endif
+}

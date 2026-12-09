@@ -1,0 +1,675 @@
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+using Dalamud.Interface.Textures;
+using Dalamud.Interface.Utility;
+using Glamourer.Api.Enums;
+using static Sorcha.AppearanceNavigation;
+using static Sorcha.StudioTheme;
+
+namespace Sorcha;
+
+// Installed-mod cards and the shared card grid, option groups, affected gear, and layer moves. The part list
+// (SorchaWindow.PartList.cs) shows these cards on its Installed tab and online ones on its XIV Mod Archive tab;
+// Current appearance (SorchaWindow.CurrentLook.cs) draws the layer stack.
+internal sealed partial class SorchaWindow
+{
+    // The selected mod's affected items, gear and options; changing gear or options previews it again. Installed and
+    // online cards both show it in the details panel (SorchaWindow.Selection.cs), with Remove for a tried mod. siblings:
+    // the other installed versions of the online bundle shown (DrawEmoteDetail).
+    private void DrawModDetail(ModChoice selected, IReadOnlyList<ModChoice> siblings)
+    {
+        // The Gear rows below name the same items, so the line shows only for mods without gear, such as hair or
+        // tattoos, where it is the one place that says what the mod changes.
+        if (!ReferenceEquals(gearLayers, preview.ActiveLayers) && preview.Requirements.ContainsKey(selected.Directory))
+            LoadModGear(selected);
+        if (!DrawEmoteDetail(selected, siblings) && modEquipment.Count == 0)
+            DrawAffectedItems(selected);
+        DrawModGameChoice(selected);
+        var equipmentChanged = DrawModEquipment(selected);
+        DrawWearAlone(selected);
+        DrawPreviewProblem(selected);
+        if (DrawModOptions() || equipmentChanged)
+            PreviewMod(selected);
+        DrawTryoutRemoval(selected);
+    }
+
+    private bool PreviewMod(ModChoice mod)
+    {
+        SelectMod(mod);
+        // A recolor over a base has the base's gear (SorchaWindow.Requirements.cs).
+        if ((mod.Categories & ModCategory.Clothing) != 0 && modEquipment.Count == 0 && RequirementOf(mod).ShownBase is null)
+        {
+            SetAction("Penumbra did not identify usable equipment for this mod. Its gear cannot be chosen automatically.", false);
+            return false;
+        }
+
+        var gear = selectedEquipment.Values.ToArray();
+        var slots = modEquipment.Select(item => item.Slot).Distinct().ToArray();
+        var kept = slots.Where(slot => !selectedEquipment.ContainsKey(slot)).ToArray();
+        var required = RequiredHairstyle(mod);
+        var earShape = RequiredEarShape(mod);
+        var captured = CaptureSwitch(mod, slots, required, earShape);
+        var status = string.Empty;
+        var previewed = RunPreview(() =>
+        {
+            // A row switched to Keep your own after an earlier preview gets the look's gear back.
+            if (!PutBackKept(mod, kept))
+            {
+                status = glamourer.Status;
+                return false;
+            }
+            foreach (var item in gear)
+            {
+                if (glamourer.Preview(item))
+                    continue;
+                status = glamourer.Status;
+                return false;
+            }
+            if (required is { } hairstyle && !glamourer.PreviewHairstyle(hairstyle))
+            {
+                status = glamourer.Status;
+                return false;
+            }
+            if (earShape is { } ears && !glamourer.PreviewEarShape(ears))
+            {
+                status = glamourer.Status;
+                return false;
+            }
+            var applied = preview.Preview(mod, BuildSelectedOptions(), brio.Actor);
+            status = preview.Status;
+            return applied;
+        }, () => status);
+        if (previewed)
+        {
+            RememberSwitch(mod, captured, gear);
+            QueueModEmote(mod);
+        }
+        return previewed;
+    }
+
+    private bool ToggleMod(ModChoice mod)
+    {
+        SelectMod(mod);
+        return IsPreviewed(mod)
+            ? RemoveMod(mod.Directory)
+            : PreviewMod(mod);
+    }
+
+    // Each slot's item, with its two dye swatches at the right (SorchaWindow.Dyes.cs). True when an item was switched.
+    // Keep your own, first in each list, leaves the player's gear in that slot, so a preview can put on only some of the
+    // mod's pieces, such as its boots; Penumbra changes only the files of the mod's items, so the other slots show the
+    // player's gear unmodded. A kept row has no swatches: the dyes there are the player's.
+    private bool DrawModEquipment(ModChoice mod)
+    {
+        if (modEquipment.Count == 0)
+            return false;
+        ImGui.Spacing();
+        ImGui.TextColored(AccentGold, "GEAR");
+        var changed = false;
+        var swatch = ImGui.GetFrameHeight();
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        foreach (var group in modEquipment.GroupBy(item => item.Slot))
+        {
+            // AppearancePlan.ChooseEquipment picks one item for every slot not kept.
+            var kept = !selectedEquipment.TryGetValue(group.Key, out var selected);
+            ImGui.PushID($"Gear{group.Key}");
+            ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - 2f * (swatch + spacing));
+            var shown = !kept ? selected!.Name : glamourer.WornItem(group.Key)?.Name is { Length: > 0 } own ? $"Your own: {own}" : "Your own";
+            if (ImGui.BeginCombo("##Item", shown))
+            {
+                CloseOnEscape();
+                if (ImGui.Selectable("Keep your own##Own", kept) && !kept)
+                {
+                    selectedEquipment.Remove(group.Key);
+                    KeepOwnGear(mod, group.Key, true);
+                    changed = true;
+                }
+                foreach (var item in group)
+                {
+                    if (!ImGui.Selectable($"{item.Name}##{item.Id}", !kept && selected!.Id == item.Id))
+                        continue;
+                    selectedEquipment[group.Key] = item;
+                    KeepOwnGear(mod, group.Key, false);
+                    changed = true;
+                }
+                ImGui.EndCombo();
+            }
+            else if (ImGui.IsItemHovered())
+            {
+                ImGui.SetTooltip(kept
+                    ? "Your gear stays in this slot. Pick the mod's piece to wear it instead."
+                    : "Pick Keep your own to leave your gear in this slot and wear only the mod's other pieces.");
+            }
+            if (!kept)
+            {
+                ImGui.SameLine();
+                DrawDyeSwatches(selected!, 2, swatch, ImGuiHelpers.GlobalScale, mod);
+            }
+            ImGui.PopID();
+        }
+        return changed;
+    }
+
+    private void KeepOwnGear(ModChoice mod, ApiEquipSlot slot, bool keep)
+    {
+        if (!keptGear.TryGetValue(mod.Directory, out var slots))
+            keptGear[mod.Directory] = slots = [];
+        if (keep)
+            slots.Add(slot);
+        else
+            slots.Remove(slot);
+    }
+
+    // Also puts back the gear and hairstyle the mod's preview switched (SorchaWindow.PreviewSwitches.cs).
+    private bool RemoveMod(string directory)
+    {
+        var status = string.Empty;
+        return RunPreview(() =>
+        {
+            var removed = preview.ApplyLayers(preview.ActiveLayers.Where(layer => !IsSelectedMod(layer.ModDirectory, directory)).ToArray(),
+                brio.Actor, "Mod removed from this preview.");
+            status = preview.Status;
+            if (removed && !PutBackSwitch(directory))
+            {
+                status = glamourer.Status;
+                return false;
+            }
+            return removed;
+        }, () => status);
+    }
+
+    // Cards two to a row (one in a narrow panel), every card the same size whether it has a picture or not, so rows never
+    // change height as pictures arrive or pages turn. Pictures are 16:9, the shape of XIV Mod Archive's thumbnails
+    // (355x200) and page pictures, so a site picture shows whole. Nothing is drawn between rows: a card's details open in
+    // the panel beside the list.
+    private static void DrawCardGrid<T>(
+        IReadOnlyList<T> items,
+        float scale,
+        Func<T, float, float, float, bool> drawCard,
+        Action<T> clicked)
+    {
+        var (columns, cardWidth, pictureHeight) = CardGrid(scale);
+        for (var index = 0; index < items.Count; index++)
+        {
+            if (drawCard(items[index], cardWidth, pictureHeight, scale))
+                clicked(items[index]);
+
+            if ((index + 1) % columns != 0 && index + 1 < items.Count)
+                ImGui.SameLine();
+        }
+    }
+
+    // The grid's columns, card width and picture height at the cursor.
+    private static (int Columns, float CardWidth, float PictureHeight) CardGrid(float scale)
+    {
+        // The list shows its scrollbar only when its content is taller than the panel, and pictures grow with the card
+        // width, so sizing cards from the room the scrollbar leaves would make a list at that edge show and hide it every
+        // frame. Cards always leave the scrollbar's room instead.
+        var room = MathF.Min(ImGui.GetContentRegionAvail().X,
+            ImGui.GetWindowWidth() - ImGui.GetStyle().ScrollbarSize - ImGui.GetCursorPosX());
+        var columns = room < 310f * scale ? 1 : 2;
+        var cardWidth = (room - (columns - 1) * ImGui.GetStyle().ItemSpacing.X) / columns;
+        return (columns, cardWidth, (cardWidth - 2f * CardPadding * scale) * 9f / 16f);
+    }
+
+    // Like an online card: the card's click opens its details, its icon previews it or takes it off.
+    private bool DrawModCard(ModChoice mod, float width, float imageHeight, float scale)
+    {
+        var active = IsPreviewed(mod);
+        return DrawCard(
+            mod.Directory,
+            new CardLook(
+                mod.Name,
+                InstalledPicture(mod),
+                mod.Categories,
+                active,
+                detailsOpen && selectedOnlineKey.Length == 0 && IsSelectedMod(selectedModDirectory, mod.Directory),
+                installedSummaries.GetValue(mod.AffectedItems, Summarize),
+                null,
+                ActionIcon: active ? FontAwesomeIcon.EyeSlash : FontAwesomeIcon.Eye,
+                ActionTooltip: active ? "Take it off your character" : "Preview on your character",
+                ActionColor: active ? Success : null),
+            width,
+            imageHeight,
+            scale,
+            () =>
+            {
+                selectedOnlineKey = string.Empty;
+                ToggleMod(mod);
+            });
+    }
+
+    // Unscaled. The room around a card's picture.
+    private const float CardPadding = 6f;
+
+    // A card's height for its picture height: the picture, one title row and the padding around them.
+    private static float CardHeight(float imageHeight, float scale)
+        => imageHeight + HeightOf(ButtonHeight.Row) + (CardPadding + 4f) * scale;
+
+    // What one card shows: its picture (or its part's icon), one line of title and, at the title's right, the card's own
+    // action (download, preview, take off, versions, open on the site) as an icon whose look is the card's state; there is
+    // no badge text. Progress, from 0 to 1, draws a bar along the bottom of the picture. Summary is the hover preview's
+    // text under the title (SorchaWindow.CardPreview.cs), and LargePicture, when set, gives the preview a bigger picture
+    // than the card's if one is already on disk. Preview false (a card inside the details panel), or any card while a
+    // details panel shows, which the preview would cover, shows the title and Summary as a plain tooltip instead. Active
+    // (previewed) cards get a green frame, the card whose details are open a gold one.
+    // PictureComing: a picture is on its way even though ThumbnailPath is not drawable yet (a site picture still being
+    // fetched), so the frame shows the loading spinner rather than the part's icon. ActionChecking: the card's action is
+    // not known yet (an XMA mod hosted elsewhere whose page is being read, XmaSearch.IsChecking), so the icon's slot
+    // shows a small spinner and the card has no action meanwhile.
+    private readonly record struct CardLook(
+        string Title,
+        string? ThumbnailPath,
+        ModCategory Categories,
+        bool Active,
+        bool Inspecting,
+        string Summary,
+        float? Progress,
+        FontAwesomeIcon ActionIcon = 0,
+        string ActionTooltip = "",
+        Vector4? ActionColor = null,
+        Func<string?>? LargePicture = null,
+        bool Preview = true,
+        bool PictureComing = false,
+        bool ActionChecking = false);
+
+    // Returns true when the card itself was clicked; a click on its action icon runs action instead.
+    private bool DrawCard(string id, CardLook look, float width, float imageHeight, float scale, Action? action = null)
+    {
+        ImGui.PushID(id);
+        ImGui.BeginGroup();
+        var start = ImGui.GetCursorScreenPos();
+        var size = new Vector2(width, CardHeight(imageHeight, scale));
+        var padding = CardPadding * scale;
+        var rowHeight = HeightOf(ButtonHeight.Row);
+        var imageStart = start + new Vector2(padding);
+        var imageSize = new Vector2(width - 2f * padding, imageHeight);
+        var rowTop = imageStart.Y + imageHeight + 2f * scale;
+        var hasAction = look.ActionIcon != 0 && action is not null;
+        var draw = ImGui.GetWindowDrawList();
+        var style = ImGui.GetStyle();
+        // Drawn before the card's items, so the hover look comes from the pointer rather than from the surface button.
+        var hovering = ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(start, start + size);
+        draw.AddRectFilled(start, start + size,
+            ImGui.GetColorU32(hovering ? style.Colors[(int)ImGuiCol.ButtonHovered] : look.Active || look.Inspecting ? SelectionBackground : Surface),
+            style.FrameRounding);
+        if (style.FrameBorderSize > 0f)
+            draw.AddRect(start, start + size, ImGui.GetColorU32(ImGuiCol.Border), style.FrameRounding, ImDrawFlags.None, style.FrameBorderSize);
+        DrawCardPicture(draw, look, imageStart, imageSize, scale);
+        var titleLeft = start.X + 10f * scale;
+        var titleRight = hasAction || look.ActionChecking ? start.X + width - rowHeight - 6f * scale : start.X + width - 10f * scale;
+        var title = FitText(look.Title, titleRight - titleLeft);
+        draw.AddText(new Vector2(titleLeft, rowTop + (rowHeight - ImGui.GetTextLineHeight()) / 2f), ImGui.GetColorU32(ImGuiCol.Text), title);
+        if (look.Active || look.Inspecting)
+            draw.AddRect(start, start + size, ImGui.GetColorU32(look.Active ? Success : AccentGold), ThemeRounding * scale, ImDrawFlags.None, 1.5f * scale);
+        // ImGui 1.88 gives the pointer to the first of two overlapping items, so the icon is submitted before the card's
+        // surface: over the icon only the icon reacts, anywhere else on the card the card does. IsItemHovered does not
+        // follow that rule, so the card's own hover leaves the icon out by hand.
+        var iconHovered = false;
+        if (hasAction)
+        {
+            ImGui.SetCursorScreenPos(new Vector2(start.X + width - rowHeight - 4f * scale, rowTop));
+            if (IconButton(look.ActionIcon, look.ActionTooltip, look.ActionColor ?? AccentGoldBright))
+                action!();
+            iconHovered = ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled);
+        }
+        else if (look.ActionChecking)
+        {
+            DrawPictureSpinner(draw, new Vector2(start.X + width - rowHeight - 4f * scale, rowTop), new Vector2(rowHeight), scale,
+                "##ActionWait", ActionSpinnerRadius);
+        }
+        ImGui.SetCursorScreenPos(start);
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 0f);
+        ImGui.PushStyleColor(ImGuiCol.Button, Vector4.Zero);
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, Vector4.Zero);
+        ImGui.PushStyleColor(ImGuiCol.ButtonActive, Vector4.Zero);
+        var clicked = SurfaceButton("##Card", size);
+        var hovered = ImGui.IsItemHovered() && !iconHovered;
+        ImGui.PopStyleColor(3);
+        ImGui.PopStyleVar();
+        ImGui.EndGroup();
+        // While a details panel shows, the preview would cover it, so cards show the plain tooltip then.
+        if (hovered && look.Preview && ShownDetails() is null)
+            HoverCard(id, look, start.Y, scale);
+        else if (hovered)
+            ImGui.SetTooltip(look.Summary.Length > 0 ? $"{look.Title}\n{look.Summary}" : look.Title);
+        ImGui.PopID();
+        return clicked;
+    }
+
+    // The card's picture cropped to fill the frame (while it loads, a spinner on a dark frame; without one, its part's
+    // icon) and, while a download runs, its progress bar along the bottom. The details panel draws its picture the same way.
+    private void DrawCardPicture(ImDrawListPtr draw, CardLook look, Vector2 imageStart, Vector2 imageSize, float scale)
+    {
+        if (GetTexture(look.ThumbnailPath)?.GetWrapOrDefault() is { } wrap)
+        {
+            ClearPictureWait();
+            var (uv0, uv1) = CoverUvs(wrap.Size, imageSize);
+            draw.AddImageRounded(wrap.Handle, imageStart, imageStart + imageSize, uv0, uv1, uint.MaxValue, 4f * scale);
+        }
+        else if (look.PictureComing || PictureLoading(look.ThumbnailPath))
+        {
+            draw.AddRectFilled(imageStart, imageStart + imageSize, ImGui.GetColorU32(PanelBackground), 4f * scale);
+            DrawPictureSpinner(draw, imageStart, imageSize, scale);
+        }
+        else
+        {
+            ClearPictureWait();
+            draw.AddRectFilled(imageStart, imageStart + imageSize, ImGui.GetColorU32(PanelBackground), 4f * scale);
+            // Large and dim: at text size and full gold, most Clothes cards would read as an empty frame with a stray
+            // mark. The icon font is drawn at about twice its size, which stays sharp enough this dim.
+            var icon = AppearanceSections.FirstOrDefault(section => section.Children.Any(category => (look.Categories & category.Category) != 0))?.Icon ?? FontAwesomeIcon.Cubes;
+            ImGui.PushFont(UiBuilder.IconFont);
+            var glyph = IconText(icon);
+            var fontSize = MathF.Min(ImGui.GetFontSize() * 2.2f, imageSize.Y * 0.4f);
+            var glyphSize = ImGui.CalcTextSize(glyph) * (fontSize / ImGui.GetFontSize());
+            draw.AddText(ImGui.GetFont(), fontSize, imageStart + (imageSize - glyphSize) / 2f, ImGui.GetColorU32(AccentGold with { W = 0.3f }), glyph);
+            ImGui.PopFont();
+        }
+        if (look.Progress is { } progress)
+        {
+            var barStart = imageStart + new Vector2(0f, imageSize.Y - 5f * scale);
+            draw.AddRectFilled(barStart, imageStart + imageSize, ImGui.GetColorU32(PictureBacking));
+            draw.AddRectFilled(barStart, barStart + new Vector2(imageSize.X * Math.Clamp(progress, 0f, 1f), 5f * scale), ImGui.GetColorU32(AccentGold));
+        }
+    }
+
+    private static (Vector2 Uv0, Vector2 Uv1) CoverUvs(Vector2 source, Vector2 destination)
+    {
+        if (source.X <= 0f || source.Y <= 0f || destination.X <= 0f || destination.Y <= 0f)
+            return (Vector2.Zero, Vector2.One);
+
+        var sourceAspect = source.X / source.Y;
+        var destinationAspect = destination.X / destination.Y;
+        if (sourceAspect > destinationAspect)
+        {
+            var visibleWidth = destinationAspect / sourceAspect;
+            var margin = (1f - visibleWidth) / 2f;
+            return (new Vector2(margin, 0f), new Vector2(1f - margin, 1f));
+        }
+
+        var visibleHeight = sourceAspect / destinationAspect;
+        var verticalMargin = (1f - visibleHeight) / 2f;
+        return (new Vector2(0f, verticalMargin), new Vector2(1f, 1f - verticalMargin));
+    }
+
+    private static bool IsSelectedMod(string selectedDirectory, string candidateDirectory)
+        => string.Equals(selectedDirectory, candidateDirectory, StringComparison.OrdinalIgnoreCase);
+
+    // True when the installed mod is one of the studio's preview layers. A loop, not Any with a lambda: every card asks
+    // every frame.
+    private bool IsPreviewed(ModChoice? mod)
+    {
+        if (mod is null)
+            return false;
+        var layers = preview.ActiveLayers;
+        for (var index = 0; index < layers.Count; index++)
+        {
+            if (IsSelectedMod(layers[index].ModDirectory, mod.Directory))
+                return true;
+        }
+        return false;
+    }
+
+#if DEBUG
+    internal static void SelfCheck()
+    {
+        var wide = CoverUvs(new Vector2(200f, 100f), new Vector2(100f));
+        var tall = CoverUvs(new Vector2(100f, 200f), new Vector2(100f));
+        var invalid = CoverUvs(Vector2.Zero, new Vector2(100f));
+        if (!NearlyEqual(wide.Uv0, new Vector2(0.25f, 0f)) ||
+            !NearlyEqual(wide.Uv1, new Vector2(0.75f, 1f)) ||
+            !NearlyEqual(tall.Uv0, new Vector2(0f, 0.25f)) ||
+            !NearlyEqual(tall.Uv1, new Vector2(1f, 0.75f)) ||
+            invalid != (Vector2.Zero, Vector2.One) ||
+            Summarize(["A", "B"]) != "A, B" ||
+            Summarize(["A", "B", "C", "D", "E"]) != "A, B, C +2" ||
+            PageCount(0) != 1 ||
+            PageCount(CardsPerPage) != 1 ||
+            PageCount(CardsPerPage + 1) != 2 ||
+            LookName([]) != string.Empty ||
+            LookName([new("a", " Hair ", true, []), new("b", "Off", false, [])]) != "Hair" ||
+            LookName([new("a", "Hair", true, []), new("b", "Tattoo", true, [])]) != "Hair + Tattoo" ||
+            LookName([new("a", "Hair", true, []), new("b", BustBoost.ModName, true, [])]) != "Hair" ||
+            LookName([new("a", "Hair", true, []), new("b", "Tattoo", true, []), new("c", "Ears", true, [])]) != "Hair + 2 more" ||
+            CopyName("Hair + 2 more") != "Hair + 2 more copy" ||
+            CopyName(new string('a', RecipeStore.MaxNameLength)) != new string('a', RecipeStore.MaxNameLength - 5) + " copy" ||
+            !IsSelectedMod("Hair/Example", "hair/example") ||
+            IsSelectedMod("Hair/Example", "Hair/Other"))
+        {
+            throw new InvalidOperationException("Sorcha's UI helper self-check failed.");
+        }
+
+        RecipeLayer[] layers = [new("top", "Top", true, []), new("low", "Low", true, []), new("other", "Other", true, [])];
+        LayerConflict[] conflicts = [new(0, 1, ["Body"])];
+        var files = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["TOP"] = 4, ["low"] = 0, ["other"] = 0 };
+        if (HiddenLayerNote(0, layers, conflicts, files) is not null ||
+            HiddenLayerNote(1, layers, conflicts, files) != "Hidden by Top: none of its files are on screen." ||
+            HiddenLayerNote(2, layers, conflicts, files) != "None of its files are on screen right now." ||
+            HiddenLayerNote(1, layers, conflicts, null) is not null ||
+            HiddenLayerNote(1, layers, conflicts, new Dictionary<string, int>()) is not null)
+        {
+            throw new InvalidOperationException("Sorcha's hidden-layer note self-check failed.");
+        }
+
+        PictureLoadingSelfCheck();
+    }
+
+    private static bool NearlyEqual(Vector2 left, Vector2 right)
+        => Vector2.DistanceSquared(left, right) < 0.000001f;
+#endif
+
+    // The only way a picture file reaches the texture loader: its pixel size is checked first (DrawablePictures).
+#pragma warning disable RS0030 // The one call to GetFromFile (BannedSymbols.txt).
+    private ISharedImmediateTexture? GetTexture(string? path)
+        => string.IsNullOrEmpty(path) || drawablePictures.State(path) != PictureCheck.Allowed ? null : textureProvider.GetFromFile(path);
+#pragma warning restore RS0030
+
+    private bool MatchesSearch(ModChoice mod)
+    {
+        var search = partSearch.Trim();
+        return search.Length == 0
+            || mod.Name.Contains(search, StringComparison.OrdinalIgnoreCase)
+            || mod.Directory.Contains(search, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private bool MatchesCategory(ModChoice mod)
+        => selectedSection >= 0 && (mod.Categories & CurrentCategory.Category) != 0;
+
+    private void SelectMod(ModChoice mod)
+    {
+        if (IsSelectedMod(selectedModDirectory, mod.Directory))
+            return;
+
+        selectedModDirectory = mod.Directory;
+        removeArmedDirectory = string.Empty;
+        removeRefused = null;
+        selectedOptions.Clear();
+        modOptionGroups = preview.GetOptions(mod);
+        modOptionDefaults = preview.OptionDefaults(mod);
+        // A mod in the stack (the worn look's too) opens with its options there, so a dye or gear change keeps them.
+        var layer = preview.ActiveLayers.FirstOrDefault(layer => IsSelectedMod(layer.ModDirectory, mod.Directory));
+        if (layer is not null)
+            foreach (var option in layer.Options)
+                selectedOptions[option.Key] = new HashSet<string>(option.Value, StringComparer.Ordinal);
+        else if (mod.EmoteIds.Length > 0)
+            foreach (var (group, options) in EmoteAudio.TurnOn(modOptionGroups.Select(group => new EmoteAudio.Group(group.Name,
+                group.Type == Penumbra.Api.Enums.GroupType.Single, group.Options, modOptionDefaults.GetValueOrDefault(group.Name) ?? []))))
+                selectedOptions[group] = new HashSet<string>(options, StringComparer.Ordinal);
+        LoadModGear(mod);
+    }
+
+    // The hairstyle a hair mod's preview switches to: the one hairstyle it reshapes, else the one Penumbra's changed
+    // items name (ReshapedModels: a hair mod can also list hairstyles it only borrows textures from). A recolor takes its
+    // base's, since its own items are Penumbra's guess from its texture paths (SorchaWindow.Requirements.cs).
+    private int? RequiredHairstyle(ModChoice mod)
+    {
+        if ((mod.Categories & ModCategory.Hair) == 0)
+            return mod.RequiredHairstyle;
+        var hair = RequirementOf(mod).ShownBase ?? mod;
+        return ReshapedModels.Hairstyle(preview.ReshapedBy(hair)) ?? hair.RequiredHairstyle;
+    }
+
+    // The ear shape an ear mod's preview switches to: the character's own when the mod reshapes it, else the lowest it
+    // reshapes for the character's race and gender, since an ear mod changes nothing on other ears. Null when it
+    // reshapes none of theirs. A recolor takes its base's, as for a hairstyle.
+    private int? RequiredEarShape(ModChoice mod)
+    {
+        if ((mod.Categories & ModCategory.Ears) == 0 || brio.ActorRaceSexId() is not { } raceSex)
+            return null;
+        var shapes = ReshapedModels.EarShapes(preview.ReshapedBy(RequirementOf(mod).ShownBase ?? mod), raceSex);
+        return shapes.Length == 0 ? null : glamourer.EarShape is { } now && shapes.Contains(now) ? now : shapes[0];
+    }
+
+    private void ResetModSelection()
+    {
+        ClearSelectedMod();
+        partSearch = string.Empty;
+        partPage = otherTabPage = 0;
+        gameItemSearch = string.Empty;
+        gameItemPage = 0;
+        partCardsView = null;
+        selectedOnlineKey = string.Empty;
+        detailsOpen = false;
+    }
+
+    private void ClearSelectedMod()
+    {
+        selectedModDirectory = string.Empty;
+        removeArmedDirectory = string.Empty;
+        removeRefused = null;
+        modOptionGroups = [];
+        modOptionDefaults = ModFiles.None.Defaults;
+        selectedOptions.Clear();
+        modEquipment = [];
+        selectedEquipment.Clear();
+    }
+
+    private bool DrawModOptions()
+    {
+        if (modOptionGroups.Count == 0)
+            return false;
+
+        var changed = false;
+        ImGui.Spacing();
+        ImGui.TextColored(AccentGold, "OPTIONS");
+
+        foreach (var group in modOptionGroups)
+        {
+            ImGui.PushID(group.Name);
+            // A group without a choice shows the options Penumbra turns on for it, so a dropdown names the real option and
+            // the checkboxes that are on show checked. Picking the default option of a single-choice group is the same as
+            // its default, so only checkbox groups get the back-to-defaults icon.
+            var defaults = modOptionDefaults.GetValueOrDefault(group.Name) ?? [];
+            if (DrawOptionGroupTitle(group.Name, group.Type != Penumbra.Api.Enums.GroupType.Single && selectedOptions.ContainsKey(group.Name)))
+            {
+                selectedOptions.Remove(group.Name);
+                changed = true;
+            }
+            if (group.Type == Penumbra.Api.Enums.GroupType.Single)
+            {
+                var selection = selectedOptions.GetValueOrDefault(group.Name)?.FirstOrDefault() ?? defaults.FirstOrDefault();
+                ImGui.SetNextItemWidth(-1);
+                if (ImGui.BeginCombo($"##SorchaOption{group.Name}", selection ?? "Default"))
+                {
+                    CloseOnEscape();
+                    foreach (var option in group.Options)
+                    {
+                        if (ImGui.Selectable(option, selection == option))
+                        {
+                            selectedOptions[group.Name] = new HashSet<string>([option], StringComparer.Ordinal);
+                            changed = true;
+                        }
+                    }
+
+                    ImGui.EndCombo();
+                }
+            }
+            else
+            {
+                foreach (var option in group.Options)
+                {
+                    var selected = selectedOptions.TryGetValue(group.Name, out var chosen) ? chosen.Contains(option) : defaults.Contains(option);
+                    if (!ImGui.Checkbox($"{option}##{group.Name}", ref selected))
+                        continue;
+
+                    changed = true;
+                    // The first choice starts from the defaults, so the options that were on stay on.
+                    if (!selectedOptions.TryGetValue(group.Name, out var selections))
+                    {
+                        selections = new HashSet<string>(defaults.Intersect(group.Options), StringComparer.Ordinal);
+                        selectedOptions[group.Name] = selections;
+                    }
+
+                    if (selected)
+                        selections.Add(option);
+                    else
+                        selections.Remove(option);
+                }
+            }
+
+            ImGui.PopID();
+            ImGui.Spacing();
+        }
+
+        return changed;
+    }
+
+    // The group's name cut to fit beside the row's icon column, and, once the player picked options of their own, an
+    // icon that gives the group Penumbra's defaults back. The title is one frame high either way, so picking an option
+    // does not move the list. A group named like the OPTIONS heading above it (many mods call their one group
+    // "Options") has no title, only the icon's row when it has one. True when the icon was clicked.
+    private static bool DrawOptionGroupTitle(string name, bool resettable)
+    {
+        var repeatsHeading = name.Trim().TrimEnd('s', 'S').Equals("Option", StringComparison.OrdinalIgnoreCase);
+        if (repeatsHeading && !resettable)
+            return false;
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        var rowStart = ImGui.GetCursorPosX();
+        var titleWidth = ImGui.GetContentRegionAvail().X - HeightOf(ButtonHeight.Row) - spacing;
+        var title = repeatsHeading ? string.Empty : FitText(name, titleWidth);
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted(title);
+        if (title != name && !repeatsHeading && ImGui.IsItemHovered())
+            ImGui.SetTooltip(name);
+        if (!resettable)
+            return false;
+        ImGui.SameLine(rowStart + titleWidth + spacing);
+        return IconButton(FontAwesomeIcon.Undo, "Use Penumbra's defaults");
+    }
+
+    private IReadOnlyDictionary<string, IReadOnlyList<string>> BuildSelectedOptions()
+        => selectedOptions.ToDictionary(
+            pair => pair.Key,
+            pair => (IReadOnlyList<string>)pair.Value.ToArray(),
+            StringComparer.Ordinal);
+
+    private static void DrawAffectedItems(ModChoice mod)
+    {
+        if (mod.AffectedItems.Length == 0)
+            return;
+        WrappedText(Muted, Summarize(mod.AffectedItems));
+    }
+
+    // Null unless the last measurement found none of this layer's files on the actor.
+    private static string? HiddenLayerNote(
+        int index,
+        IReadOnlyList<RecipeLayer> layers,
+        IReadOnlyList<LayerConflict> conflicts,
+        IReadOnlyDictionary<string, int>? visibleFiles)
+    {
+        if (visibleFiles is null || !visibleFiles.TryGetValue(layers[index].ModDirectory, out var files) || files > 0)
+            return null;
+        var coveredBy = conflicts.Where(conflict => conflict.Loser == index).Select(conflict => layers[conflict.Winner].ModName).ToArray();
+        return coveredBy.Length > 0
+            ? $"Hidden by {Summarize(coveredBy)}: none of its files are on screen."
+            : "None of its files are on screen right now.";
+    }
+
+    // An installed card's hover text, made once per item list: cards are drawn every frame, the text shows on hover only.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<string>, string> installedSummaries = [];
+
+    private static string Summarize(IReadOnlyList<string> items)
+        => items.Count > 3 ? $"{string.Join(", ", items.Take(3))} +{items.Count - 3}" : string.Join(", ", items);
+}

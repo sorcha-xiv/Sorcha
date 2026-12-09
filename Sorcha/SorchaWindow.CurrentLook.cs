@@ -1,0 +1,270 @@
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+using static Sorcha.StudioTheme;
+
+namespace Sorcha;
+
+// Current appearance: the studio's mod layers in the navigation panel under the sections, because it describes the
+// whole character whichever part is open. Rows are grouped under their part's icon and name (LayerGroups); inside a
+// part they keep the Penumbra priority order, top first, so the top layer wins wherever two mods replace the same
+// file. The bust size mod is a "Bust size N%" row under Body that opens its slider. The newest preview goes on top of
+// its part; there are no move buttons, so taking a mod off and previewing it again puts it back on top. A layer's
+// "Wins over" and hidden notes are its tooltip; "Hidden" is file-level: the last measurement found none of that
+// layer's files on the actor. Emote mods and the bust size mod never get it: an emote's animation files load only
+// while it plays, and the bust mod has no files, only shape edits. A built tattoo laid over another skin than the one
+// shown has a warning icon instead of the eye (SorchaWindow.StaleTattoos.cs). A hidden recolor's tooltip says it needs
+// the mod it recolors (SorchaWindow.Requirements.cs). Resting the pointer on a row shows its mod's card preview
+// (HoverLayer), and its remove icon shows only then, so names keep the row's width in long looks; parts do not
+// collapse, since a collapsed part would hide what the character wears. Each part's header counts its mods. Clicking
+// a name opens that mod's part with its settings (OpenModCard, SorchaWindow.Selection.cs). While a worn look is edited
+// its mods are these rows (PenumbraPreview.ActiveLayers), and the heading names the look, with a gold dot while it has
+// unsaved changes (SorchaWindow.LookEditing.cs).
+internal sealed partial class SorchaWindow
+{
+    // What the panel shows of the stack, made again only when the studio's layers or Penumbra's mod list are replaced
+    // (each is a new list on every change): the panel draws every frame, and Conflicts compares the layers' files.
+    // Names and MayHide are per layer, like Layers.
+    private sealed record CurrentStack(
+        IReadOnlyList<RecipeLayer> Active,
+        IReadOnlyList<ModChoice> Mods,
+        RecipeLayer[] Layers,
+        LayerConflict[] Conflicts,
+        (int Section, int[] Layers)[] Groups,
+        string[] GroupCounts,
+        string[] Names,
+        bool[] MayHide);
+
+    private static readonly int BodySection = AppearanceNavigation.Locate(ModCategory.Body).Section;
+    private static readonly int EmotesSection = AppearanceNavigation.Locate(ModCategory.Emotes).Section;
+
+    private CurrentStack? currentStack;
+
+    private CurrentStack CurrentStackNow()
+    {
+        var (active, mods) = (preview.ActiveLayers, preview.Mods);
+        if (currentStack is { } known && ReferenceEquals(known.Active, active) && ReferenceEquals(known.Mods, mods))
+            return known;
+        var layers = active.ToArray();
+        var sections = layers.Select(layer => LayerSection(layer, mods)).ToArray();
+        var groups = LayerGroups.Group(sections);
+        return currentStack = new CurrentStack(
+            active,
+            mods,
+            layers,
+            AppearancePlan.Conflicts(layers, mods),
+            groups,
+            [.. groups.Select(group => group.Layers.Length.ToString(System.Globalization.CultureInfo.InvariantCulture))],
+            [.. layers.Select(LayerName)],
+            [.. layers.Select((layer, index) => !BustBoost.IsLayer(layer) && sections[index] != EmotesSection)]);
+    }
+
+    // The part whose card the layer's mod has (OpenModCard), Body for the bust size mod, which has no card, and Other
+    // for a mod Penumbra no longer lists.
+    private static int LayerSection(RecipeLayer layer, IReadOnlyList<ModChoice> mods)
+        => BustBoost.IsLayer(layer)
+            ? BodySection
+            : AppearanceNavigation.Locate(mods.FirstOrDefault(mod => IsSelectedMod(mod.Directory, layer.ModDirectory))?.Categories ?? ModCategory.None).Section;
+
+    private static string LayerName(RecipeLayer layer)
+        => BustBoost.Percent(layer) is { } percent ? $"Bust size {percent}%" : layer.ModName;
+
+    // Draws the stack and returns the window-local bottom its content needs, so the panel can fit it. The rows scroll
+    // when they would pass maxBottom.
+    private float DrawCurrentMods(float scale, float maxBottom)
+    {
+        var spacing = ImGui.GetStyle().ItemSpacing.Y;
+        var stack = CurrentStackNow();
+        var layers = stack.Layers;
+        var edited = EditedLook;
+        if (layers.Length == 0 && edited is null)
+            return ImGui.GetCursorPosY() - spacing;
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+        DrawCurrentHeading(edited);
+        if (layers.Length == 0)
+            return ImGui.GetCursorPosY() - spacing;
+
+        // Rows are exactly one frame high and headers GroupHeaderHeight, so the list's height is known before drawing it.
+        var rowHeight = HeightOf(ButtonHeight.Row);
+        var headerHeight = GroupHeaderHeight(scale);
+        var rowGap = RowGap;
+        var groups = stack.Groups.Length;
+        var wanted = layers.Length * rowHeight + groups * headerHeight + (layers.Length + groups - 1) * rowGap;
+        var top = ImGui.GetCursorPosY();
+        var least = headerHeight + rowGap + rowHeight;
+        if (ImGui.BeginChild("SorchaLayers", new Vector2(0f, MathF.Max(MathF.Min(wanted, maxBottom - top), least)), false))
+            DrawLayerRows(stack, rowGap, headerHeight, scale);
+        ImGui.EndChild();
+        return top + wanted;
+    }
+
+    // "Current appearance", or the edited look's name and, while it has unsaved changes, a gold dot after it.
+    private void DrawCurrentHeading(AppearanceRecipe? edited)
+    {
+        if (edited is null)
+        {
+            ImGui.TextDisabled("Current appearance");
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("The mods on your character by part, newest on top.\nTop mods win where two mods replace the same file.\nClick one to show its settings.");
+            return;
+        }
+        var changed = HasLookToKeep;
+        var dot = ImGui.GetTextLineHeight() * 0.5f;
+        var start = ImGui.GetCursorScreenPos();
+        var text = FitText($"Editing {edited.Name}", ImGui.GetContentRegionAvail().X - (changed ? 2f * dot : 0f));
+        ImGui.TextDisabled(text);
+        if (changed)
+        {
+            var center = new Vector2(start.X + ImGui.CalcTextSize(text).X + dot, start.Y + ImGui.GetTextLineHeight() / 2f);
+            ImGui.GetWindowDrawList().AddCircleFilled(center, dot / 2f, ImGui.GetColorU32(AccentGold));
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip($"{edited.Name}, the look you wear, by part, newest mod on top.\n"
+                + (changed ? "It has changes you have not saved: Save to keep them, Reset to drop them.\n" : string.Empty)
+                + "Top mods win where two mods replace the same file.\nClick one to show its settings.");
+    }
+
+    // A part's header: room above its line separates it from the group before.
+    private static float GroupHeaderHeight(float scale) => ImGui.GetTextLineHeight() + 6f * scale;
+
+    // Each part's header, then one row per layer: the name, clickable, then a fixed column of frame-height icon buttons
+    // on the right, so every name and icon shares one baseline whatever the name's length.
+    private void DrawLayerRows(CurrentStack stack, float rowGap, float headerHeight, float scale)
+    {
+        var visibleFiles = preview.VisibleFiles;
+        var inset = 6f * scale;
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(ImGui.GetStyle().ItemSpacing.X, rowGap));
+        ImGui.BeginDisabled(!CanEdit);
+        for (var group = 0; group < stack.Groups.Length; group++)
+        {
+            var (section, members) = stack.Groups[group];
+            DrawGroupHeader(AppearanceNavigation.AppearanceSections[section], stack.GroupCounts[group], headerHeight, inset);
+            foreach (var index in members)
+                DrawLayerRow(stack, index, visibleFiles, rowGap, inset, scale);
+        }
+        ImGui.EndDisabled();
+        ImGui.PopStyleVar();
+    }
+
+    // The navigation's icon and name for the part, dim so it reads as a label, not a row, and its number of mods centered
+    // over the rows' remove icon column. The icon sits in a fixed column, so names line up whatever the glyph's width.
+    private static void DrawGroupHeader(AppearanceSection section, string count, float height, float inset)
+    {
+        var start = ImGui.GetCursorScreenPos();
+        var draw = ImGui.GetWindowDrawList();
+        var y = start.Y + height - ImGui.GetTextLineHeight();
+        var column = ImGui.GetFontSize() * 1.4f;
+        ImGui.PushFont(UiBuilder.IconFont);
+        var glyph = IconText(section.Icon);
+        var glyphWidth = ImGui.CalcTextSize(glyph).X;
+        draw.AddText(new Vector2(start.X + inset + (column - glyphWidth) / 2f, y), ImGui.GetColorU32(AccentGold with { W = 0.6f }), glyph);
+        ImGui.PopFont();
+        draw.AddText(new Vector2(start.X + inset + column + inset, y), ImGui.GetColorU32(ImGuiCol.TextDisabled), section.Name);
+        var width = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
+        var iconColumn = HeightOf(ButtonHeight.Row);
+        draw.AddText(new Vector2(start.X + width - (iconColumn + ImGui.CalcTextSize(count).X) / 2f, y), ImGui.GetColorU32(ImGuiCol.TextDisabled), count);
+        ImGui.Dummy(new Vector2(width, height));
+    }
+
+    private void DrawLayerRow(CurrentStack stack, int index, IReadOnlyDictionary<string, int>? visibleFiles, float rowGap, float inset, float scale)
+    {
+        var (layers, conflicts, names) = (stack.Layers, stack.Conflicts, stack.Names);
+        var layer = layers[index];
+        var rowHeight = HeightOf(ButtonHeight.Row);
+        ImGui.PushID(layer.ModDirectory);
+        var hidden = stack.MayHide[index] ? HiddenLayerNote(index, layers, conflicts, visibleFiles) : null;
+        var stale = staleTattoos.Contains(layer.ModDirectory) ? StaleTattooNote : null;
+        var start = ImGui.GetCursorScreenPos();
+        var rowWidth = ImGui.GetContentRegionAvail().X;
+        // Measured from the pointer before any item, so the remove icon stays while the pointer moves from the name onto it.
+        var rowHovered = ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(start, start + new Vector2(rowWidth, rowHeight));
+        // ImGui asserts on a zero-size button.
+        var nameSize = new Vector2(MathF.Max(1f, rowWidth - (rowHovered ? rowHeight + rowGap : 0f)), rowHeight);
+        if (ImGui.InvisibleButton("##Open", nameSize))
+            OpenLayer(layer);
+        var hovered = ImGui.IsItemHovered();
+        var draw = ImGui.GetWindowDrawList();
+        if (rowHovered || IsSelectedMod(selectedModDirectory, layer.ModDirectory))
+            draw.AddRectFilled(start, start + nameSize, ImGui.GetColorU32(rowHovered ? SelectionHovered : SelectionBackground), ThemeRounding * scale);
+        var text = new Vector2(start.X + inset, start.Y + (nameSize.Y - ImGui.GetFontSize()) / 2f);
+        var textWidth = nameSize.X - 2f * inset;
+        if (hidden is not null || stale is not null)
+        {
+            ImGui.PushFont(UiBuilder.IconFont);
+            var glyph = IconText(stale is not null ? FontAwesomeIcon.ExclamationTriangle : FontAwesomeIcon.EyeSlash);
+            var glyphWidth = ImGui.CalcTextSize(glyph).X;
+            draw.AddText(new Vector2(text.X, start.Y + (nameSize.Y - ImGui.GetFontSize()) / 2f), ImGui.GetColorU32(Warning), glyph);
+            ImGui.PopFont();
+            text.X += glyphWidth + inset;
+            textWidth -= glyphWidth + inset;
+        }
+        var shownName = FitText(names[index], textWidth);
+        draw.AddText(text, hidden is null && stale is null ? ImGui.GetColorU32(ImGuiCol.Text) : ImGui.GetColorU32(Warning), shownName);
+        if (hovered)
+        {
+            var notes = string.Join("\n", conflicts.Where(conflict => conflict.Winner == index)
+                .Select(conflict => $"Wins over {names[conflict.Loser]} on {Summarize(conflict.SharedItems)}.")
+                .Append(hidden)
+                .Append(hidden is null ? null : NeedHint(layer.ModDirectory))
+                .Append(stale)
+                .OfType<string>());
+            HoverLayer(stack, index, notes, shownName != names[index], start.Y, scale);
+        }
+
+        if (rowHovered)
+        {
+            ImGui.SameLine(0, rowGap);
+            if (IconButton(FontAwesomeIcon.Times, "Remove from the preview"))
+                RemoveMod(layer.ModDirectory);
+        }
+        ImGui.PopID();
+    }
+
+    // Like a card in the list, a row previews its mod's picture, name and what it changes, then the row's notes,
+    // once the pointer rests on it; the preview opens right of the navigation panel, level with the row. The bust size
+    // layer and a mod Penumbra no longer lists have no card, so they keep a text tooltip, shown only when it says more
+    // than the row: the name the row cut, or the notes.
+    private void HoverLayer(CurrentStack stack, int index, string notes, bool nameCut, float rowTop, float scale)
+    {
+        var layer = stack.Layers[index];
+        var name = stack.Names[index];
+        var mod = BustBoost.IsLayer(layer) ? null : stack.Mods.FirstOrDefault(candidate => IsSelectedMod(candidate.Directory, layer.ModDirectory));
+        if (mod is null)
+        {
+            var text = string.Join("\n", new[] { nameCut ? name : null, notes.Length > 0 ? notes : null }.OfType<string>());
+            if (text.Length > 0)
+                ImGui.SetTooltip(text);
+            return;
+        }
+        var items = installedSummaries.GetValue(mod.AffectedItems, Summarize);
+        var summary = string.Join("\n", new[] { items, notes }.Where(part => part.Length > 0));
+        HoverCard(
+            $"layer:{mod.Directory}",
+            new CardLook(name, InstalledPicture(mod), mod.Categories, false, false, summary, null),
+            rowTop,
+            scale,
+            navigationPanelArea.End.X + StudioLayout.Gap * scale);
+    }
+
+    // Deferred to Update, like every action that changes the part being drawn.
+    private void OpenLayer(RecipeLayer layer)
+    {
+        if (BustBoost.IsLayer(layer))
+        {
+            requestedAction = OpenBustPage;
+            return;
+        }
+        var directory = layer.ModDirectory;
+        var name = layer.ModName;
+        requestedAction = () =>
+        {
+            if (FindInstalled(directory) is { } mod)
+                OpenModCard(mod);
+            else
+                SetAction($"{name} is no longer installed.", false);
+        };
+    }
+}

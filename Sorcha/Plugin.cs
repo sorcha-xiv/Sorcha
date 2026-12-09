@@ -1,0 +1,196 @@
+using Dalamud.Game.Command;
+using Dalamud.IoC;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
+
+namespace Sorcha;
+
+public sealed class Plugin : IDalamudPlugin
+{
+    private const string CommandName = "/sorcha";
+
+    [PluginService]
+    private static IDalamudPluginInterface PluginInterface { get; set; } = null!;
+
+    [PluginService]
+    private static ICommandManager CommandManager { get; set; } = null!;
+
+    [PluginService]
+    private static IClientState ClientState { get; set; } = null!;
+
+    [PluginService]
+    private static IObjectTable ObjectTable { get; set; } = null!;
+
+    [PluginService]
+    private static IGameGui GameGui { get; set; } = null!;
+
+    [PluginService]
+    private static IChatGui ChatGui { get; set; } = null!;
+
+    [PluginService]
+    private static IPluginLog Log { get; set; } = null!;
+
+    [PluginService]
+    private static ITextureProvider TextureProvider { get; set; } = null!;
+
+    [PluginService]
+    private static ITextureReadbackProvider TextureReadback { get; set; } = null!;
+
+    [PluginService]
+    private static IDataManager DataManager { get; set; } = null!;
+
+    [PluginService]
+    private static IFramework Framework { get; set; } = null!;
+
+    [PluginService]
+    private static IKeyState KeyState { get; set; } = null!;
+
+    private readonly BrioPreview brio;
+    private readonly ChatTwoBridge chatTwo;
+    private readonly GlamourerPreview glamourer;
+    private readonly PenumbraPreview preview;
+    private readonly SorchaWindow window;
+    // Every live test by its /sorcha test name, in the order the help lists them; tools\Invoke-SorchaHarness.ps1 runs
+    // them by these names.
+    private readonly (string Name, Action Start)[] tests;
+    private readonly CancellationTokenSource warmupCancellation = new();
+    private readonly Task warmup;
+
+    public Plugin()
+    {
+#if DEBUG
+        SelfChecks.RunAll();
+#endif
+        brio = new BrioPreview(PluginInterface, ClientState, ObjectTable, GameGui, Log);
+        chatTwo = new ChatTwoBridge(PluginInterface, CommandManager, Log);
+        glamourer = new GlamourerPreview(PluginInterface, DataManager, Log);
+        preview = new PenumbraPreview(PluginInterface, DataManager, Log);
+        window = new SorchaWindow(PluginInterface, preview, glamourer, brio, chatTwo, ObjectTable, TextureProvider, TextureReadback, ChatGui, KeyState, DataManager, Log);
+        tests =
+        [
+            ("presentation", window.StartPresentationTest),
+            ("guided", window.StartGuidedTest),
+            ("recipe", window.StartRecipeTest),
+            ("pose", window.StartPoseTest),
+            ("open", window.StartOpenTest),
+            ("stage", window.StartStageTest),
+            ("wear", window.StartWearTest),
+            ("edit", window.StartEditTest),
+            ("command", window.StartWearCommandTest),
+            ("browse", window.StartBrowseTest),
+            ("arrival", window.StartArrivalTest),
+            ("tryout", window.StartTryoutTest),
+            ("texture", window.StartTextureTest),
+            ("dawntrail", window.StartDawntrailTest),
+            ("ears", window.StartEarsTest),
+            ("outfit", window.StartOutfitTest),
+            ("tattoo", window.StartTattooTest),
+            ("xma", window.StartXmaTest),
+            ("heliosphere", window.StartHeliosphereTest),
+            ("mega", window.StartMegaTest),
+            ("drive", window.StartDriveTest),
+            ("patreon", window.StartPatreonTest),
+            ("hosts", window.StartHostSurveyTest),
+            ("files", window.StartFilesTest),
+            ("recolor", window.StartRecolorTest),
+            ("clothes", window.StartClothesTest),
+            ("clothes 2", () => window.StartClothesTest(2)),
+            ("emote", window.StartEmoteTest),
+            ("animation", window.StartAnimationTest),
+            ("idle", window.StartIdleTest),
+            ("pair", window.StartPairTest),
+            ("parts", window.StartPartsTest),
+            ("duet", window.StartDuetTest),
+            ("bust", window.StartBustTest),
+        ];
+        PluginInterface.UiBuilder.DisableGposeUiHide = true;
+        PluginInterface.UiBuilder.DisableUserUiHide = true;
+
+        CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
+        {
+            HelpMessage = PluginInterface.IsDev
+                ? "Open Sorcha, wear a saved look (wear <look name>), take off a worn look (takeoff), restore the native UI, or run doctor and live tests."
+                : "Open Sorcha, wear a saved look (wear <look name>), take off a worn look (takeoff), restore the native UI, or check its dependencies (doctor).",
+        });
+
+        PluginInterface.UiBuilder.Draw += window.Draw;
+        Framework.Update += window.Update;
+        PluginInterface.UiBuilder.OpenConfigUi += window.Open;
+        PluginInterface.UiBuilder.OpenMainUi += window.Open;
+        warmup = CodeWarmup.Start(Log, warmupCancellation.Token);
+        Log.Information("Sorcha loaded.");
+    }
+
+    public void Dispose()
+    {
+        // Stop compiling before the plugin's code is unloaded.
+        warmupCancellation.Cancel();
+        try
+        {
+            warmup.Wait(TimeSpan.FromSeconds(2));
+        }
+        catch (AggregateException)
+        {
+            // A cancelled warmup has nothing to report.
+        }
+        warmupCancellation.Dispose();
+        PluginInterface.UiBuilder.Draw -= window.Draw;
+        Framework.Update -= window.Update;
+        PluginInterface.UiBuilder.OpenConfigUi -= window.Open;
+        PluginInterface.UiBuilder.OpenMainUi -= window.Open;
+        CommandManager.RemoveHandler(CommandName);
+        window.Dispose();
+        preview.Dispose();
+    }
+
+    private void OnCommand(string command, string arguments)
+    {
+        var argument = arguments.Trim().ToLowerInvariant();
+        // The live tests change the real character and install or delete mods, and they expect the fixture mods, so
+        // only a dev plugin (the local build tools\Invoke-SorchaHarness.ps1 drives) runs them.
+        if (argument == "test" || argument.StartsWith("test ", StringComparison.Ordinal))
+        {
+            if (PluginInterface.IsDev && FindTest(argument["test".Length..].Trim()) is { } start)
+            {
+                start();
+                return;
+            }
+            argument = "help";
+        }
+        // The look's name keeps its case for the messages; matching ignores it (LookByName).
+        if (argument == "wear" || argument.StartsWith("wear ", StringComparison.Ordinal))
+        {
+            window.WearLookByCommand(arguments.Trim()["wear".Length..]);
+            return;
+        }
+        switch (argument)
+        {
+            case "":
+                window.Toggle();
+                break;
+            case "doctor":
+                window.RunDoctor();
+                break;
+            case "takeoff":
+            case "take off":
+                window.TakeOffWornRecipe();
+                break;
+            case "restore ui":
+                ChatGui.Print(brio.ShowNativeUi()
+                    ? "[Sorcha] Native UI restored."
+                    : "[Sorcha] Native UI restoration failed.");
+                break;
+            default:
+                var testCommands = PluginInterface.IsDev ? string.Concat(tests.Select(test => $", /sorcha test {test.Name}")) : string.Empty;
+                ChatGui.Print($"[Sorcha] Use /sorcha, /sorcha wear <look name>, /sorcha takeoff, /sorcha doctor{testCommands}, or /sorcha restore ui.");
+                break;
+        }
+    }
+
+    // "test" alone is the presentation test.
+    private Action? FindTest(string name)
+    {
+        name = name.Length == 0 ? "presentation" : name;
+        return tests.FirstOrDefault(test => test.Name == name).Start;
+    }
+}

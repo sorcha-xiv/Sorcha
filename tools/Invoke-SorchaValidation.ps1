@@ -1,0 +1,45 @@
+<#
+.SYNOPSIS
+The one validation command: formatting, offline checks, the Release build, and optionally the live checks.
+
+.DESCRIPTION
+Stops at the first failure. With -Live, a Release build that changed Sorcha.dll hot-reloads it in the running
+game (Dalamud's dev-plugin auto-reload); the script waits for that reload, then runs tools\Invoke-SorchaHarness.ps1.
+An up-to-date build reloads nothing, so the checks then run against the already loaded DLL.
+Live checks need FFXIV running, logged in, outside GPose, with Chat 2's web interface on 127.0.0.1:9000.
+
+.EXAMPLE
+.\tools\Invoke-SorchaValidation.ps1
+.\tools\Invoke-SorchaValidation.ps1 -Live
+.\tools\Invoke-SorchaValidation.ps1 -Live -LiveTest pose
+#>
+param(
+    [switch]$Live,
+    [ValidateSet('doctor', 'presentation', 'recipe', 'pose', 'open', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'dawntrail', 'ears', 'outfit', 'tattoo', 'xma', 'recolor', 'wear', 'edit', 'command', 'emote', 'all')]
+    [string]$LiveTest = 'all'
+)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$solution = Join-Path $root 'Sorcha.slnx'
+
+function Invoke-Step([string]$Name, [scriptblock]$Command) {
+    Write-Output "== $Name"
+    & $Command
+    if ($LASTEXITCODE -ne 0) {
+        throw "$Name failed."
+    }
+}
+
+Invoke-Step 'Formatting' { dotnet format $solution --verify-no-changes --no-restore }
+Invoke-Step 'Offline checks' { & (Join-Path $PSScriptRoot 'Invoke-SorchaOfflineChecks.ps1') }
+$logOffset = (Get-Item -LiteralPath (Join-Path $env:APPDATA 'XIVLauncher\dalamud.log')).Length
+$dll = Join-Path $root 'Sorcha\bin\x64\Release\Sorcha.dll'
+$dllBefore = if (Test-Path -LiteralPath $dll) { (Get-Item -LiteralPath $dll).LastWriteTimeUtc } else { [datetime]::MinValue }
+Invoke-Step 'Release build' { dotnet build $solution --configuration Release --no-restore -nologo -v q }
+if ($Live) {
+    $reloadOffset = if ((Get-Item -LiteralPath $dll).LastWriteTimeUtc -ne $dllBefore) { $logOffset } else { -1 }
+    # Each check's time limit lives in the harness (xma gets longer).
+    Invoke-Step "Live checks ($LiveTest)" { & (Join-Path $PSScriptRoot 'Invoke-SorchaHarness.ps1') -Test $LiveTest -WaitForReloadAfter $reloadOffset }
+}
+Write-Output 'Sorcha validation passed.'

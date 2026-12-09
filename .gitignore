@@ -1,0 +1,8 @@
+# Build output
+bin/
+obj/
+.vs/
+*.user
+
+# Local work: recordings, decompiled references, logs, downloaded samples and release staging. Never published.
+.tmp/

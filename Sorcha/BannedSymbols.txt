@@ -1,0 +1,6 @@
+M:Dalamud.Bindings.ImGui.ImGui.Button(Dalamud.Bindings.ImGui.ImU8String,System.Numerics.Vector2);Draw buttons through the button standard in StudioTheme.Buttons.cs (PrimaryButton, SecondaryButton, IconButton, NavigationButton, SurfaceButton)
+M:Dalamud.Bindings.ImGui.ImGui.SmallButton(Dalamud.Bindings.ImGui.ImU8String);SmallButton drops the vertical padding; use a button from StudioTheme.Buttons.cs
+M:Dalamud.Bindings.ImGui.ImGui.ArrowButton(Dalamud.Bindings.ImGui.ImU8String,Dalamud.Bindings.ImGui.ImGuiDir);Use StudioTheme.IconButton with a chevron icon
+M:Dalamud.Plugin.Services.ITextureProvider.GetFromFile(System.String);Load picture files through SorchaWindow.GetTexture, which checks their pixel size first (PictureSize.cs)
+M:Dalamud.Plugin.Services.ITextureProvider.GetFromFile(System.IO.FileInfo);Load picture files through SorchaWindow.GetTexture, which checks their pixel size first (PictureSize.cs)
+M:Dalamud.Plugin.Services.ITextureProvider.GetFromFileAbsolute(System.String);Load picture files through SorchaWindow.GetTexture, which checks their pixel size first (PictureSize.cs)

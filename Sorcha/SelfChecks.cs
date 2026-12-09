@@ -1,0 +1,66 @@
+namespace Sorcha;
+
+#if DEBUG
+// The one list of deterministic offline checks. Debug builds run it when the plugin loads, and
+// tools\Invoke-SorchaOfflineChecks.ps1 runs it without the game. Each check throws on failure.
+// Add a new module's SelfCheck here; nothing else needs to know about it.
+internal static class SelfChecks
+{
+    public static void RunAll()
+    {
+        RecipeStore.SelfCheck();
+        LookOrder.SelfCheck();
+        LookByName.SelfCheck();
+        EmoteAudio.SelfCheck();
+        BustBoost.SelfCheck();
+        ButtSize.SelfCheck();
+        LookPicture.SelfCheck();
+        ModelTransformGap.SelfCheck();
+        StudioLayout.SelfCheck();
+        StableScroll.SelfCheck();
+        StageInput.SelfCheck();
+        CameraFit.SelfCheck();
+        AppearancePlan.SelfCheck();
+        LayerGroups.SelfCheck();
+        ModCatalog.SelfCheck();
+        GlamourerPreview.SelfCheck();
+        NativePalette.SelfCheck();
+        PenumbraPreview.SelfCheck();
+        BrioPoseJson.SelfCheck();
+        ModPackage.SelfCheck();
+        TattooBuilder.SelfCheck();
+        PenumbraTextureCodec.SelfCheck();
+        DawntrailHair.SelfCheck();
+        TryoutLedger.SelfCheck();
+        HeliosphereLink.SelfCheck();
+        LinkHosts.SelfCheck();
+        HeliosphereBuild.SelfCheck();
+        MegaLink.SelfCheck();
+        MegaCrypto.SelfCheck();
+        MegaClient.SelfCheck();
+        LinkedFiles.SelfCheck();
+        DriveLink.SelfCheck();
+        DriveClient.SelfCheck();
+        PatreonLink.SelfCheck();
+        PatreonClient.SelfCheck();
+        ModSources.SelfCheck();
+        OnlineCatalog.SelfCheck();
+        BodyMods.SelfCheck();
+        XmaSearch.SelfCheck();
+        XmaAccount.SelfCheck();
+        XmaSignInRules.SelfCheck();
+        GearSlots.SelfCheck();
+        ReshapedModels.SelfCheck();
+        GearCover.SelfCheck();
+        PreviewCheck.SelfCheck();
+        AnimationLayout.SelfCheck();
+        ModRequirements.SelfCheck();
+        SiteText.SelfCheck();
+        PictureSize.SelfCheck();
+        OnlineCache.SelfCheck();
+        OnlineLibrary.SelfCheck();
+        NativeColors.SelfCheck();
+        SorchaWindow.SelfCheck();
+    }
+}
+#endif

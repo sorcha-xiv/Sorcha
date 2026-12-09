@@ -1,0 +1,227 @@
+namespace Sorcha;
+
+// /sorcha test wear: Keep this look end to end. It opens the studio, previews the tattoo fixture and a chest piece the
+// character does not wear, and presses Keep this look, which must save the look, wear it on the real character and
+// leave the studio. It then checks that the character still wears the chest piece once the studio has closed (the
+// studio's actor shares the character's Glamourer state, so Exit's cleanup can put the old outfit back) and that the
+// tattoo's files load on the character, holds it so sync plugins can send it (tools\Invoke-SorchaHarness.ps1 reports
+// whether Lightless pushed), opens the studio again and previews the same tattoo, which replaces its worn setting; Exit
+// must give the worn setting back. Finally it takes the look off and checks that the files are gone and the worn record
+// cleared. Lightless pairs can see the tattoo while it is worn, so `all` in the harness leaves this test out.
+internal sealed partial class SorchaWindow
+{
+    private enum WearTestStep
+    {
+        Idle,
+        WaitingForKeepStudio,
+        WaitingForKept,
+        WaitingForWorn,
+        Holding,
+        WaitingForStudio,
+        WaitingForStudioExit,
+        WaitingForTakenOff,
+    }
+
+    // Penumbra redraws the character, then its textures stream in.
+    private const ulong WearTestSettleFrames = 90;
+    // About ten seconds: Lightless batches changes for a few seconds before it pushes.
+    private const ulong WearTestHoldFrames = 600;
+
+    private WearTestStep wearTestStep;
+    private ulong wearTestDeadline;
+    private ulong wearTestNextFrame;
+    private string? wearTestRecipeId;
+    // Saved looks that existed before the test; any other look was saved by the test and is deleted at its end.
+    private HashSet<string> wearTestKnownRecipes = [];
+    private RecipeLayer? wearTestLayer;
+    private NativeItem? wearTestItem;
+
+    public void StartWearTest()
+    {
+        if (!CanStartTest("[Sorcha wear]", "wear"))
+            return;
+        if (wear.WornRecipeId is not null)
+        {
+            FinishWearTest(false, "A recipe is already worn; take it off first (/sorcha takeoff).");
+            return;
+        }
+
+        preview.Refresh();
+        if (FindTestMod(PresentationTestMod) is not { } tattoo)
+        {
+            FinishWearTest(false, "The tattoo fixture is unavailable.");
+            return;
+        }
+
+        wearTestLayer = new RecipeLayer(tattoo.Directory, tattoo.Name, true, []);
+        wearTestRecipeId = null;
+        wearTestKnownRecipes = recipeStore.Recipes.Select(recipe => recipe.Id).ToHashSet(StringComparer.Ordinal);
+        Trace("test.wear.start", true, "Opening the studio to keep a tattoo look.");
+        chatGui.Print("[Sorcha wear] Wearing a test tattoo on your character for about ten seconds.");
+        wearTestStep = WearTestStep.WaitingForKeepStudio;
+        wearTestDeadline = pluginInterface.UiBuilder.FrameCount + PresentationTestTimeoutFrames;
+        wearTestNextFrame = 0;
+        Open();
+    }
+
+    private void AdvanceWearTest()
+    {
+        if (wearTestStep == WearTestStep.Idle)
+            return;
+        var frame = pluginInterface.UiBuilder.FrameCount;
+        if (frame > wearTestDeadline)
+        {
+            FailWearTest("Timed out.");
+            return;
+        }
+        if (frame < wearTestNextFrame)
+            return;
+
+        switch (wearTestStep)
+        {
+            case WearTestStep.WaitingForKeepStudio:
+                if (!brio.IsActive || studioSettledFrame == 0 || frame < studioSettledFrame)
+                    return;
+                if (preview.Mods.FirstOrDefault(mod => IsSelectedMod(mod.Directory, wearTestLayer!.ModDirectory)) is not { } kept
+                    || !preview.Preview(kept, new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal), brio.Actor))
+                {
+                    FailWearTest($"The studio could not preview the tattoo: {preview.Status}");
+                    return;
+                }
+                wearTestItem = glamourer.ItemsFor(ModCategory.Chest, string.Empty).FirstOrDefault(item => !glamourer.IsSelected(item));
+                if (wearTestItem is null || !glamourer.Preview(wearTestItem))
+                {
+                    FailWearTest($"The studio could not preview a chest piece: {glamourer.Status}");
+                    return;
+                }
+                QueueKeepLook(null);
+                if (pendingRecipeSave is null)
+                {
+                    FailWearTest($"Keep this look did not start: {actionStatus}");
+                    return;
+                }
+                wearTestStep = WearTestStep.WaitingForKept;
+                break;
+
+            case WearTestStep.WaitingForKept:
+                if (pendingRecipeSave is not null)
+                    return;
+                // Keep this look leaves the studio only once the look is worn; a refusal leaves it open.
+                if (isOpen && !closeRequested && actionFailed)
+                {
+                    FailWearTest($"Keep this look did not wear the look: {actionStatus}");
+                    return;
+                }
+                if (isOpen || !IsSessionRestored || brio.IsGPosing)
+                    return;
+                wearTestRecipeId = wear.WornRecipeId;
+                var keptRecipe = recipeStore.Recipes.FirstOrDefault(recipe => recipe.Id == wearTestRecipeId);
+                if (keptRecipe is null || !keptRecipe.Layers.Any(layer => IsSelectedMod(layer.ModDirectory, wearTestLayer!.ModDirectory)))
+                {
+                    FailWearTest("Keep this look left the studio without wearing a saved look holding the tattoo.");
+                    return;
+                }
+                if (!glamourer.PlayerWears(wearTestItem!))
+                {
+                    FailWearTest("The character no longer wears the kept chest piece after leaving the studio.");
+                    return;
+                }
+                Trace("test.wear.kept", true, "Keep this look saved the look, wore it with its chest piece still on after the studio closed, and left the studio.");
+                wearTestStep = WearTestStep.WaitingForWorn;
+                wearTestNextFrame = frame + WearTestSettleFrames;
+                break;
+
+            case WearTestStep.WaitingForWorn:
+                if (preview.WornFilesOnPlayer() is not [> 0 and var files])
+                {
+                    FailWearTest("The worn tattoo's files did not load on the character.");
+                    return;
+                }
+                Trace("test.wear.worn", true, $"The tattoo shows {files} files on the character; holding it so sync plugins can send it.");
+                wearTestStep = WearTestStep.Holding;
+                wearTestNextFrame = frame + WearTestHoldFrames;
+                break;
+
+            case WearTestStep.Holding:
+                Open();
+                wearTestStep = WearTestStep.WaitingForStudio;
+                break;
+
+            case WearTestStep.WaitingForStudio:
+                if (!brio.IsActive || studioSettledFrame == 0 || frame < studioSettledFrame)
+                    return;
+                var tattoo = preview.Mods.FirstOrDefault(mod => IsSelectedMod(mod.Directory, wearTestLayer!.ModDirectory));
+                if (tattoo is null || !preview.ActiveLayers.Any(layer => IsSelectedMod(layer.ModDirectory, tattoo.Directory)))
+                {
+                    FailWearTest("The studio did not open on the worn look's tattoo.");
+                    return;
+                }
+                if (!preview.Preview(tattoo, new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal), brio.Actor)
+                    || preview.ActiveLayers is not [var previewed] || !IsSelectedMod(previewed.ModDirectory, tattoo.Directory))
+                {
+                    FailWearTest($"The studio could not preview the worn tattoo: {preview.Status}");
+                    return;
+                }
+                Trace("test.wear.studio", true, "The studio showed the worn tattoo and previewed it in place of its worn setting.");
+                Close();
+                wearTestStep = WearTestStep.WaitingForStudioExit;
+                break;
+
+            case WearTestStep.WaitingForStudioExit:
+                if (isOpen || !IsSessionRestored || brio.IsGPosing)
+                    return;
+                if (!preview.WornSettingsIntact())
+                {
+                    FailWearTest("Exit did not give the worn tattoo its worn setting back.");
+                    return;
+                }
+                Trace("test.wear.studio-exit", true, "Exit gave the worn setting back.");
+                if (!wear.TakeOff())
+                {
+                    FailWearTest($"Taking the recipe off failed: {wear.Status}");
+                    return;
+                }
+                Trace("test.wear.takeoff", true, "Test look taken off.");
+                wearTestStep = WearTestStep.WaitingForTakenOff;
+                wearTestNextFrame = frame + WearTestSettleFrames;
+                break;
+
+            case WearTestStep.WaitingForTakenOff:
+                var remaining = preview.FilesOnPlayer([wearTestLayer!]);
+                var recordCleared = wear.WornRecipeId is null && recipeStore.ReadWorn() is null;
+                DeleteWearTestRecipe();
+                if (remaining is not [0] || !recordCleared)
+                {
+                    FinishWearTest(false, $"After taking off, {(remaining is [var left] ? left.ToString() : "unknown")} tattoo files remained and the record was {(recordCleared ? "cleared" : "kept")}.");
+                    return;
+                }
+                FinishWearTest(true, "Keep this look wore the tattoo and a chest piece on the character and left the studio, the chest piece stayed on, the tattoo's files loaded, the studio gave its worn setting back, then it was taken off with nothing left behind.");
+                break;
+        }
+    }
+
+    private void FailWearTest(string detail)
+    {
+        var cleaned = !isOpen || RestoreAndStop();
+        if (cleaned)
+            isOpen = false;
+        var takenOff = wear.WornRecipeId is null || wear.TakeOff();
+        DeleteWearTestRecipe();
+        FinishWearTest(false, cleaned && takenOff ? detail : $"{detail} Cleanup also failed; use Exit and /sorcha takeoff.");
+    }
+
+    // A small test-only write on the framework thread; the player never waits on it.
+    private void DeleteWearTestRecipe()
+    {
+        foreach (var recipe in recipeStore.Recipes.Where(recipe => !wearTestKnownRecipes.Contains(recipe.Id)).ToArray())
+            recipeStore.Delete(recipe.Id);
+        wearTestRecipeId = null;
+    }
+
+    private void FinishWearTest(bool passed, string detail)
+    {
+        Trace("test.wear.finish", passed, detail);
+        chatGui.Print($"[Sorcha wear] {(passed ? "PASS" : "FAIL")} - {detail} See dalamud.log for the sanitized trace.");
+        wearTestStep = WearTestStep.Idle;
+    }
+}

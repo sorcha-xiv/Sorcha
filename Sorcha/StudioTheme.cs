@@ -1,0 +1,118 @@
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+
+namespace Sorcha;
+
+// The studio's palette, ImGui style stack and panel placement; its buttons are in StudioTheme.Buttons.cs.
+internal static partial class StudioTheme
+{
+    internal const int ThemeColorCount = 20;
+    internal const int ThemeStyleCount = 10;
+    internal const float ThemeRounding = 8f;
+    internal const float PanelHorizontalPadding = 20f;
+
+    internal static readonly Vector4 AccentGold = new(0.80f, 0.69f, 0.46f, 1f);
+    internal static readonly Vector4 AccentGoldBright = new(0.94f, 0.83f, 0.60f, 1f);
+    internal static readonly Vector4 Success = new(0.48f, 0.82f, 0.69f, 1f);
+    internal static readonly Vector4 SelectionBackground = new(0.23f, 0.22f, 0.18f, 1f);
+    internal static readonly Vector4 SelectionHovered = new(0.29f, 0.27f, 0.21f, 1f);
+    internal static readonly Vector4 SelectionActive = new(0.36f, 0.32f, 0.23f, 1f);
+    internal static readonly Vector4 PanelBackground = new(0.037f, 0.051f, 0.072f, 0.97f);
+    // Popups (a picker row's popup, the dye grid) open over a panel's list, so they are opaque: Dalamud's default
+    // popup background lets the cards and filters behind show through.
+    internal static readonly Vector4 PopupBackground = PanelBackground with { W = 1f };
+    internal static readonly Vector4 Surface = new(0.075f, 0.094f, 0.12f, 1f);
+    internal static readonly Vector4 Border = new(0.26f, 0.30f, 0.35f, 0.85f);
+    internal static readonly Vector4 Muted = new(0.62f, 0.68f, 0.74f, 1f);
+    internal static readonly Vector4 Warning = new(0.95f, 0.72f, 0.32f, 1f);
+    // A clickable address in a site's text (SiteText).
+    internal static readonly Vector4 Link = new(0.55f, 0.76f, 0.96f, 1f);
+
+    internal const ImGuiWindowFlags PanelFlags =
+        ImGuiWindowFlags.NoDecoration |
+        ImGuiWindowFlags.NoMove |
+        ImGuiWindowFlags.NoResize |
+        ImGuiWindowFlags.NoSavedSettings |
+        ImGuiWindowFlags.NoFocusOnAppearing;
+
+    internal static void PushTheme(float scale)
+    {
+        var rounding = ThemeRounding * scale;
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, rounding);
+        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, rounding);
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, rounding);
+        ImGui.PushStyleVar(ImGuiStyleVar.PopupRounding, rounding);
+        ImGui.PushStyleVar(ImGuiStyleVar.ScrollbarRounding, rounding);
+        ImGui.PushStyleVar(ImGuiStyleVar.GrabRounding, rounding);
+        ImGui.PushStyleVar(ImGuiStyleVar.TabRounding, rounding);
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 1f * scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(8f, 8f) * scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(10f, 7f) * scale);
+
+        ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.91f, 0.90f, 0.88f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.TextDisabled, Muted);
+        ImGui.PushStyleColor(ImGuiCol.Border, Border);
+        ImGui.PushStyleColor(ImGuiCol.PopupBg, PopupBackground);
+        ImGui.PushStyleColor(ImGuiCol.Separator, Border);
+        ImGui.PushStyleColor(ImGuiCol.SeparatorHovered, AccentGold);
+        ImGui.PushStyleColor(ImGuiCol.SeparatorActive, AccentGoldBright);
+        ImGui.PushStyleColor(ImGuiCol.FrameBg, Surface);
+        ImGui.PushStyleColor(ImGuiCol.FrameBgHovered, new Vector4(0.12f, 0.15f, 0.19f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.FrameBgActive, new Vector4(0.17f, 0.20f, 0.25f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.Button, Surface);
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.15f, 0.18f, 0.22f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(0.21f, 0.25f, 0.30f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.Header, SelectionBackground);
+        ImGui.PushStyleColor(ImGuiCol.HeaderHovered, SelectionHovered);
+        ImGui.PushStyleColor(ImGuiCol.HeaderActive, SelectionActive);
+        ImGui.PushStyleColor(ImGuiCol.CheckMark, AccentGoldBright);
+        ImGui.PushStyleColor(ImGuiCol.ScrollbarGrab, new Vector4(0.27f, 0.32f, 0.38f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.ScrollbarGrabHovered, AccentGold);
+        ImGui.PushStyleColor(ImGuiCol.ScrollbarGrabActive, AccentGold);
+    }
+
+    internal static void PopTheme()
+    {
+        ImGui.PopStyleColor(ThemeColorCount);
+        ImGui.PopStyleVar(ThemeStyleCount);
+    }
+
+    internal static void PreparePanel(Vector2 position, Vector2 size)
+    {
+        ImGui.SetNextWindowPos(position, ImGuiCond.Always);
+        ImGui.SetNextWindowSize(size, ImGuiCond.Always);
+    }
+
+    // One studio panel (name ends in "##Sorcha"): placed and sized every frame, with its padding and the panel
+    // background. Draw its content only when this returns true, and call EndPanel either way.
+    internal static bool BeginPanel(string name, Vector2 position, Vector2 size, Vector2 padding)
+    {
+        PreparePanel(position, size);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, padding);
+        ImGui.PushStyleColor(ImGuiCol.WindowBg, PanelBackground);
+        return ImGui.Begin(name, PanelFlags);
+    }
+
+    internal static void EndPanel()
+    {
+        ImGui.End();
+        ImGui.PopStyleColor();
+        ImGui.PopStyleVar();
+    }
+
+    // Wrapped text in one color: a warning, a muted note, a heading.
+    internal static void WrappedText(Vector4 color, string text)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Text, color);
+        ImGui.TextWrapped(text);
+        ImGui.PopStyleColor();
+    }
+
+    // Inside an open combo or popup: Escape closes it. ImGui only does that itself with keyboard navigation on, which
+    // Dalamud leaves off by default; the studio's own Escape stays out while a popup is open (SorchaWindow.DrawFrame).
+    internal static void CloseOnEscape()
+    {
+        if (ImGui.IsKeyPressed(ImGuiKey.Escape) && !ImGui.GetIO().WantTextInput)
+            ImGui.CloseCurrentPopup();
+    }
+}

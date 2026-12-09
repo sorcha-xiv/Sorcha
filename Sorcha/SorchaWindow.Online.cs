@@ -1,0 +1,562 @@
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+using Dalamud.Utility;
+using static Sorcha.StudioTheme;
+
+namespace Sorcha;
+
+// Online mods on the part list's XIV Mod Archive tab (SorchaWindow.PartList.cs): XIV Mod Archive's search pages, which
+// XmaSearch reads one page at a time as the player pages, after any listing on disk for the part (only /sorcha test
+// tryout lists one). Two levels like the site: a card's click opens its details panel
+// (SorchaWindow.Selection.cs) with the mod page's pictures, description and tags; its icon does the one-click part:
+// download, install and preview (SorchaWindow.Tryouts.cs), preview or take off an installed one, or open a mod Sorcha
+// cannot install on its site. Every request to a site goes through OnlineWeb, or for XIV Mod Archive through XmaClient.
+internal sealed partial class SorchaWindow
+{
+    private static readonly string[] OnlineBodies = ["Female", "Male"];
+
+    private readonly OnlineWeb web;
+    private readonly XmaClient xma;
+    private readonly OnlineLibrary online;
+    private readonly XmaSearch xmaSearch;
+    private string onlineBody = string.Empty;
+    private string onlineRace = string.Empty;
+    // An XmaSearch.Sorts key; empty is XMA's first order. Back to it at each studio open.
+    private string onlineSort = string.Empty;
+    // The body and race filters follow the GPose actor, so a male Au Ra is not first offered female or Lalafell mods
+    // whose files would not load on him (the player can still pick Any). They are set again whenever the actor's race,
+    // clan or gender changes in the studio.
+    private (int Race, int Clan, int Gender)? onlineFiltersSeededFor;
+    // A BodyMods label; empty for any. It starts on the body mod the character uses and follows it when that changes
+    // (DetectBodyMod), the player's own pick staying until then.
+    private string onlineBodyMod = string.Empty;
+    private string? onlineBodyModSeededFor;
+    // The body mod the character uses (a BodyMods label, empty when unknown), as the body mod filter last detected it: a
+    // bundle's version named for it is the one a click installs (BodyMods.FittingVersion) and its row says it fits.
+    private string CharacterBodyMod => onlineBodyModSeededFor ?? string.Empty;
+
+    // The index of the downloaded bundle's version a click installs for the character's body mod, else -1.
+    private int FittingVersion(OnlineEntry entry)
+        => BodyMods.FittingVersion([.. entry.Package.Variants.Select(variant => variant.Label)], CharacterBodyMod);
+    // What the last detection read, so Penumbra is asked again only when the mods, layers or gender change.
+    private (object? Mods, object? Layers, string Gender) bodyModDetectedFrom;
+    // The OnlineMod.Key of the selected online card; empty when none is selected.
+    private string selectedOnlineKey = string.Empty;
+    // SlotText by OnlineMod.Key.
+    private readonly Dictionary<string, string> onlineSlotTexts = new(StringComparer.Ordinal);
+
+    // What an online card is at the moment: its installed mod, whether that is previewed, the tryout's progress, and
+    // whether it opens on its site, needs a version chosen, or can be fetched at all.
+    private readonly record struct OnlineState(ModChoice? Installed, bool Active, float? Progress, bool OpensOnSite, bool Versions, bool CanFetch);
+
+    // Whether the part has online mods: XIV Mod Archive can be searched for it, or a listing on disk has some. The
+    // XIV Mod Archive tab and its filters show only then.
+    private bool HasOnlineForPart()
+    {
+        if (selectedSection < 0)
+            return false;
+        if (XmaSearch.QueryFor(CurrentCategory.Category, string.Empty, string.Empty, string.Empty, string.Empty) is not null)
+            return true;
+        var any = new OnlineFilter(string.Empty, string.Empty, string.Empty);
+        return online.Entries.Any(entry => OnlineCatalog.Matches(entry.Mod, CurrentCategory.Category, any));
+    }
+
+    // Gender, body mod (on the parts BodyMods applies to), race and order for the online cards, sharing the row; true
+    // when one changed. A signed-in player's NSFW mods come mixed with the others, with no filter of their own, since
+    // players do not search NSFW mods alone (XmaSearch.Feed.cs).
+    private bool DrawOnlineFilters()
+    {
+        if (glamourer.Identity is { } identity && identity != onlineFiltersSeededFor)
+        {
+            onlineBody = OnlineCatalog.BodyFor(identity.Gender);
+            onlineRace = OnlineCatalog.RaceFor(identity.Race, identity.Clan);
+            onlineFiltersSeededFor = identity;
+        }
+        var changed = SeedBodyMod();
+        var withBodyMod = BodyMods.AppliesTo(CurrentCategory.Category);
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        var columns = withBodyMod ? 4 : 3;
+        var share = (ImGui.GetContentRegionAvail().X - (columns - 1) * spacing) / columns;
+        changed |= FilterCombo("##SorchaOnlineBody", "Any gender", OnlineBodies, ref onlineBody, share);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Mods made for this gender");
+        ImGui.SameLine();
+        if (withBodyMod)
+        {
+            changed |= FilterCombo("##SorchaOnlineBodyMod", "Any body mod", BodyMods.Labels, ref onlineBodyMod, share);
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Mods their authors tagged for this body mod on XIV Mod Archive. It starts on the body mod your character uses.");
+            ImGui.SameLine();
+        }
+        changed |= FilterCombo("##SorchaOnlineRace", "Any race", OnlineCatalog.Races, ref onlineRace, share);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Mods made for this race");
+        ImGui.SameLine();
+        var current = Math.Max(0, Array.FindIndex(XmaSearch.Sorts, sort => sort.Key == onlineSort));
+        ImGui.SetNextItemWidth(FillWidth);
+        if (ImGui.BeginCombo("##SorchaOnlineSort", XmaSearch.Sorts[current].Label))
+        {
+            CloseOnEscape();
+            for (var index = 0; index < XmaSearch.Sorts.Length; index++)
+            {
+                if (ImGui.Selectable(XmaSearch.Sorts[index].Label, index == current) && index != current)
+                {
+                    onlineSort = XmaSearch.Sorts[index].Key;
+                    changed = true;
+                }
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip(XmaSearch.Sorts[index].Tooltip);
+            }
+            ImGui.EndCombo();
+        }
+        else if (ImGui.IsItemHovered())
+        {
+            ImGui.SetTooltip(XmaSearch.Sorts[current].Tooltip);
+        }
+        return changed;
+    }
+
+    // Sets the body mod filter to the body mod the character uses whenever that changes; true when it did.
+    private bool SeedBodyMod()
+    {
+        var mods = preview.Mods;
+        var layers = preview.ActiveLayers;
+        var from = ((object?)mods, (object?)layers, onlineBody);
+        if (onlineBodyModSeededFor is not null && from == bodyModDetectedFrom)
+            return false;
+        bodyModDetectedFrom = from;
+        var detected = DetectBodyMod(mods, layers, onlineBody);
+        if (detected == onlineBodyModSeededFor)
+            return false;
+        onlineBodyModSeededFor = detected;
+        var changed = onlineBodyMod != detected;
+        onlineBodyMod = detected;
+        return changed;
+    }
+
+    // The body mod the character uses: an installed Body mod whose name BodyMods recognizes and that is on for the actor,
+    // through a studio or worn layer, else in its own Penumbra collection (body mods usually stay on there).
+    private string DetectBodyMod(IReadOnlyList<ModChoice> mods, IReadOnlyList<RecipeLayer> layers, string gender)
+    {
+        var names = mods
+            .Where(mod => (mod.Categories & ModCategory.Body) != 0 && BodyMods.IsBodyModName(mod.Name))
+            .Where(mod => layers.FirstOrDefault(layer => layer.ModDirectory.Equals(mod.Directory, StringComparison.OrdinalIgnoreCase)) is { } layer
+                ? layer.Enabled
+                : preview.IsEnabledFor(brio.Actor, mod.Directory))
+            .Select(mod => mod.Name);
+        return BodyMods.Detect(names, gender);
+    }
+
+    // The listed mods for the current part that pass the search and filters. The listings on disk are small enough to
+    // filter every frame.
+    private IReadOnlyList<OnlineEntry> OnlineMatches()
+    {
+        if (selectedSection < 0)
+            return [];
+        var filter = new OnlineFilter(partSearch, onlineBody, onlineRace);
+        return online.Entries.Where(entry => OnlineCatalog.Matches(entry.Mod, CurrentCategory.Category, filter)).ToArray();
+    }
+
+    // The online card of this key: in a listing, or on an XIV Mod Archive page read this session.
+    private OnlineEntry? OnlineEntryByKey(string key)
+        => online.Entries.FirstOrDefault(entry => entry.Mod.Key == key) ?? xmaSearch.Find(key);
+
+    private OnlineState StateOf(OnlineEntry entry)
+    {
+        var installed = InstalledOnline(entry, null);
+        return new OnlineState(
+            installed,
+            IsPreviewed(installed),
+            TryoutProgress(entry),
+            entry.Mod.File.IsPending ? entry.Package.Problem.Length > 0 : entry.Downloaded && entry.Package.Kind == PackageKind.Unsupported,
+            entry.Downloaded && entry.Package.Kind is PackageKind.Bundle or PackageKind.Textures && entry.Package.Variants.Count > 1,
+            entry.Mod.File.IsPending || entry.Downloaded || entry.Mod.File.IsDownload);
+    }
+
+    // preview: false inside the details panel (CardLook.Preview).
+    private bool DrawOnlineCard(OnlineEntry entry, float width, float imageHeight, float scale, bool preview = true)
+    {
+        var state = StateOf(entry);
+        var site = entry.Mod.Source.Name;
+        var picture = online.Picture(entry);
+        NoteSlowPicture(entry, picture);
+        if (state.Installed is { } installed)
+            NoteTryoutPicture(installed, picture);
+        var checking = state.Progress is null && state.Installed is null && xmaSearch.IsChecking(entry);
+        var (icon, tooltip, color) =
+            state.Progress is not null || checking ? (default(FontAwesomeIcon), string.Empty, (System.Numerics.Vector4?)null)
+            : state.Active ? (FontAwesomeIcon.EyeSlash, "Take it off your character", Success)
+            : state.Installed is not null ? (FontAwesomeIcon.Eye, "Preview on your character", null)
+            : state.OpensOnSite ? (FontAwesomeIcon.ExternalLinkAlt, $"Open on {site}", Muted)
+            : state.Versions && FittingVersion(entry) < 0 ? (FontAwesomeIcon.List, "Choose which version to try", null)
+            : !state.CanFetch ? (default(FontAwesomeIcon), string.Empty, null)
+            : (FontAwesomeIcon.Download, entry.Downloaded ? "Install and preview on your character" : $"Download from {entry.Mod.FileSite}, install and preview on your character", null);
+        return DrawCard(
+            $"Online{entry.Mod.Key}",
+            new CardLook(entry.Title, picture, entry.Mod.Parts, state.Active, detailsOpen && entry.Mod.Key == selectedOnlineKey,
+                OnlineSummary(entry, state), state.Progress, icon, tooltip, color, () => LargeOnlinePicture(entry), preview,
+                PictureComing: online.PictureComing(entry), ActionChecking: checking),
+            width,
+            imageHeight,
+            scale,
+            () => RunOnlineAction(entry));
+    }
+
+    // The mod page's first picture (1920x1080) for the hover preview, once the player opened the card in this session or
+    // an earlier one; the details panel fetched it then and OnlineLibrary keeps it on disk, so this costs no request.
+    // Null otherwise: the preview keeps the card's thumbnail.
+    private string? LargeOnlinePicture(OnlineEntry entry)
+        => xmaSearch.KnownPicture(entry) is { } url ? online.PagePicture(entry, url) : null;
+
+    // Online cards' hover texts by mod key, each kept while its entry, its state and whether the item names have loaded
+    // (SlotText) stay the same: every card is drawn every frame, but the text shows on hover only.
+    private const int MaxOnlineSummaries = 512;
+    private readonly Dictionary<string, (OnlineEntry Entry, OnlineState State, bool Slots, string Text)> onlineSummaries = new(StringComparer.Ordinal);
+
+    private string OnlineSummary(OnlineEntry entry, OnlineState state)
+    {
+        var slots = glamourer.GearNames is not null;
+        if (onlineSummaries.TryGetValue(entry.Mod.Key, out var known) && ReferenceEquals(known.Entry, entry) && known.State == state && known.Slots == slots)
+            return known.Text;
+        if (onlineSummaries.Count >= MaxOnlineSummaries)
+            onlineSummaries.Clear();
+        var text = BuildOnlineSummary(entry, state);
+        onlineSummaries[entry.Mod.Key] = (entry, state, slots, text);
+        return text;
+    }
+
+    // The hover preview's lines: who made it where, what it is made for, then its state or size.
+    private string BuildOnlineSummary(OnlineEntry entry, OnlineState state)
+    {
+        var mod = entry.Mod;
+        var status = state.Progress is { } progress ? $"{TryoutStageText} {progress * 100:0}%"
+            : state.Active ? "On your character"
+            : state.Installed is not null ? "Installed"
+            : state.OpensOnSite ? $"Opens on {mod.Source.Name}"
+            : state.Versions ? $"{entry.Package.Variants.Count} versions"
+            : !state.CanFetch ? "Not downloaded"
+            : mod.File.Bytes > 0 ? OnlineCatalog.Size(mod.File.Bytes)
+            : string.Empty;
+        var lines = new List<string>
+        {
+            $"by {OnlineCatalog.DisplayText(mod.Author)} on {mod.Source.Name}",
+            $"{mod.BaseModel}  |  {OnlineCatalog.RaceSummary(mod.Races)}",
+        };
+        if (SlotText(mod) is { Length: > 0 } slots)
+            lines.Add(slots);
+        if (status.Length > 0)
+            lines.Add(status);
+        return string.Join('\n', lines);
+    }
+
+    // "Slot: Hands" for a gear card whose affects text names game items (GearSlots), else empty. Worked out once per card,
+    // after the item names have loaded, since the hover preview asks every frame.
+    private string SlotText(OnlineMod mod)
+    {
+        if ((mod.Parts & (ModCategory.Clothing | ModCategory.Piercings)) == 0 || mod.Affects.Length == 0)
+            return string.Empty;
+        if (onlineSlotTexts.TryGetValue(mod.Key, out var known))
+            return known;
+        if (glamourer.GearNames is not { } names)
+            return string.Empty;
+        var slots = names.Find(mod.Affects);
+        var text = slots == ModCategory.None ? string.Empty
+            : $"{(System.Numerics.BitOperations.PopCount((uint)slots) > 1 ? "Slots" : "Slot")}: {GearSlots.Describe(slots)}";
+        onlineSlotTexts[mod.Key] = text;
+        return text;
+    }
+
+    // The card's click: its details, with its installed mod's settings when it is installed.
+    private void SelectOnline(OnlineEntry entry)
+        => ToggleDetails($"Online{entry.Mod.Key}", () =>
+        {
+            if (selectedOnlineKey != entry.Mod.Key)
+                ClearSelectedMod();
+            selectedOnlineKey = entry.Mod.Key;
+            if (InstalledOnline(entry, null) is { } installed)
+                SelectMod(installed);
+        });
+
+    // The card's action icon, and the details panel's main button.
+    private bool RunOnlineAction(OnlineEntry entry)
+    {
+        if (selectedOnlineKey != entry.Mod.Key)
+            ClearSelectedMod();
+        selectedOnlineKey = entry.Mod.Key;
+        // A tryout installed before Sorcha updated mods is updated before it goes on (SorchaWindow.TryoutUpdate.cs).
+        if (InstalledOnline(entry, null) is { } installed)
+            return UpdateInstalledTryout(entry, installed, null) || ToggleMod(installed);
+        // Opens the player's own browser; the page is on the source's own host (OnlineCatalog refuses any other).
+        if (entry.Mod.File.IsPending && entry.Package.Problem.Length > 0)
+        {
+            Util.OpenLink(entry.Mod.PageUrl);
+            return false;
+        }
+        if (entry.Mod.File.IsPending || !entry.Downloaded && entry.Mod.File.IsDownload)
+            return StartTryout(entry, null);
+        // A listing on disk without its file; such a card has no action icon and no main button (CanFetch).
+        if (!entry.Downloaded)
+            return false;
+        switch (entry.Package.Kind)
+        {
+            case PackageKind.Bundle or PackageKind.Textures when entry.Package.Variants.Count == 1:
+                return StartTryout(entry, entry.Package.Variants[0]);
+            case PackageKind.Bundle or PackageKind.Textures when FittingVersion(entry) is >= 0 and var fitting:
+                return StartTryout(entry, entry.Package.Variants[fitting]);
+            case PackageKind.Bundle or PackageKind.Textures:
+                // Its details list the versions.
+                detailsOpen = true;
+                return false;
+            case PackageKind.Unsupported:
+                Util.OpenLink(entry.Mod.PageUrl);
+                return false;
+            default:
+                return StartTryout(entry, null);
+        }
+    }
+
+    // The details panel of an online card: the mod page's pictures (the card's thumbnail until they load), the main
+    // action, the mods an installed recolor needs (SorchaWindow.Requirements.cs), what it is made for, versions, the creator's description and tags, the
+    // installed mod's settings, then the mods its description links to (XmaSearch.Linked.cs) and the page's similar mods.
+    private void DrawOnlineDetail(OnlineEntry entry, float scale)
+    {
+        var mod = entry.Mod;
+        var state = StateOf(entry);
+        var site = mod.Source.Name;
+        var view = mod.Source == ModSources.XivModArchive ? xmaSearch.DetailsFor(entry) : null;
+        var pictures = view?.Details?.Pictures ?? [];
+        string? picture;
+        // Whether the picture on screen is on its way (the frame's spinner): fetched from the site, size-checked or loaded.
+        bool coming;
+        if (pictures.Length > 0)
+        {
+            detailsPicture = Math.Clamp(detailsPicture, 0, pictures.Length - 1);
+            var url = pictures[detailsPicture];
+            picture = online.PagePicture(entry, url);
+            coming = picture is null ? online.PictureComing(entry, url) : PictureLoading(picture);
+            // The first page picture replaces the card's thumbnail only once its texture is drawable. Between its
+            // download and that, the size check and the texture load take a few frames, during which the panel would
+            // show its empty frame and the picture would flicker.
+            if (detailsPicture == 0 && GetTexture(picture)?.GetWrapOrDefault() is null)
+            {
+                picture = online.Picture(entry);
+                coming |= online.PictureComing(entry);
+            }
+        }
+        else
+        {
+            picture = online.Picture(entry);
+            coming = online.PictureComing(entry);
+        }
+        DrawDetailsPicture(new CardLook(entry.Title, picture, mod.Parts, false, false, string.Empty, state.Progress, PictureComing: coming),
+            scale, pictures.Length);
+
+        ImGui.Spacing();
+        DrawOnlineActions(entry, state, site);
+        if (state.Installed is { } installedMod)
+            DrawRequirement(installedMod);
+
+        ImGui.PushStyleColor(ImGuiCol.Text, Muted);
+        var size = mod.File.Bytes > 0 ? $"  |  {OnlineCatalog.Size(mod.File.Bytes)}" : string.Empty;
+        var slots = SlotText(mod) is { Length: > 0 } slotText ? $"  |  {slotText}" : string.Empty;
+        ImGui.TextWrapped($"by {OnlineCatalog.DisplayText(mod.Author)}  |  {mod.BaseModel}  |  {OnlineCatalog.RaceSummary(mod.Races)}{slots}{size}");
+        ImGui.PopStyleColor();
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(mod.Version.Length > 0 ? $"Version {OnlineCatalog.DisplayText(mod.Version)}, updated {mod.Updated:yyyy-MM-dd}" : $"Updated {mod.Updated:yyyy-MM-dd}");
+        if ((entry.Downloaded || mod.File.IsPending) && entry.Package.Kind == PackageKind.Unsupported && entry.Package.Problem.Length > 0)
+        {
+            WrappedText(Warning, entry.Package.Problem);
+        }
+        if (state.Versions)
+            DrawOnlineVersions(entry);
+
+        if (view is { } details)
+            DrawXmaText(entry, details);
+        else if (state.Installed is null && mod.Affects.Length > 0)
+            ImGui.TextWrapped(OnlineCatalog.DisplayText(mod.Affects));
+
+        // Options, gear and emote controls of the installed version the player last clicked, as on an installed card. A
+        // bundle's version rows select their own mod, so this follows the row, not the bundle's first installed version.
+        if (SelectedOnlineVersion(entry, state) is { } installed)
+        {
+            ImGui.Spacing();
+            DrawModDetail(installed.Mod, installed.Siblings);
+        }
+
+        // Not filtered: a link is usually the mod this one needs, whatever body it was made for.
+        if (view?.Details is { } page && xmaSearch.LinkedFor(entry, page) is { Count: > 0 } linked)
+            DrawModCards("LINKED MODS", linked, scale);
+
+        // Under the list's body and race filters, like the list's own cards.
+        var filter = new OnlineFilter(string.Empty, onlineBody, onlineRace);
+        var fitting = view?.Similar.Where(similar => OnlineCatalog.Matches(similar.Mod, similar.Mod.Parts, filter)).ToArray() ?? [];
+        if (fitting.Length > 0)
+            DrawSimilarMods(fitting, scale);
+    }
+
+    // The selected mod when it is one of this card's installed versions, with the card's other installed versions.
+    private (ModChoice Mod, ModChoice[] Siblings)? SelectedOnlineVersion(OnlineEntry entry, OnlineState state)
+    {
+        if (!state.Versions)
+            return state.Installed is { } only && IsSelectedMod(selectedModDirectory, only.Directory) ? (only, []) : null;
+        var versions = entry.Package.Variants.Select(variant => InstalledOnline(entry, variant)).OfType<ModChoice>().ToArray();
+        return versions.FirstOrDefault(version => IsSelectedMod(selectedModDirectory, version.Directory)) is { } selected
+            ? (selected, versions.Where(version => !ReferenceEquals(version, selected)).ToArray())
+            : null;
+    }
+
+    // The mod page's similar mods (read with it, no extra request) as cards in the panel's own grid.
+    private void DrawSimilarMods(IReadOnlyList<OnlineEntry> similar, float scale) => DrawModCards("SIMILAR MODS", similar, scale);
+
+    // Cards in the details panel's own grid under a heading: a click opens their details in place of this mod's, their
+    // icon installs and previews like a list card's. The heading scopes the cards' ids, since a mod can be both linked
+    // and similar.
+    private void DrawModCards(string heading, IReadOnlyList<OnlineEntry> cards, float scale)
+    {
+        ImGui.Spacing();
+        ImGui.TextColored(AccentGold, heading);
+        ImGui.PushID(heading);
+        DrawCardGrid(cards, scale, (entry, width, imageHeight, cardScale) => DrawOnlineCard(entry, width, imageHeight, cardScale, preview: false), SelectOnline);
+        ImGui.PopID();
+    }
+
+    // One row: the main action filling it, and an icon that opens the mod's page in the player's own browser (the page
+    // is on the source's own host; OnlineCatalog refuses any other). A mod with no main action gets the page as a
+    // button.
+    private void DrawOnlineActions(OnlineEntry entry, OnlineState state, string site)
+    {
+        var label =
+            state.Progress is { } progress ? $"{TryoutStageText} {progress * 100:0}%"
+            : state.Active ? "Take it off"
+            : state.Installed is not null ? "Preview on your character"
+            : state.OpensOnSite || state.Versions || !state.CanFetch ? null
+            : entry.Downloaded ? "Install and preview" : "Download and preview";
+        if (label is null)
+        {
+            if (state.OpensOnSite ? PrimaryButton($"Open on {site}", ButtonHeight.Row) : SecondaryButton($"Open on {site}", ButtonHeight.Row))
+                Util.OpenLink(entry.Mod.PageUrl);
+            return;
+        }
+        ImGui.BeginDisabled(state.Progress is not null || tryout is not null && state.Installed is null);
+        if (PrimaryButton(label, ButtonHeight.Row, ImGui.GetContentRegionAvail().X - HeightOf(ButtonHeight.Row) - ImGui.GetStyle().ItemSpacing.X))
+            RunOnlineAction(entry);
+        ImGui.EndDisabled();
+        ImGui.SameLine();
+        if (IconButton(FontAwesomeIcon.ExternalLinkAlt, $"Open on {site}"))
+            Util.OpenLink(entry.Mod.PageUrl);
+    }
+
+    // The second level of an XIV Mod Archive card: its page's description (paragraphs, headings and links kept, SiteText)
+    // and tags, read once when the card is first opened (XmaSearch.DetailsFor); its pictures are the panel's picture
+    // above.
+    private void DrawXmaText(OnlineEntry entry, XmaSearch.DetailsView view)
+    {
+        ImGui.Spacing();
+        if (view.Details is not { } details)
+        {
+            WrappedText(view.Loading ? Muted : Warning, view.Loading ? "Loading its page..." : view.Problem);
+            if (!view.Loading && SecondaryButton("Try again##XmaDetails", ButtonHeight.Row, FitWidth("Try again")))
+                xmaSearch.RetryDetails(entry);
+            return;
+        }
+        SiteText.Draw(details.Text);
+        if (details.Tags.Length > 0)
+        {
+            ImGui.Spacing();
+            WrappedText(Muted, OnlineCatalog.DisplayText(string.Join(", ", details.Tags)));
+        }
+    }
+
+    // A bundle's versions as framed rows like the picker rows, so they read as buttons: the version's name on the left,
+    // cut to fit; on the right its size or state, and the card's icon
+    // for what a click does (download, preview, take off), in the card's colors. The one on the character keeps the
+    // selection background. A version named for the character's body mod says so before its size.
+    private void DrawOnlineVersions(OnlineEntry entry)
+    {
+        ImGui.Spacing();
+        var busy = tryout is not null;
+        var width = ImGui.GetContentRegionAvail().X;
+        var height = HeightOf(ButtonHeight.Row);
+        var padding = ImGui.GetStyle().FramePadding;
+        var draw = ImGui.GetWindowDrawList();
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(ImGui.GetStyle().ItemSpacing.X, RowGap));
+        foreach (var variant in entry.Package.Variants)
+        {
+            var installed = InstalledOnline(entry, variant);
+            var active = IsPreviewed(installed);
+            var fits = BodyMods.Fits(variant.Label, CharacterBodyMod) ? $"fits your {CharacterBodyMod}" : null;
+            var (icon, state, action, iconColor) =
+                active ? (FontAwesomeIcon.EyeSlash, "on your character", "Take it off your character", Success)
+                : installed is not null ? (FontAwesomeIcon.Eye, "installed", "Preview on your character", AccentGoldBright)
+                : (FontAwesomeIcon.Download, fits is null ? OnlineCatalog.Size(variant.Bytes) : $"{fits}  |  {OnlineCatalog.Size(variant.Bytes)}",
+                    "Install and preview on your character", AccentGoldBright);
+            if (fits is not null)
+                action = $"Made for {CharacterBodyMod}, the body mod your character uses.\n{action}";
+            var disabled = busy && installed is null;
+            // Drawn over the frame by hand, so the disabled dimming is applied here too.
+            var alpha = disabled ? ImGui.GetStyle().DisabledAlpha : 1f;
+            uint Color(Vector4 color) => ImGui.GetColorU32(color with { W = color.W * alpha });
+
+            ImGui.PushID(variant.Entry);
+            var start = ImGui.GetCursorScreenPos();
+            ImGui.BeginDisabled(disabled);
+            if (active)
+                ImGui.PushStyleColor(ImGuiCol.Button, SelectionBackground);
+            var clicked = SurfaceButton("##Version", new Vector2(width, height));
+            if (active)
+                ImGui.PopStyleColor();
+            ImGui.EndDisabled();
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip(disabled ? $"{variant.Label}\nAvailable once the current download finishes." : $"{variant.Label}\n{action}");
+            ImGui.PopID();
+            if (clicked)
+            {
+                if (installed is not null)
+                {
+                    if (!UpdateInstalledTryout(entry, installed, null))
+                        ToggleMod(installed);
+                }
+                else
+                    StartTryout(entry, variant);
+            }
+
+            ImGui.PushFont(UiBuilder.IconFont);
+            var glyph = IconText(icon);
+            var glyphSize = ImGui.CalcTextSize(glyph);
+            var glyphStart = start + new Vector2(width - padding.X - glyphSize.X, (height - glyphSize.Y) / 2f);
+            draw.AddText(glyphStart, Color(iconColor), glyph);
+            ImGui.PopFont();
+            var stateSize = ImGui.CalcTextSize(state);
+            var stateStart = new Vector2(glyphStart.X - padding.X - stateSize.X, start.Y + padding.Y);
+            draw.AddText(stateStart, Color(Muted), state);
+            draw.PushClipRect(start, new Vector2(stateStart.X - padding.X, start.Y + height), true);
+            draw.AddText(start + padding, ImGui.GetColorU32(ImGuiCol.Text, alpha), variant.Label);
+            draw.PopClipRect();
+        }
+        ImGui.PopStyleVar();
+    }
+
+    private static bool FilterCombo(string id, string anyLabel, IReadOnlyList<string> values, ref string value, float width)
+    {
+        ImGui.SetNextItemWidth(width);
+        if (!ImGui.BeginCombo(id, value.Length == 0 ? anyLabel : value))
+            return false;
+        CloseOnEscape();
+        var changed = false;
+        if (ImGui.Selectable(anyLabel, value.Length == 0))
+        {
+            value = string.Empty;
+            changed = true;
+        }
+        foreach (var option in values)
+        {
+            if (!ImGui.Selectable(option, value == option))
+                continue;
+            value = option;
+            changed = true;
+        }
+        ImGui.EndCombo();
+        return changed;
+    }
+}

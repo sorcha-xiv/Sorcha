@@ -1,0 +1,130 @@
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+using Dalamud.Interface.Utility;
+
+namespace Sorcha;
+
+// How tall a button is; nothing else sets a button's height. Row is one frame (the font plus the theme's FramePadding
+// above and below), the height of the combos, sliders, text fields and row icons a button sits beside. Action adds
+// ActionPadding above and below, for a panel's main decision (the footer's Keep this look and Reset, an onboarding
+// step's action) and the navigation sections.
+internal enum ButtonHeight
+{
+    Row,
+    Action,
+}
+
+// Sorcha's button standard. Every button in the studio is drawn here; BannedSymbols.txt makes ImGui.Button,
+// SmallButton and ArrowButton a build error anywhere else, so these rules cannot be bypassed:
+// - Text keeps the theme's FramePadding on every side. SmallButton drops the vertical padding, which cramps its label,
+//   and no button takes a height of its own: ButtonHeight only.
+// - A width is FillWidth (the rest of the row), ShareWidth (a fraction of a row of buttons; its last button fills the
+//   rest), or FitWidth (the widest of the labels it can show plus the padding, so a changing label does not jump).
+// - Buttons in a row or a stack are separated by the theme's ItemSpacing; stacked rows in a list use RowGap.
+// - PrimaryButton (gold) is the one main action of its panel or notice; every other text button is SecondaryButton.
+// - A row's own actions (move, close, delete, back to defaults) are IconButtons in a column at the row's right: square,
+//   one row high, frameless, with a tooltip naming the action. Prefer that to a text button under the row.
+// - NavigationButton is for the sections and part tabs; SurfaceButton is a label-less frame whose content the caller
+//   draws inside FramePadding (cards, picker rows).
+// - PictureIconButton is an IconButton over a picture (the details panel's arrows): round, on a dark backing, so it
+//   reads on any picture.
+internal static partial class StudioTheme
+{
+    // ImGui's convention: a negative width fills the rest of the row.
+    internal const float FillWidth = -1f;
+    // Unscaled. The extra padding above and below an Action button's text, over a Row button's.
+    private const float ActionPadding = 4f;
+    // Unscaled. The vertical gap between stacked rows of a list (layers, saved looks, game controls).
+    private const float RowGapSize = 4f;
+
+    private static readonly Vector4 PrimaryText = new(0.08f, 0.09f, 0.10f, 1f);
+    private static readonly Vector4 PrimaryPressed = new(0.69f, 0.57f, 0.35f, 1f);
+    // Behind controls and marks drawn over a picture.
+    internal static readonly Vector4 PictureBacking = new(0f, 0f, 0f, 0.55f);
+
+    internal static float RowGap => RowGapSize * ImGuiHelpers.GlobalScale;
+
+    internal static float HeightOf(ButtonHeight height)
+        => ImGui.GetFrameHeight() + (height == ButtonHeight.Action ? 2f * ActionPadding * ImGuiHelpers.GlobalScale : 0f);
+
+    // The width that fits the widest label with the frame padding on both sides.
+    internal static float FitWidth(params string[] labels)
+        => labels.Max(label => ImGui.CalcTextSize(VisibleLabel(label)).X) + 2f * ImGui.GetStyle().FramePadding.X;
+
+    // A fraction of the row's room after one ItemSpacing gap, for the first button of a row of two.
+    internal static float ShareWidth(float fraction)
+        => (ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X) * fraction;
+
+    internal static bool PrimaryButton(string label, ButtonHeight height, float width = FillWidth)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Text, PrimaryText);
+        ImGui.PushStyleColor(ImGuiCol.Button, AccentGold);
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, AccentGoldBright);
+        ImGui.PushStyleColor(ImGuiCol.ButtonActive, PrimaryPressed);
+        var pressed = DrawButton(label, new Vector2(width, HeightOf(height)));
+        ImGui.PopStyleColor(4);
+        return pressed;
+    }
+
+    internal static bool SecondaryButton(string label, ButtonHeight height, float width = FillWidth)
+        => DrawButton(label, new Vector2(width, HeightOf(height)));
+
+    // Its background shows only on hover. The tooltip is part of the id, so two icons of one kind in a row stay apart.
+    internal static bool IconButton(FontAwesomeIcon icon, string tooltip, Vector4? color = null)
+    {
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 0f);
+        ImGui.PushStyleColor(ImGuiCol.Button, Vector4.Zero);
+        ImGui.PushStyleColor(ImGuiCol.Text, color ?? Muted);
+        ImGui.PushFont(UiBuilder.IconFont);
+        var clicked = DrawButton(IconLabel(icon, tooltip), new Vector2(HeightOf(ButtonHeight.Row)));
+        ImGui.PopFont();
+        ImGui.PopStyleColor(2);
+        ImGui.PopStyleVar();
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(tooltip);
+        return clicked;
+    }
+
+    internal static bool PictureIconButton(FontAwesomeIcon icon, string tooltip)
+    {
+        var size = HeightOf(ButtonHeight.Row);
+        ImGui.GetWindowDrawList().AddCircleFilled(ImGui.GetCursorScreenPos() + new Vector2(size / 2f), size / 2f, ImGui.GetColorU32(PictureBacking));
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, size / 2f);
+        var clicked = IconButton(icon, tooltip, Vector4.One);
+        ImGui.PopStyleVar();
+        return clicked;
+    }
+
+    // Frameless; the selected one keeps the selection background.
+    internal static bool NavigationButton(string label, float width, ButtonHeight height, bool selected, Vector2 alignment)
+    {
+        ImGui.PushStyleVar(ImGuiStyleVar.ButtonTextAlign, alignment);
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 0f);
+        ImGui.PushStyleColor(ImGuiCol.Button, selected ? SelectionBackground : Vector4.Zero);
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, SelectionHovered);
+        ImGui.PushStyleColor(ImGuiCol.ButtonActive, SelectionActive);
+        var pressed = DrawButton(label, new Vector2(width, HeightOf(height)));
+        ImGui.PopStyleColor(3);
+        ImGui.PopStyleVar(2);
+        return pressed;
+    }
+
+    // A frame with no text of its own (the id starts with "##"); the caller draws its content over it.
+    internal static bool SurfaceButton(string id, Vector2 size)
+    {
+        if (!id.StartsWith("##", StringComparison.Ordinal))
+            throw new ArgumentException("A surface button has no label; its id must start with ##.", nameof(id));
+        return DrawButton(id, size);
+    }
+
+    private static string VisibleLabel(string label)
+    {
+        var end = label.IndexOf("##", StringComparison.Ordinal);
+        return end < 0 ? label : label[..end];
+    }
+
+#pragma warning disable RS0030 // The standard's one call to ImGui.Button (BannedSymbols.txt).
+    private static bool DrawButton(string label, Vector2 size) => ImGui.Button(label, size);
+#pragma warning restore RS0030
+}
