@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Packages the current Release build for a custom Dalamud repository: latest.zip, icon.png and repo.json.
+Packages the current Release build for a custom Dalamud repository: latest.zip and repo.json.
 
 .DESCRIPTION
 Run tools\Invoke-SorchaValidation.ps1 -Live first. This script does not build, so it never hot-reloads the game.
@@ -10,8 +10,9 @@ Glamourer update can add one).
 
 repo.json is what players add in Dalamud (Settings, Experimental, Custom Plugin Repositories). It points at
 <RepoUrl>/releases/download/v<version>/latest.zip and at the icon on the repository's main branch, so publishing
-means a GitHub release tagged v<version> holding latest.zip, and repo.json committed at the repository root.
-Dalamud offers an update only when AssemblyVersion (<Version> in Sorcha.csproj) goes up.
+means a GitHub release tagged v<version> holding latest.zip, and repo.json at the repository root, where this
+script writes it to be committed with the version change. <version> is <Version> in Sorcha.csproj; Dalamud
+offers an update only when it goes up. latest.zip is copied to OutputDirectory (.tmp\release by default).
 
 .EXAMPLE
 .\tools\New-SorchaRelease.ps1 -RepoUrl https://github.com/owner/Sorcha
@@ -66,7 +67,9 @@ foreach ($file in $own) {
 
 $manifest = Get-Content -LiteralPath (Join-Path $build 'Sorcha.json') -Raw | ConvertFrom-Json
 $version = $manifest.AssemblyVersion
-$download = "$RepoUrl/releases/download/v$version/latest.zip"
+# Dalamud's manifest pads <Version> to four parts; the release tag keeps the project's own three.
+$release = $version -replace '^(\d+\.\d+\.\d+)\.0$', '$1'
+$download = "$RepoUrl/releases/download/v$release/latest.zip"
 $listing = [ordered]@{
     Author              = $manifest.Author
     Name                = $manifest.Name
@@ -90,8 +93,7 @@ $listing = [ordered]@{
 
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 Copy-Item -LiteralPath $zip -Destination (Join-Path $OutputDirectory 'latest.zip') -Force
-Copy-Item -LiteralPath (Join-Path $build 'images\icon.png') -Destination (Join-Path $OutputDirectory 'icon.png') -Force
-ConvertTo-Json -InputObject @($listing) -Depth 4 | Set-Content -LiteralPath (Join-Path $OutputDirectory 'repo.json') -Encoding utf8NoBOM
+ConvertTo-Json -InputObject @($listing) -Depth 4 | Set-Content -LiteralPath (Join-Path $root 'repo.json') -Encoding utf8NoBOM
 
 $size = (Get-Item -LiteralPath $zip).Length / 1MB
-Write-Output ("Sorcha {0}: latest.zip ({1:N1} MB, {2} files), icon.png and repo.json in {3}" -f $version, $size, $entries.Count, $OutputDirectory)
+Write-Output ("Sorcha {0}: latest.zip ({1:N1} MB, {2} files) in {3}, repo.json for v{4} at the repository root" -f $version, $size, $entries.Count, $OutputDirectory, $release)

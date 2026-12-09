@@ -1,10 +1,10 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.0.22</Version>
+    <Version>0.0.23</Version>
     <Author>Sorcha</Author>
     <Name>Sorcha</Name>
     <Punchline>Try appearance mods on your character, then keep the look you like.</Punchline>
-    <Description>Pick a body part and browse the game's own options and your installed Penumbra mods in one list. Every click previews on your character in GPose, and Exit puts everything back. Keep this look saves it and wears it on your character. Needs Penumbra, Glamourer, Brio and Chat 2.</Description>
+    <Description>Pick a body part and browse XIV Mod Archive's mods, your installed Penumbra mods and the game's own options for it. One click downloads a mod and previews it on your character in GPose, and Exit puts everything back. Keep this look saves it and wears it on your character. Needs Penumbra, Glamourer, Brio and Chat 2.</Description>
     <Tags>appearance;character;mods;penumbra;glamourer;brio;gpose</Tags>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
