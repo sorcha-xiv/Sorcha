@@ -99,11 +99,13 @@ it is usually missing, and that tab then says so while your installed mods keep 
   listed, since Sorcha can't tell which body it's for.
 - Emotes lists mods that replace an emote's animation, such as dances. Previewing one plays that emote on your
   character as soon as the mod is on, and its details name the emote (for example `/harvestdance`) and offer Play again.
-  For dances made for two, Add partner puts a second character on the same spot, dancing with yours.
+  For dances made for two, Add partner puts a second character on the same spot, dancing with yours. Partner
+  placement, under Partner options, moves it beside you, facing you, or anywhere with Side, Forward, Up and Turn, for
+  two dancing side by side or an animation that wants them apart; Sorcha keeps the placement for that mod.
   A mod's audio options start turned on. Taking the mod off or leaving Emotes brings back the standing pose. Idle pose
   mods are listed there too: previewing one plays the pose it replaces for your character's race, which its details
-  name (for example `/cpose (standing pose 1)`). A mod with no file for your race plays nothing. Movement mods are not
-  covered.
+  name (for example `/cpose (standing pose 1)`). A mod with no file for your race plays nothing. When a mod replaces
+  several emotes or poses, such as one doze pose for each partner, You play picks yours. Movement mods are not covered.
 - Poses, beside Dances and emotes, lists XIV Mod Archive's poses: the `.pose` files Brio and Anamnesis save, and older
   CMTool `.cmp` files. A card's icon downloads it and poses your character with the file named for your gender and race
   (else the first); its details list the others. For a couple pose, Add partner puts a second character on the file
@@ -123,8 +125,8 @@ it is usually missing, and that tab then says so while your installed mods keep 
   ask to be saved again before it can dress a partner with the body under its outfit.
 - Drag the view to move the camera, right-drag to turn your character, and scroll to zoom. The arrow at the top right
   of the list resets the view, and the camera icon there hides the panels and chat for screenshots and
-  videos until you press Escape. Your character stands in the middle of the space between the panels, and moves aside when a
-  mod's details open.
+  videos until you press Escape. Your character stands in the middle of the space between the panels, moves aside when a
+  mod's details open, and stands in the middle of the screen while the panels are hidden.
 - Current appearance, on the left under the sections, lists the mods you are previewing, newest on top. The higher one
   wins where two mods change the same thing; take a mod off and preview it again to put it back on top. Click one to
   open its settings. Previewing a gear or hair mod also puts on the game item or hairstyle it replaces; taking the mod
@@ -144,13 +146,14 @@ it is usually missing, and that tab then says so while your installed mods keep 
   studio, and deletes Discord's own login data from its browser once you are done, so signing in again asks for
   Discord's login. The icon is gold while you are signed in with NSFW Content on, and the XIV Mod Archive lists then mix
   NSFW mods with the others, in the order you picked; its menu signs you out. NSFL mods are never shown.
-- Keep this look saves the look and wears it on your character, where other players using a sync plugin can see it.
+- Keep this look asks for the look's name (named after its mods until you change it), then saves the look and wears it
+  on your character, where other players using a sync plugin can see it.
   Saved looks lists your looks, each with its picture (taken when you keep it, or the first time you open Saved looks
   while wearing it), Edit, Wear, Take off, Rename and Delete. Drag a look by its name to reorder the list; a newly kept look starts at the top. `/sorcha takeoff` also takes a worn look off, and `/sorcha wear <look name>` wears a saved look without opening Sorcha, so you can put it in a game macro on your hotbar; each look's copy icon copies its command (case doesn't matter, and the start of a name is enough when only one look starts that way).
 - Opening the studio while you wear a look edits that look. Current appearance shows "Editing" and its name, its mods
   are listed like any preview (take one off with its icon, click one to change its options), and a gold dot means
   changes you haven't saved. Save to [look] saves over it and keeps its name and place; Save as new look keeps it as it
-  was and saves a new one named "[look] copy", which also copies a look. Ctrl+Z and the undo icons go back to the look as saved. Your character keeps
+  was and saves a new one under the name you give it ("[look] copy" unless you change it), which also copies a look. Ctrl+Z and the undo icons go back to the look as saved. Your character keeps
   the look as saved until you save, so Exit, Escape, or wearing or taking off a look asks before it drops your changes.
   Edit on a saved look wears it and opens the studio's parts.
 - Ctrl+Z, or the arrow at the left of the bottom row, undoes your last change; the clock icon beside it undoes every

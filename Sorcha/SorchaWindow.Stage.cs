@@ -27,10 +27,11 @@ internal sealed partial class SorchaWindow
     private float? stageCenterX;
 
     // The middle of the stage's free space: between the left column (navigation over Chat 2) and the panels on the
-    // right, which include a card's details panel while it shows. A hover preview takes the same column only briefly,
-    // so it does not move the character.
-    private float StageCenter(StudioLayout layout)
-        => (layout.Navigation.End.X + (ShownDetails() is not null ? layout.Details.Position.X : layout.Inspector.Position.X)) / 2f;
+    // right, which include a card's details panel while it shows, or the middle of the screen while the panels are
+    // hidden. A hover preview takes the same column only briefly, so it does not move the character.
+    private float StageCenter(StudioLayout layout, ImGuiViewportPtr viewport)
+        => panelsHidden ? viewport.WorkPos.X + viewport.WorkSize.X / 2f
+            : (layout.Navigation.End.X + (ShownDetails() is not null ? layout.Details.Position.X : layout.Inspector.Position.X)) / 2f;
 
     // Called from Update: the camera's pan follows the free space's middle (BrioPreview.FollowStageCenter). Closing
     // leaves the pan where it is, since RestoreCamera gives the player's own back.

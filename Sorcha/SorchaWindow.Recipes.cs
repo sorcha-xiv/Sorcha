@@ -21,29 +21,29 @@ internal sealed partial class SorchaWindow
     private const ulong KeepLookLimitFrames = 300;
 
     // A Keep this look click waiting for the actor to settle (AdvanceKeepLook): Over is the look to save over, or null for
-    // a new look; Since is when its current step began. Clothed holds the files recorded with the outfit shown, and the
-    // picture taken then, once the keep moves on to the outfit hidden.
-    private sealed record PendingKeep(AppearanceRecipe? Over, ulong Since, LookFiles? Clothed = null, Task<IDalamudTextureWrap>? Capture = null);
+    // a new look named Name (null for NewLookName); Since is when its current step began. Clothed holds the files
+    // recorded with the outfit shown, and the picture taken then, once the keep moves on to the outfit hidden.
+    private sealed record PendingKeep(AppearanceRecipe? Over, string? Name, ulong Since, LookFiles? Clothed = null, Task<IDalamudTextureWrap>? Capture = null);
 
     private PendingKeep? pendingKeep;
 
     private bool RecipeBusy => pendingKeep is not null || pendingRecipeSave is not null || pendingRecipeIo is not null;
 
-    // over: the saved look to save over (Save to <look>), or null for a new look. The files a look keeps for the studio's
+    // over: the saved look to save over (Save to <look>), or null for a new look named name. The files a look keeps for the studio's
     // partner are the ones Penumbra serves the actor, and only what is loaded is served: right after a change the look's
     // mods may not be loaded yet, with the outfit hidden its gear mods load none, and with it shown the body under it
     // loads none (a body mod's models). So the keep waits until the actor has settled with its outfit shown
     // (WantsBareBody is false meanwhile), records those files and takes the look's picture
     // (SorchaWindow.LookPictures.cs), then hides the outfit, waits again and adds the bare body's files, so a partner in
     // the look is right either way. The look itself always keeps its outfit (GlamourerPreview.WithLookGear).
-    private void QueueKeepLook(AppearanceRecipe? over)
+    private void QueueKeepLook(AppearanceRecipe? over, string? name = null)
     {
         if (RecipeBusy)
         {
             SetAction("Wait for the current save to finish.", false);
             return;
         }
-        pendingKeep = new PendingKeep(over, pluginInterface.UiBuilder.FrameCount);
+        pendingKeep = new PendingKeep(over, name, pluginInterface.UiBuilder.FrameCount);
     }
 
     // Each studio frame: moves a waiting keep on once the actor has settled, or at KeepLookLimitFrames for each step.
@@ -63,13 +63,13 @@ internal sealed partial class SorchaWindow
                 return;
             }
             pendingKeep = null;
-            SaveKeptLook(keep.Over, null, capture);
+            SaveKeptLook(keep, null, capture);
             return;
         }
         if (!(glamourer.IsBare && ActorSettled) && frame < keep.Since + KeepLookLimitFrames)
             return;
         pendingKeep = null;
-        SaveKeptLook(keep.Over, PartnerLook.Merge(keep.Clothed, glamourer.IsBare ? CopyActorFiles() : null), keep.Capture);
+        SaveKeptLook(keep, PartnerLook.Merge(keep.Clothed, glamourer.IsBare ? CopyActorFiles() : null), keep.Capture);
     }
 
     private void DropPendingKeep()
@@ -78,9 +78,9 @@ internal sealed partial class SorchaWindow
         pendingKeep = null;
     }
 
-    private void SaveKeptLook(AppearanceRecipe? over, LookFiles? partner, Task<IDalamudTextureWrap>? capture)
+    private void SaveKeptLook(PendingKeep keep, LookFiles? partner, Task<IDalamudTextureWrap>? capture)
     {
-        if (QueueLookSave(KeepSavedLook, over, partner))
+        if (QueueLookSave(KeepSavedLook, keep.Over, partner, keep.Name))
             keptLookCapture = capture;
         else
             DropCapture(capture);
@@ -94,8 +94,8 @@ internal sealed partial class SorchaWindow
     // hands the saved recipe to afterSave. Keep this look wears it; the recipe test only checks it, so it never shows on
     // the real character. A new look needs a change, except while a look is edited, where it copies that look; saving over
     // a look needs one too, unless it lacks the partner's body (PartnerLook.LacksBody). partner: the files the look keeps
-    // for the partner, or null for what the actor is served now.
-    private bool QueueLookSave(Action<AppearanceRecipe> afterSave, AppearanceRecipe? over = null, LookFiles? partner = null)
+    // for the partner, or null for what the actor is served now. name: a new look's name, or null for NewLookName.
+    private bool QueueLookSave(Action<AppearanceRecipe> afterSave, AppearanceRecipe? over = null, LookFiles? partner = null, string? name = null)
     {
         if (RecipeBusy)
         {
@@ -115,7 +115,7 @@ internal sealed partial class SorchaWindow
 
         var layers = preview.ActiveLayers.ToArray();
         var buttPercent = butt.Shown;
-        var name = over is null && EditedLook is { } edited ? CopyName(edited.Name) : LookName(layers);
+        name ??= NewLookName(layers);
         partner ??= CopyActorFiles();
         afterRecipeSave = afterSave;
         pendingRecipeSave = over is { Id: var id }
@@ -142,6 +142,10 @@ internal sealed partial class SorchaWindow
         Trace("look.keep", true, "Look saved and worn on the character; leaving the studio.");
         Close();
     }
+
+    // The name a new look gets unless the player gives another: "<look> copy" while a look is edited, else LookName.
+    private string NewLookName(IReadOnlyList<RecipeLayer> layers)
+        => EditedLook is { } edited ? CopyName(edited.Name) : LookName(layers);
 
     // Named after its top mods, so the Saved looks list says what each look is; RecipeStore dates an unnamed one. The
     // bust size and height mods are a slider's value, not a mod the player picked, so they name nothing.

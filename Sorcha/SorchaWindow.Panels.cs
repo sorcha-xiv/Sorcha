@@ -151,10 +151,7 @@ internal sealed partial class SorchaWindow
         var color = ImGui.GetColorU32(selected ? AccentGoldBright : iconColor ?? Muted);
         var columns = IconColumns.Current();
         var textY = (size.Y - ImGui.GetFontSize()) / 2f;
-        ImGui.PushFont(UiBuilder.IconFont);
-        var glyph = IconText(icon);
-        draw.AddText(start + new Vector2(columns.IconX(ImGui.CalcTextSize(glyph).X), textY), color, glyph);
-        ImGui.PopFont();
+        DrawIconCentered(draw, icon, start + new Vector2(columns.IconCenter, size.Y / 2f), color);
         draw.AddText(start + new Vector2(columns.Name, textY), ImGui.GetColorU32(ImGuiCol.Text), label);
         if (selected)
         {

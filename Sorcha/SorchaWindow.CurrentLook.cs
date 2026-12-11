@@ -203,10 +203,7 @@ internal sealed partial class SorchaWindow
         }
         var y = start.Y + (height - ImGui.GetTextLineHeight()) / 2f;
         var textColor = ImGui.GetColorU32(hovered ? ImGuiCol.Text : ImGuiCol.TextDisabled);
-        ImGui.PushFont(UiBuilder.IconFont);
-        var glyph = IconText(section.Icon);
-        draw.AddText(new Vector2(start.X + columns.IconX(ImGui.CalcTextSize(glyph).X), y), ImGui.GetColorU32(AccentGold with { W = 0.6f }), glyph);
-        ImGui.PopFont();
+        DrawIconCentered(draw, section.Icon, new Vector2(start.X + columns.IconCenter, start.Y + height / 2f), ImGui.GetColorU32(AccentGold with { W = 0.6f }));
         DrawIconCentered(draw, collapsed ? FontAwesomeIcon.ChevronRight : FontAwesomeIcon.ChevronDown,
             new Vector2(start.X + size.X - height / 2f, start.Y + height / 2f), textColor);
         draw.AddText(new Vector2(start.X + columns.Name, y), textColor, section.Name);
@@ -241,10 +238,8 @@ internal sealed partial class SorchaWindow
         var textY = start.Y + (rowHeight - ImGui.GetFontSize()) / 2f;
         if (hidden is not null || stale is not null)
         {
-            ImGui.PushFont(UiBuilder.IconFont);
-            var glyph = IconText(stale is not null ? FontAwesomeIcon.ExclamationTriangle : FontAwesomeIcon.EyeSlash);
-            draw.AddText(new Vector2(start.X + columns.IconX(ImGui.CalcTextSize(glyph).X), textY), ImGui.GetColorU32(Warning), glyph);
-            ImGui.PopFont();
+            DrawIconCentered(draw, stale is not null ? FontAwesomeIcon.ExclamationTriangle : FontAwesomeIcon.EyeSlash,
+                new Vector2(start.X + columns.IconCenter, start.Y + rowHeight / 2f), ImGui.GetColorU32(Warning));
         }
         var nameEnd = rowSize.X - (rowHovered ? square.X : columns.Inset);
         var shownName = FitText(names[index], nameEnd - columns.Name);

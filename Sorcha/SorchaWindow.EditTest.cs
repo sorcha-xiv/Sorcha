@@ -2,7 +2,8 @@ namespace Sorcha;
 
 // /sorcha test edit: editing a saved look the way the player does (SorchaWindow.LookEditing.cs), on a copy of the worn
 // look so the player's own look is never saved over. With a look worn it opens the studio, which must edit that look
-// with nothing to save, and presses Save as new look, which saves a copy, wears it and leaves the studio. On the copy,
+// with nothing to save, and presses Save as new look, which asks for a name, then saves a copy under the name it offers,
+// wears it and leaves the studio. On the copy,
 // Exit after taking a mod off must ask first and Keep editing must keep the studio open; Undo, a height change of one and
 // Save to <copy> must save over the copy in place and wear it. Exit with Discard must leave the copy as saved, with the
 // mod still on the character. Edit on the original look with a change made must ask, then wear the original and open
@@ -115,8 +116,14 @@ internal sealed partial class SorchaWindow
                     FailEditTest("The studio did not open on the worn look with nothing to save.");
                     return;
                 }
-                // Save as new look, without a change: a copy.
-                QueueKeepLook(null);
+                // Save as new look, without a change: a copy, under the name the prompt offers.
+                AskLookName();
+                if (newLookName != CopyName(original.Name))
+                {
+                    FailEditTest("Save as new look did not offer '<look> copy' as the name.");
+                    return;
+                }
+                SaveNamedLook();
                 if (!RecipeBusy)
                 {
                     FailEditTest($"Save as new look did not start: {actionStatus}");

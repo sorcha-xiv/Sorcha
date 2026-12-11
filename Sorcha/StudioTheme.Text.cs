@@ -4,7 +4,7 @@ using Dalamud.Interface;
 
 namespace Sorcha;
 
-// Text the studio draws every frame, built once: icon glyphs, cut titles and icon-button labels. A steady frame then
+// Text the studio draws every frame, built once: icon glyphs, cut titles and icon-button ids. A steady frame then
 // builds no strings for them (uncached, the browse test measured 0.4 to 0.9 KB a card per frame, most of it FitText's
 // halving). Only the render thread calls these. The caches that grow with what the player browses are emptied when
 // full rather than evicted one by one: a refill costs one frame of the old work.
@@ -17,7 +17,7 @@ internal static partial class StudioTheme
     {
         public static readonly Dictionary<FontAwesomeIcon, string> IconTexts = [];
         public static readonly Dictionary<(string Text, float Width, float FontSize), string> FittedTexts = [];
-        public static readonly Dictionary<(FontAwesomeIcon Icon, string Tooltip), string> IconLabels = [];
+        public static readonly Dictionary<(FontAwesomeIcon Icon, string Tooltip), string> IconIds = [];
     }
 
     // The icon's glyph, for text drawn in UiBuilder.IconFont.
@@ -28,20 +28,22 @@ internal static partial class StudioTheme
         return text;
     }
 
-    // Draws the icon with its drawn shape centered on center. A glyph's text box (CalcTextSize: advance width by line
-    // height) is not where FontAwesome draws its shape, so centering the box left a row's remove X visibly off-center;
-    // the glyph's own bounds are offsets from the text position at the font's size.
-    internal static unsafe void DrawIconCentered(ImDrawListPtr draw, FontAwesomeIcon icon, Vector2 center, uint color)
+    // Draws the icon with its drawn shape centered on center, at fontSize (the icon font's current size when 0). Every
+    // icon placed in a box goes through here: a glyph's text box (CalcTextSize: advance width by line height) is not
+    // where FontAwesome draws its shape, so centering the box, as ImGui does for a button's label, leaves the shape
+    // visibly off-center. The glyph's own bounds are offsets from the text position at the font's size.
+    internal static unsafe void DrawIconCentered(ImDrawListPtr draw, FontAwesomeIcon icon, Vector2 center, uint color, float fontSize = 0f)
     {
         ImGui.PushFont(UiBuilder.IconFont);
         var font = ImGui.GetFont();
+        var size = fontSize > 0f ? fontSize : ImGui.GetFontSize();
         var text = IconText(icon);
         // ImGui's font owns the glyph; it lives as long as the font atlas, past this call.
         var glyph = font.FindGlyph(text[0]);
         var middle = glyph is null
-            ? ImGui.CalcTextSize(text) / 2f
-            : new Vector2(glyph->X0 + glyph->X1, glyph->Y0 + glyph->Y1) * (ImGui.GetFontSize() / font.FontSize / 2f);
-        draw.AddText(center - middle, color, text);
+            ? ImGui.CalcTextSize(text) * (size / ImGui.GetFontSize() / 2f)
+            : new Vector2(glyph->X0 + glyph->X1, glyph->Y0 + glyph->Y1) * (size / font.FontSize / 2f);
+        draw.AddText(font, size, center - middle, color, text);
         ImGui.PopFont();
     }
 
@@ -56,14 +58,14 @@ internal static partial class StudioTheme
         return fitted;
     }
 
-    // An icon button's ImGui label: its glyph, with the tooltip as its id.
-    private static string IconLabel(FontAwesomeIcon icon, string tooltip)
+    // An icon button's ImGui id, with no visible label (IconButton draws the glyph): its glyph and its tooltip.
+    private static string IconId(FontAwesomeIcon icon, string tooltip)
     {
-        if (Cached.IconLabels.TryGetValue((icon, tooltip), out var label))
-            return label;
-        label = $"{IconText(icon)}##{tooltip}";
-        Remember(Cached.IconLabels, (icon, tooltip), label);
-        return label;
+        if (Cached.IconIds.TryGetValue((icon, tooltip), out var id))
+            return id;
+        id = $"##{IconText(icon)}{tooltip}";
+        Remember(Cached.IconIds, (icon, tooltip), id);
+        return id;
     }
 
     private static void Remember<TKey>(Dictionary<TKey, string> cache, TKey key, string text)

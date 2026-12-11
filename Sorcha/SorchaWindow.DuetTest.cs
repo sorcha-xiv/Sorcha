@@ -10,7 +10,7 @@ namespace Sorcha;
 // first of DuetTestDances whose loop exists for the actor's race and for the partner's, the other gender), the second a
 // standing pose other than pose 1, both with copies of the game's own loop files, so Penumbra serves them from the mods
 // while each looks as usual. Once both are listed, it previews the first, picks the second mod's pose from the list
-// Partner plays offers (PartnerMotionsOf), and requires the partner holding that pose and loading its file from the
+// Partner plays offers (ModMotionsOf), and requires the partner holding that pose and loading its file from the
 // second mod, which the actor does not wear. Only the game's own files are used, and both mods are deleted again.
 internal sealed partial class SorchaWindow
 {
@@ -111,7 +111,7 @@ internal sealed partial class SorchaWindow
     {
         var partnerMod = PairTestModNamed(DuetTestPartnerModName);
         if (emotes.For(mod) is not { } actorDance || actorDance.LoopKey != duetTestDance?.LoopKey || brio.ActorRaceSexId() is not { } race
-            || partnerMod is null || PartnerMotionsOf(partnerMod).FirstOrDefault(motion => motion.LoopKey == duetTestPose?.LoopKey) is not { } partnerPose
+            || partnerMod is null || ModMotionsOf(partnerMod).FirstOrDefault(motion => motion.LoopKey == duetTestPose?.LoopKey) is not { } partnerPose
             || emotes.LoopFile(partnerPose, OtherGender(race)) is not { } partnerFile)
         {
             FailPairTest("The first mod does not play its dance, or Partner plays does not offer the second mod's pose.");

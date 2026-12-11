@@ -118,41 +118,18 @@ internal sealed partial class SorchaWindow
 
     // Every slider follows the drag, previewing each value it passes: Glamourer changes these without a redraw, Customize+
     // applies a new butt profile at once, and a size past 100 changes Penumbra (and redraws) only as the drag crosses 100.
-    // A drag is one undo step: its first change pushes the step and the later ones join it. Laid out like a picker row,
-    // the name on the left and the value on the right. The row is one frame drawn here; the slider is only its middle,
-    // from nameColumn to the value's room, with a transparent frame, so its grab never covers the name or the value.
+    // A drag is one undo step: its first change pushes the step and the later ones join it. Drawn as the studio's slider
+    // row (StudioTheme.Sliders.cs).
     private void DrawNativeSlider(NativeControl control, int value, float nameColumn)
     {
         if (draggedSlider == control.Field && heldSliderValue is { } shown)
             value = shown;
-        var style = ImGui.GetStyle();
-        var padding = style.FramePadding;
-        var start = ImGui.GetCursorScreenPos();
-        var size = new Vector2(ImGui.GetContentRegionAvail().X, ImGui.GetFrameHeight());
-        var valueRoom = ImGui.CalcTextSize("000").X + 2f * padding.X;
-        var draw = ImGui.GetWindowDrawList();
-        var frame = draggedSlider == control.Field ? ImGuiCol.FrameBgActive
-            : ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(start, start + size) ? ImGuiCol.FrameBgHovered
-            : ImGuiCol.FrameBg;
-        draw.AddRectFilled(start, start + size, ImGui.GetColorU32(frame), style.FrameRounding);
-        if (style.FrameBorderSize > 0f)
-            draw.AddRect(start, start + size, ImGui.GetColorU32(ImGuiCol.Border), style.FrameRounding, ImDrawFlags.None, style.FrameBorderSize);
-        var textY = start.Y + (size.Y - ImGui.GetTextLineHeight()) / 2f;
-        draw.AddText(new Vector2(start.X + padding.X, textY), ImGui.GetColorU32(ImGuiCol.Text), control.Name);
-
-        var trackStart = nameColumn + 2f * padding.X;
-        ImGui.SetCursorScreenPos(start with { X = start.X + trackStart });
-        ImGui.SetNextItemWidth(MathF.Max(1f, size.X - trackStart - valueRoom));
-        ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 0f);
-        ImGui.PushStyleColor(ImGuiCol.FrameBg, Vector4.Zero);
-        ImGui.PushStyleColor(ImGuiCol.FrameBgHovered, Vector4.Zero);
-        ImGui.PushStyleColor(ImGuiCol.FrameBgActive, Vector4.Zero);
-        var changed = ImGui.SliderInt($"##Native{control.Field}", ref value, NativeSliderMinimum(control), NativeSliderMaximum(control, value), " ");
+        var id = $"##Native{control.Field}";
+        var valueRoom = ImGui.CalcTextSize("000").X + 2f * ImGui.GetStyle().FramePadding.X;
+        var valueEnd = BeginSliderRow(id, control.Name, nameColumn, valueRoom);
+        var changed = ImGui.SliderInt(id, ref value, NativeSliderMinimum(control), NativeSliderMaximum(control, value), " ");
         var deactivated = ImGui.IsItemDeactivated();
-        ImGui.PopStyleColor(3);
-        ImGui.PopStyleVar();
-        var shownValue = value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        draw.AddText(new Vector2(start.X + size.X - padding.X - ImGui.CalcTextSize(shownValue).X, textY), ImGui.GetColorU32(Muted), shownValue);
+        EndSliderRow(valueEnd, value.ToString(System.Globalization.CultureInfo.InvariantCulture));
         if (changed)
         {
             joinUndoStep = draggedSlider == control.Field;

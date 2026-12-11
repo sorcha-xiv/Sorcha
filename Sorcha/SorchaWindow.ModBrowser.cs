@@ -363,12 +363,8 @@ internal sealed partial class SorchaWindow
             // Large and dim: at text size and full gold, most Clothes cards would read as an empty frame with a stray
             // mark. The icon font is drawn at about twice its size, which stays sharp enough this dim.
             var icon = AppearanceSections.FirstOrDefault(section => section.Children.Any(category => (look.Categories & category.Category) != 0))?.Icon ?? FontAwesomeIcon.Cubes;
-            ImGui.PushFont(UiBuilder.IconFont);
-            var glyph = IconText(icon);
-            var fontSize = MathF.Min(ImGui.GetFontSize() * 2.2f, imageSize.Y * 0.4f);
-            var glyphSize = ImGui.CalcTextSize(glyph) * (fontSize / ImGui.GetFontSize());
-            draw.AddText(ImGui.GetFont(), fontSize, imageStart + (imageSize - glyphSize) / 2f, ImGui.GetColorU32(AccentGold with { W = 0.3f }), glyph);
-            ImGui.PopFont();
+            DrawIconCentered(draw, icon, imageStart + imageSize / 2f, ImGui.GetColorU32(AccentGold with { W = 0.3f }),
+                MathF.Min(ImGui.GetFontSize() * 2.2f, imageSize.Y * 0.4f));
         }
         if (look.Progress is { } progress)
         {

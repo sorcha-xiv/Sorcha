@@ -77,6 +77,10 @@ internal sealed partial class SorchaWindow
     private string actionStatus = string.Empty;
     private bool actionFailed;
     private bool closeRequested;
+    // Escape seen in the game's key buffer since the last drawn frame (Update), and whether it was down at the last
+    // Update; DrawFrame hands it to StudioTheme.EscapePressed for one frame.
+    private bool escapeQueued;
+    private bool escapeWasDown;
     private readonly Dictionary<string, HashSet<string>> selectedOptions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string[]> recipeProblems = new(StringComparer.Ordinal);
     private string? deleteRecipeId;
@@ -199,6 +203,7 @@ internal sealed partial class SorchaWindow
         ResetTattooFit();
         ClearUndo();
         discardThen = null;
+        newLookName = null;
         lookPictureDue = null;
         lookPicturesTaken.Clear();
         DropPendingKeep();
@@ -384,12 +389,18 @@ internal sealed partial class SorchaWindow
         AdvanceEarsTest();
         AdvanceOutfitTest();
 
-        // Escape belongs to the studio while it is open (DrawFrame reads it from ImGui, which has its own key state).
-        // The game reads its key buffer in the tick that runs right after this Update, and in GPose it answers Escape
-        // with its exit prompt over the studio, so the key is taken out of that buffer. Clearing a key is the only
-        // change Dalamud allows to it; a held key is cleared again at each repeat.
-        if (isOpen && keyState[VirtualKey.ESCAPE])
+        // Escape belongs to the studio while it is open. Dalamud hands ImGui ordinary keys only while a text field has
+        // the keyboard, so the studio reads Escape here, from the game's key buffer, and DrawFrame acts on it. The key is
+        // also taken out of that buffer: the game reads it in the tick right after this Update, and in GPose answers
+        // Escape with its exit prompt over the studio. Clearing a key is the only change Dalamud allows to it; only a
+        // key down that was not down at the last Update counts, so a key the game keeps reporting as held counts once.
+        var escapeDown = isOpen && keyState[VirtualKey.ESCAPE];
+        if (escapeDown)
+        {
             keyState[VirtualKey.ESCAPE] = false;
+            escapeQueued |= !escapeWasDown;
+        }
+        escapeWasDown = escapeDown;
 
         if (!isOpen || closeRequested)
             return;
@@ -464,6 +475,8 @@ internal sealed partial class SorchaWindow
     // Called through Draw (BrowseTest.cs), which times it while the browse test runs.
     private void DrawFrame()
     {
+        EscapePressed = escapeQueued;
+        escapeQueued = false;
         stageCenterX = null;
         if (!isOpen)
         {
@@ -477,10 +490,10 @@ internal sealed partial class SorchaWindow
         HandleUndoShortcut();
         // Escape inside a text field only leaves the field; it must not end the session. With a dropdown or picker open
         // it closes that (StudioTheme.CloseOnEscape), and with a card's details open it closes them, like their close
-        // icon; only the next Escape closes the studio. With the discard question asked it answers Keep editing
-        // (SorchaWindow.LookEditing.cs), and with the panels hidden for screenshots it shows them again.
+        // icon; only the next Escape closes the studio. With the discard question asked it answers Keep editing, with the
+        // new look's name asked it cancels the save (SorchaWindow.LookEditing.cs), and with the panels hidden for screenshots it shows them again.
         // The frame keeps drawing so the closing fade starts from the studio without a one-frame gap.
-        if (ImGui.IsKeyPressed(ImGuiKey.Escape) && !ImGui.GetIO().WantTextInput
+        if (EscapePressed && !ImGui.GetIO().WantTextInput
             && !ImGui.IsPopupOpen(string.Empty, ImGuiPopupFlags.AnyPopupId | ImGuiPopupFlags.AnyPopupLevel))
         {
             if (panelsHidden)
@@ -489,6 +502,8 @@ internal sealed partial class SorchaWindow
                 CloseSelection();
             else if (discardThen is not null)
                 discardThen = null;
+            else if (newLookName is not null)
+                newLookName = null;
             else
                 RequestExit();
         }
@@ -530,7 +545,7 @@ internal sealed partial class SorchaWindow
         }
 
         NoteView(StudioView.Studio);
-        stageCenterX = StageCenter(layout);
+        stageCenterX = StageCenter(layout, viewport);
         DrawStage(viewport);
         PushTheme(scale);
         if (panelsHidden)

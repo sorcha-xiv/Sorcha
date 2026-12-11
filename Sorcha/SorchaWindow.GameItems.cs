@@ -130,11 +130,8 @@ internal sealed partial class SorchaWindow
         var draw = ImGui.GetWindowDrawList();
         var padding = ImGui.GetStyle().FramePadding;
         draw.AddText(start + padding, ImGui.GetColorU32(ImGuiCol.Text), label);
-        ImGui.PushFont(UiBuilder.IconFont);
-        var glyph = IconText(FontAwesomeIcon.ChevronDown);
-        var glyphSize = ImGui.CalcTextSize(glyph);
-        draw.AddText(start + new Vector2(width - padding.X - glyphSize.X, (height - glyphSize.Y) / 2f), ImGui.GetColorU32(Muted), glyph);
-        ImGui.PopFont();
+        // In a row-high square at the right, like a Current appearance header's chevron.
+        DrawIconCentered(draw, FontAwesomeIcon.ChevronDown, start + new Vector2(width - height / 2f, height / 2f), ImGui.GetColorU32(Muted));
         PlacePickerPopup(start, width, height, maxHeight, scale);
     }
 

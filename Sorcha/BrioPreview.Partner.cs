@@ -8,8 +8,8 @@ namespace Sorcha;
 // A second GPose actor for emotes and poses made for two (SorchaWindow.Partner.cs): Brio's SpawnActor clones the player
 // under a Brio name ("Two Hundred Two"), so Penumbra and Glamourer see a character of its own, never the player
 // (FindLocalActors matches by the player's name and still finds one actor). For an emote it stands where the studio actor
-// stands and faces the same way: couple animations are usually authored around one shared origin, so the animation itself
-// places the two. A pose places it beside the actor (PlacePartner, BrioPreview.Poses.cs). Each frame the partner's model
+// stands and faces the same way unless the player moved it: couple animations are usually authored around one shared
+// origin, so the animation itself places the two. A pose places it beside the actor (PlacePartner, BrioPreview.Poses.cs). Each frame the partner's model
 // is put back on that spot, at the scale ScalePartner set, when a redraw or a turn of the actor left it elsewhere. Stop
 // despawns it; Brio also deletes every actor it spawned when GPose ends.
 // Brio applies a pose it accepted 4 framework ticks after the call and resets the character's speed 2 ticks later

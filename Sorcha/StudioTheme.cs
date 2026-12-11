@@ -116,8 +116,8 @@ internal static partial class StudioTheme
             return new IconColumns(inset, icon, inset + icon + inset);
         }
 
-        // Where a glyph of this width starts so it is centered in the icon column.
-        public float IconX(float glyphWidth) => Inset + (Icon - glyphWidth) / 2f;
+        // The middle of the icon column, where DrawIconCentered puts the icon's shape.
+        public float IconCenter => Inset + Icon / 2f;
     }
 
     // The outline of the chosen cell in a grid of swatches or icons (dyes, items, glasses, a picker's choices).
@@ -143,11 +143,16 @@ internal static partial class StudioTheme
         ImGui.PopStyleColor();
     }
 
+    // Whether Escape was pressed for the frame being drawn. Dalamud hands ImGui ordinary keys only while a text field
+    // has the keyboard, so ImGui.IsKeyPressed never sees Escape anywhere else: SorchaWindow.Update reads it from the
+    // game's key buffer and DrawFrame sets this for one frame.
+    internal static bool EscapePressed { get; set; }
+
     // Inside an open combo or popup: Escape closes it. ImGui only does that itself with keyboard navigation on, which
     // Dalamud leaves off by default; the studio's own Escape stays out while a popup is open (SorchaWindow.DrawFrame).
     internal static void CloseOnEscape()
     {
-        if (ImGui.IsKeyPressed(ImGuiKey.Escape) && !ImGui.GetIO().WantTextInput)
+        if (EscapePressed && !ImGui.GetIO().WantTextInput)
             ImGui.CloseCurrentPopup();
     }
 }

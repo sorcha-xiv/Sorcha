@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace Sorcha;
 
-// Where a pose's partner stands, in the actor's own frame: Side meters along the actor's X axis, Up above its feet,
+// Where a pose's or an emote's partner stands, in the actor's own frame: Side meters along the actor's X axis, Up above its feet,
 // Forward in front of it (+Z, the way it faces), Turn degrees about the vertical from the actor's facing, and Height the
 // partner's height as a share of the actor's (1 for the same height). Pose files often say only part of this (a .cmp
 // says nothing, and none says the heights its creator used), so the player sets the rest (SorchaWindow.PosePlacement.cs).
@@ -20,6 +20,10 @@ internal sealed record PosePlacement(float Side, float Up, float Forward, float 
 
     // In front of the actor, facing it.
     public static readonly PosePlacement FacingYou = new(0f, 0f, 0.45f, 180f, 1f);
+
+    // On the actor's spot, facing its way: where an emote's partner stands unless moved, couple animations being
+    // authored around one shared origin.
+    public static readonly PosePlacement OnYourSpot = new(0f, 0f, 0f, 0f, 1f);
 
     [JsonIgnore]
     public Vector3 Offset => new(Side, Up, Forward);
@@ -56,9 +60,9 @@ internal sealed record PosePlacement(float Side, float Up, float Forward, float 
 
 internal sealed record PosePlacementsFile(int Version, Dictionary<string, PosePlacement> Placements);
 
-// The placements the player set, by pose mod key (pose-placements.json): a pose mod's partner stands there whichever of
-// its poses either character holds, until the player resets it to what the files say. Every error leaves a mod at its
-// files' spot. Used on the framework thread only; each change is written at once and atomically.
+// The placements the player set (pose-placements.json), by pose mod key (OnlineMod.Key) or by an emote mod's
+// "emote/<Penumbra mod directory>": a pose mod's partner stands there whichever of its poses either character holds, an
+// emote mod's whichever motion it plays, until the player resets it. Every error leaves a mod at its own spot. Used on the framework thread only; each change is written at once and atomically.
 internal sealed class PosePlacements
 {
     private const int CurrentVersion = 1;

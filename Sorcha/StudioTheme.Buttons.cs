@@ -72,16 +72,17 @@ internal static partial class StudioTheme
         => DrawButton(label, new Vector2(width, HeightOf(height)));
 
     // Its background shows only on hover. The tooltip is part of the id, so two icons of one kind in a row stay apart.
+    // The square is one text row high (measured before the icon font, which may differ in size), and the glyph is drawn
+    // over it centered on its own shape (DrawIconCentered), which an ImGui label is not.
     internal static bool IconButton(FontAwesomeIcon icon, string tooltip, Vector4? color = null)
     {
         ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 0f);
         ImGui.PushStyleColor(ImGuiCol.Button, Vector4.Zero);
-        ImGui.PushStyleColor(ImGuiCol.Text, color ?? Muted);
-        ImGui.PushFont(UiBuilder.IconFont);
-        var clicked = DrawButton(IconLabel(icon, tooltip), new Vector2(HeightOf(ButtonHeight.Row)));
-        ImGui.PopFont();
-        ImGui.PopStyleColor(2);
+        var clicked = DrawButton(IconId(icon, tooltip), new Vector2(HeightOf(ButtonHeight.Row)));
+        ImGui.PopStyleColor();
         ImGui.PopStyleVar();
+        // GetColorU32 applies the style's alpha, so a disabled icon dims like a disabled button.
+        DrawIconCentered(ImGui.GetWindowDrawList(), icon, (ImGui.GetItemRectMin() + ImGui.GetItemRectMax()) / 2f, ImGui.GetColorU32(color ?? Muted));
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             ImGui.SetTooltip(tooltip);
         return clicked;

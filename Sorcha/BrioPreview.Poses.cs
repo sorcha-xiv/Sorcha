@@ -110,8 +110,8 @@ internal sealed partial class BrioPreview
             || setModelTransform.Invoke(target, at, facing, size, relativeMode: false);
     }
 
-    // Where the partner stands for a pose: offset in the actor's own frame (meters) and turned from the actor's facing.
-    // KeepPartnerWithActor holds it; an emote's partner keeps the actor's spot (SpawnPartner starts each partner there).
+    // Where the partner stands: offset in the actor's own frame (meters) and turned from the actor's facing
+    // (SorchaWindow.PartnerPlacement.cs). KeepPartnerWithActor holds it; SpawnPartner starts each partner on the actor's spot.
     public void PlacePartner(Vector3 offset, Quaternion turn)
     {
         partnerOffset = offset;

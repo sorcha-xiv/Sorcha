@@ -14,6 +14,8 @@ namespace Sorcha;
 //   look that kept its files; a pick brings a new partner. The target's copy can be saved as a partner look from there,
 //   so a friend can be the partner while offline.
 // - Partner height: the actor's or its own (SorchaWindow.PartnerHeight.cs); a pick rescales the partner on stage.
+// - Partner placement, while the partner dances: on the actor's spot or moved, saved for the mod
+//   (SorchaWindow.PartnerPlacement.cs).
 // - Partner plays: an emote or idle pose of the actor's mod (such as two doze poses, one per partner), or of the other
 //   installed mods of the same XIV Mod Archive bundle (a couple bundle can install its two loops as two mods). A pick
 //   from the same mod only restarts both; a pick from another mod brings a new partner dressed from that mod
@@ -48,8 +50,8 @@ internal sealed partial class SorchaWindow
         partnerMotions.Clear();
     }
 
-    // The emotes a mod replaces, then the idle poses: what a partner may play from it.
-    private EmoteMotion[] PartnerMotionsOf(ModChoice mod)
+    // The emotes a mod replaces, then the idle poses: what the actor (You play) and a partner may play from it.
+    private EmoteMotion[] ModMotionsOf(ModChoice mod)
     {
         if (!ReferenceEquals(partnerMotionsSource, preview.Mods))
         {
@@ -109,6 +111,8 @@ internal sealed partial class SorchaWindow
             return;
         DrawPartnerLook(HasPartnerFor(mod) ? () => AddPartner(mod) : null);
         DrawPartnerHeight();
+        if (HasPartnerFor(mod) && partnerStage == PartnerStage.Dancing)
+            DrawEmotePlacement(mod);
         DrawPartnerEmote(mod, actorMotion, siblings);
         DrawPartnerParts(mod, PartnerSourceMod(mod));
     }
@@ -162,6 +166,8 @@ internal sealed partial class SorchaWindow
             Add("own height");
         if (mod is null || actorMotion is null)
             return summary;
+        if (posePlacements.Get(EmotePlacementKey(mod.Directory)) is not null)
+            Add("saved placement");
         var source = PartnerSourceMod(mod);
         if (ActivePick(mod.Directory) is { } pick && (pick.Motion.Loop != actorMotion.Loop || !IsSelectedMod(source.Directory, mod.Directory)))
             Add(pick.Motion.Command);
@@ -224,12 +230,12 @@ internal sealed partial class SorchaWindow
     private void DrawPartnerEmote(ModChoice mod, EmoteMotion actorMotion, IReadOnlyList<ModChoice> siblings)
     {
         // Most emote mods replace one motion and come alone: their panel builds no list each frame.
-        var own = PartnerMotionsOf(mod);
+        var own = ModMotionsOf(mod);
         if (own.Length < 2 && siblings.Count == 0)
             return;
         var choices = own.Select(emote => (Mod: mod, Emote: emote))
             .Concat(siblings.Where(sibling => sibling.Categories == ModCategory.Emotes && !IsSelectedMod(sibling.Directory, mod.Directory))
-                .SelectMany(sibling => PartnerMotionsOf(sibling).Select(emote => (Mod: sibling, Emote: emote))))
+                .SelectMany(sibling => ModMotionsOf(sibling).Select(emote => (Mod: sibling, Emote: emote))))
             .ToArray();
         if (choices.Length < 2)
             return;

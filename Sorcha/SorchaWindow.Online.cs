@@ -593,14 +593,10 @@ internal sealed partial class SorchaWindow
                     StartTryout(entry, variant);
             }
 
-            ImGui.PushFont(UiBuilder.IconFont);
-            var glyph = IconText(icon);
-            var glyphSize = ImGui.CalcTextSize(glyph);
-            var glyphStart = start + new Vector2(width - padding.X - glyphSize.X, (height - glyphSize.Y) / 2f);
-            draw.AddText(glyphStart, Color(iconColor), glyph);
-            ImGui.PopFont();
+            // The icon in a row-high square at the right, like the picker rows' chevron; the state ends at that square.
+            DrawIconCentered(draw, icon, start + new Vector2(width - height / 2f, height / 2f), Color(iconColor));
             var stateSize = ImGui.CalcTextSize(state);
-            var stateStart = new Vector2(glyphStart.X - padding.X - stateSize.X, start.Y + padding.Y);
+            var stateStart = new Vector2(start.X + width - height - stateSize.X, start.Y + padding.Y);
             draw.AddText(stateStart, Color(Muted), state);
             draw.PushClipRect(start, new Vector2(stateStart.X - padding.X, start.Y + height), true);
             draw.AddText(start + padding, ImGui.GetColorU32(ImGuiCol.Text, alpha), variant.Label);

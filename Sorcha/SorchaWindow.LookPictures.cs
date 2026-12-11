@@ -129,11 +129,7 @@ internal sealed partial class SorchaWindow
             return;
         }
         // Large and dim, like a card without a picture (SorchaWindow.ModBrowser.cs, DrawCardPicture).
-        ImGui.PushFont(UiBuilder.IconFont);
-        var icon = IconText(FontAwesomeIcon.User);
-        var fontSize = MathF.Min(ImGui.GetFontSize() * 2f, size.X * 0.5f);
-        var iconSize = ImGui.CalcTextSize(icon) * (fontSize / ImGui.GetFontSize());
-        draw.AddText(ImGui.GetFont(), fontSize, start + (size - iconSize) / 2f, ImGui.GetColorU32(Muted with { W = 0.4f }), icon);
-        ImGui.PopFont();
+        DrawIconCentered(draw, FontAwesomeIcon.User, start + size / 2f, ImGui.GetColorU32(Muted with { W = 0.4f }),
+            MathF.Min(ImGui.GetFontSize() * 2f, size.X * 0.5f));
     }
 }

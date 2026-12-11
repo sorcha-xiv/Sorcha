@@ -7,7 +7,8 @@ namespace Sorcha;
 // redraw is done (PreviewMod; ReplacedPose or EmoteMotions.For picks it, BrioPreview.Emotes.cs
 // plays it), and the details panel's Play again plays it from the start. The studio goes back to its idle when the mod
 // comes off or the player leaves Emotes, so other parts are judged on a still character. A frozen GPose pose the studio
-// keeps (BrioPreview.KeepsPlayerPose) plays nothing.
+// keeps (BrioPreview.KeepsPlayerPose) plays nothing. A mod replacing several emotes or poses (a couple mod's two doze
+// poses, one per partner) lets the player pick the actor's under You play, as Partner plays does for the partner.
 internal sealed partial class SorchaWindow
 {
     // A preview's Penumbra redraw starts a frame or two after the settings change and restarts the base animation, so
@@ -24,12 +25,16 @@ internal sealed partial class SorchaWindow
     private EmotePlay? playingEmote;
     // Mod directory -> what its last preview played, for the details panel: a pose is only known once previewed.
     private readonly Dictionary<string, EmoteMotion> previewedMotions = new(StringComparer.OrdinalIgnoreCase);
+    // Mod directory -> the emote or pose picked under You play, which the mod's later previews play too. Picks last the
+    // session.
+    private readonly Dictionary<string, EmoteMotion> actorPicks = new(StringComparer.OrdinalIgnoreCase);
 
     private void ResetEmotes()
     {
         pendingEmote = null;
         playingEmote = null;
         previewedMotions.Clear();
+        actorPicks.Clear();
         ResetPartner();
     }
 
@@ -84,8 +89,9 @@ internal sealed partial class SorchaWindow
             || waited < EmoteRedrawWaitFrames && (brio.IsCatchingUpAfterRedraw || brio.IsLocalActorModelShown() != true))
             return;
         pendingEmote = null;
-        // A pose first: a sitting pose's mod also names the sitting emote, whose own loop is another pose.
-        var motion = ReplacedPose(pending.Mod) ?? emotes.For(pending.Mod);
+        // The player's pick, else a pose first: a sitting pose's mod also names the sitting emote, whose own loop is
+        // another pose.
+        var motion = ActorPick(pending.Mod) ?? ReplacedPose(pending.Mod) ?? emotes.For(pending.Mod);
         if (motion is null)
         {
             previewedMotions.Remove(pending.Mod.Directory);
@@ -102,8 +108,10 @@ internal sealed partial class SorchaWindow
     {
         if ((previewedMotions.GetValueOrDefault(mod.Directory) ?? emotes.For(mod)) is not { } emote)
             return false;
-        WrappedText(Muted, $"Replaces {emote.Command} ({emote.Name})");
-        if (IsPreviewed(mod) && brio.CanPlayEmotes)
+        var playable = IsPreviewed(mod) && brio.CanPlayEmotes;
+        if (!playable || !DrawActorMotion(mod, emote))
+            WrappedText(Muted, $"Replaces {emote.Command} ({emote.Name})");
+        if (playable)
         {
             ImGui.Spacing();
             if (SecondaryButton("Play again", ButtonHeight.Row, ShareWidth(0.5f)) && PlayWithPartner(emote, mod.Directory))
@@ -125,6 +133,45 @@ internal sealed partial class SorchaWindow
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
                 ImGui.SetTooltip("For emotes made for two: a character of the other gender on the same spot, with this mod.");
             DrawPartnerChoices(mod, emote, siblings);
+        }
+        return true;
+    }
+
+    // The pick under You play while the mod still offers it.
+    private EmoteMotion? ActorPick(ModChoice mod)
+        => actorPicks.GetValueOrDefault(mod.Directory) is { } pick && ModMotionsOf(mod).Any(motion => motion.Loop == pick.Loop)
+            ? pick
+            : null;
+
+    // You play: the emote or pose the actor plays, when its mod replaces more than one. A pick plays at once, with the
+    // partner's beside it. False when the mod replaces one, which its Replaces line names instead.
+    private bool DrawActorMotion(ModChoice mod, EmoteMotion current)
+    {
+        var motions = ModMotionsOf(mod);
+        if (motions.Length < 2)
+            return false;
+        WrappedText(Muted, "You play");
+        EmoteMotion? picked = null;
+        ImGui.SetNextItemWidth(-1);
+        if (ImGui.BeginCombo("##SorchaActorEmote", $"{current.Command} ({current.Name})"))
+        {
+            CloseOnEscape();
+            foreach (var motion in motions)
+            {
+                var selected = motion.Loop == current.Loop;
+                if (ImGui.Selectable($"{motion.Command} ({motion.Name})##{motion.Loop}", selected) && !selected)
+                    picked = motion;
+            }
+            ImGui.EndCombo();
+        }
+        if (picked is null)
+            return true;
+        actorPicks[mod.Directory] = picked;
+        previewedMotions[mod.Directory] = picked;
+        if (PlayWithPartner(picked, mod.Directory))
+        {
+            pendingEmote = null;
+            playingEmote = new EmotePlay(picked, mod.Directory);
         }
         return true;
     }

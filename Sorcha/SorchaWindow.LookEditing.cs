@@ -10,10 +10,16 @@ namespace Sorcha;
 // saves over it (RecipeStore.Update), beside Save as new look. Saved looks' Edit wears a look and opens the parts.
 // The worn look on the character stays as saved until a save, so Exit, wearing another look or taking it off with
 // unsaved changes asks first, in the footer (DrawDiscardPrompt); Escape and /sorcha go through the same question.
+// Keep this look and Save as new look ask for the new look's name first, also in the footer (DrawLookNamePrompt).
 internal sealed partial class SorchaWindow
 {
     // What runs once the player agrees to drop the edited look's changes; null while no question is asked.
     private Action? discardThen;
+    // The new look's name while the footer asks for it; null otherwise.
+    private string? newLookName;
+    private bool newLookNameFocus;
+
+    private bool FooterBusy => RecipeBusy || requestedAction is not null || closeRequested || !CanEdit;
 
     // The saved look the studio edits: the worn one, while it is in Saved looks.
     private AppearanceRecipe? EditedLook
@@ -74,6 +80,8 @@ internal sealed partial class SorchaWindow
         {
             if (discardThen is not null)
                 DrawDiscardPrompt();
+            else if (newLookName is not null)
+                DrawLookNamePrompt();
             else
                 DrawFooterActions();
         }
@@ -89,7 +97,7 @@ internal sealed partial class SorchaWindow
         var edited = EditedLook;
         var changed = HasLookToKeep;
         var refresh = !changed && edited is not null && PartnerLook.LacksBody(edited);
-        var busy = RecipeBusy || requestedAction is not null || closeRequested || !CanEdit;
+        var busy = FooterBusy;
         var rowTop = ImGui.GetCursorPosY();
         // The icons are one Row high, centered on the row's Action buttons. SameLine puts the next item at the line's
         // first item's height, the icons' here, so every button after them is moved back up to rowTop.
@@ -123,7 +131,12 @@ internal sealed partial class SorchaWindow
         var keepLabel = RecipeBusy ? "Saving..."
             : FitText(edited is not null ? $"Save to {edited.Name}" : "Keep this look", keepWidth - 2f * ImGui.GetStyle().FramePadding.X);
         if (PrimaryButton($"{keepLabel}###Keep", ButtonHeight.Action, keepWidth))
-            QueueKeepLook(edited);
+        {
+            if (edited is null)
+                AskLookName();
+            else
+                QueueKeepLook(edited);
+        }
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             ImGui.SetTooltip(edited is null
@@ -137,7 +150,7 @@ internal sealed partial class SorchaWindow
             ImGui.SetCursorPosY(rowTop);
             ImGui.BeginDisabled(busy);
             if (SecondaryButton(newLabel, ButtonHeight.Action, FitWidth(newLabel)))
-                QueueKeepLook(null);
+                AskLookName();
             ImGui.EndDisabled();
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
                 ImGui.SetTooltip($"Save this as a new look and wear it; {edited.Name} stays as it was saved.\nThe studio then closes.");
@@ -174,5 +187,56 @@ internal sealed partial class SorchaWindow
         ImGui.SetCursorPosY(top);
         if (PrimaryButton("Keep editing", ButtonHeight.Action, keepWidth))
             AnswerDiscard(false);
+    }
+
+    // Keep this look and Save as new look: the footer asks for the name, filled in with the one Sorcha would give.
+    private void AskLookName()
+    {
+        newLookName = NewLookName(preview.ActiveLayers);
+        newLookNameFocus = true;
+    }
+
+    // The name prompt's Save; /sorcha test edit saves through it too. An emptied name gets RecipeStore's dated one.
+    private void SaveNamedLook()
+    {
+        var name = newLookName;
+        newLookName = null;
+        QueueKeepLook(null, name);
+    }
+
+    // In place of the footer's buttons, on the same single row, like the discard question: Enter or Save keeps the look
+    // under the name, Escape or Cancel goes back to the footer.
+    private void DrawLookNamePrompt()
+    {
+        var top = ImGui.GetCursorPosY();
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        var saveWidth = FitWidth("Save");
+        var cancelWidth = FitWidth("Cancel");
+        var busy = FooterBusy;
+        ImGui.SetCursorPosY(top + (HeightOf(ButtonHeight.Action) - ImGui.GetFrameHeight()) / 2f);
+        // Asked once: asking again while the field has the keyboard would select its text again every frame.
+        if (newLookNameFocus)
+        {
+            ImGui.SetKeyboardFocusHere();
+            newLookNameFocus = false;
+        }
+        var name = newLookName ?? string.Empty;
+        ImGui.SetNextItemWidth(MathF.Max(1f, ImGui.GetContentRegionAvail().X - saveWidth - cancelWidth - 2f * spacing));
+        var entered = ImGui.InputTextWithHint("##LookName", "Look name", ref name, 256,
+            ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.AutoSelectAll);
+        newLookName = name;
+        // The studio's own Escape waits while the field has the keyboard, so the field's Escape is answered here.
+        var cancelled = ImGui.IsItemDeactivated() && ImGui.IsKeyPressed(ImGuiKey.Escape);
+        ImGui.SameLine();
+        ImGui.SetCursorPosY(top);
+        ImGui.BeginDisabled(busy);
+        var saved = PrimaryButton("Save", ButtonHeight.Action, saveWidth);
+        ImGui.EndDisabled();
+        ImGui.SameLine();
+        ImGui.SetCursorPosY(top);
+        if (SecondaryButton("Cancel", ButtonHeight.Action, cancelWidth) || cancelled)
+            newLookName = null;
+        else if (saved || entered && !busy)
+            SaveNamedLook();
     }
 }

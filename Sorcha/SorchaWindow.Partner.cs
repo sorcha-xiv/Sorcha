@@ -119,6 +119,7 @@ internal sealed partial class SorchaWindow
             return false;
         partnerMod = mod.Directory;
         partnerSource = source.Directory;
+        PlaceEmotePartner(mod.Directory);
         return true;
     }
 
