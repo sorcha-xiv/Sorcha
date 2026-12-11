@@ -22,21 +22,19 @@ internal sealed partial class SorchaWindow
         Studio,
     }
 
-    // A plugin the studio cannot work without: its Dalamud internal name, the name players know, what Sorcha uses it
-    // for, and whether it comes from the Sea of Stars repository (Dalamud's own repository lists only Chat 2; the
-    // installer finds the others once the player has added that repository).
-    private readonly record struct RequiredPlugin(string InternalName, string Name, string Reason, bool FromSeaOfStars = true);
+    // A plugin the studio cannot work without: its Dalamud internal name, the name players know and what Sorcha uses it
+    // for. All of them come from the Sea of Stars repository; the installer finds them once the player has added it.
+    private readonly record struct RequiredPlugin(string InternalName, string Name, string Reason);
 
     private const string SeaOfStarsPage = "https://github.com/Ottermandias/SeaOfStars";
 
-    // In onboarding order. The studio opens only once all four are loaded: without Penumbra or Glamourer it would enter
-    // GPose and show every control disabled under one status line.
+    // In onboarding order. The studio opens only once all three are loaded: without Penumbra or Glamourer it would enter
+    // GPose and show every control disabled under one status line. Chat 2 is optional (UsesChatTwo).
     private static readonly RequiredPlugin[] RequiredPlugins =
     [
         new("Penumbra", "Penumbra", "Shows the mods you try on your character, and installs the ones you pick."),
         new("Glamourer", "Glamourer", "Changes your character's face, hair, body and gear while you try them."),
         new("Brio", "Brio", "Controls FFXIV's existing GPose actor without creating a duplicate character."),
-        new("ChatTwo", "Chat 2", "Keeps conversations visible and usable while the studio hides the game's HUD.", FromSeaOfStars: false),
     ];
 
     // selectedSection for the Saved looks page, which has no categories.
@@ -48,9 +46,8 @@ internal sealed partial class SorchaWindow
     // Brio exposes the GPose actor a few frames after GPose starts; a failed lookup is cheap, so retry quickly.
     private const ulong ActorRetryFrames = 10;
     // Black frames between preparing the actor and starting the fade-in. Recordings (tools\Record-Sorcha.ps1)
-    // show the reset actor drawn with its old facing for a few frames after Brio's turn, then blending from the reset
-    // pose into idle for about 50 frames, although the model and skeleton already report the new facing. The hold
-    // hides the turn, and BrioPreview.HurryIntoIdle runs the blend fast enough to finish within it.
+    // show the reset actor blending from the reset pose into idle for about 50 frames. The hold hides the blend, and
+    // BrioPreview.HurryIntoIdle runs it fast enough to finish within it.
     private const ulong ActorSettleFrames = 20;
     // Exit's black hold for an actor redrawn by cleanup (see IsActorReadyForReveal).
     private const ulong RedrawRevealFrames = 15;
@@ -218,6 +215,7 @@ internal sealed partial class SorchaWindow
         waitingForGpose = false;
         gposeRefusal = string.Empty;
         chatTwoHudCheck.Reset();
+        chatTwoDeclined = false;
         transitionStartedAt = DateTime.UtcNow;
         studioSettledFrame = 0;
         drewBlackOverlay = false;
@@ -409,7 +407,7 @@ internal sealed partial class SorchaWindow
             gposeRefusal = string.Empty;
         if (!brio.IsGPosing && pluginInterface.UiBuilder.FrameCount >= nextConnectionAttemptFrame)
             RequestGpose();
-        else if (brio.IsGPosing && chatTwo.EnsureVisible() && !brio.IsActive && ChatTwoStaysWithHud())
+        else if (brio.IsGPosing && (!UsesChatTwo || chatTwo.EnsureVisible()) && !brio.IsActive && (!UsesChatTwo || ChatTwoStaysWithHud()))
         {
             if (waitingForGpose)
             {
@@ -423,6 +421,7 @@ internal sealed partial class SorchaWindow
         if (studioSettledFrame != 0 && pluginInterface.UiBuilder.FrameCount + StudioTransitionFrames >= studioSettledFrame)
             brio.EndHurryIntoIdle();
         brio.KeepModelTransform();
+        brio.HideCrowd();
         brio.KeepLookingAhead();
         brio.AdvanceCameraGlide();
         FollowStageCenter();
@@ -436,6 +435,22 @@ internal sealed partial class SorchaWindow
         AdvanceLookPicture();
         KeepEmotePlaying();
         KeepPartner();
+    }
+
+    // Chat 2 is optional. While it runs, the studio keeps it visible and places it in the left column; without it, or once
+    // the player pressed a Chat 2 card's Open without chat (for this session), the studio opens with no chat and leaves
+    // Chat 2 as the player had it: EnsureVisible may already have toggled it while the check ran (GPose hides it), so
+    // declining restores it at once. Restore still runs at every exit.
+    private bool chatTwoDeclined;
+
+    private bool UsesChatTwo => !chatTwoDeclined && chatTwo.IsAvailable;
+
+    // A Chat 2 card's Open without chat.
+    private void DeclineChatTwo()
+    {
+        chatTwoDeclined = true;
+        chatTwo.Restore();
+        Trace("chat2.declined", true, "Opening the studio without Chat 2 for this session.");
     }
 
     // Advances the session's Chat 2 check (ChatTwoHudCheck) and traces its result once. The actor connects only when Chat 2
@@ -554,7 +569,8 @@ internal sealed partial class SorchaWindow
         // the card appears only once Chat 2 needs the player: it stays hidden, or it would hide with the studio's HUD
         // (ChatTwoHudCheck). While closing, Chat 2 may already be hidden again as the player had it; that is not an
         // onboarding problem either.
-        var chatTwoNeedsPlayer = (!chatTwoVisible && chatTwo.NeedsPlayer) || chatTwoHudCheck.Outcome == ChatTwoHudCheck.Result.HidesWithHud;
+        var chatTwoNeedsPlayer = UsesChatTwo
+            && ((!chatTwoVisible && chatTwo.NeedsPlayer) || chatTwoHudCheck.Outcome == ChatTwoHudCheck.Result.HidesWithHud);
         if (!closeRequested && (NeedsUseNotice || missing is not null || chatTwoNeedsPlayer))
         {
             NoteView(StudioView.Onboarding);
@@ -580,7 +596,8 @@ internal sealed partial class SorchaWindow
         stageCenterX = StageCenter(layout);
         DrawStage(viewport);
         PushTheme(scale);
-        chatTwo.ApplyStudioLayout(layout.Chat.Position, layout.Chat.Size);
+        if (UsesChatTwo)
+            chatTwo.ApplyStudioLayout(layout.Chat.Position, layout.Chat.Size);
         // Before any panel, since the navigation panel's rows and the inspector's cards both open hover previews.
         cardPanelArea = layout.Details;
         navigationPanelArea = layout.Navigation;

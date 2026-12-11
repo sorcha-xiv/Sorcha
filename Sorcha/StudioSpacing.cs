@@ -1,0 +1,21 @@
+namespace Sorcha;
+
+// The studio's spacing scale, in unscaled pixels (multiply by the UI scale). Every padding, inset and gap the studio sets
+// by hand is one of these steps, so panels, rows and cards line up the same way everywhere:
+// - Hairline: only keeps two edges apart (a popup under its row, a card's title row under its picture).
+// - Tight: inside one row or card (a mark's inset from its frame, a hovered icon's backing), the gap between stacked
+//   list rows (StudioTheme.RowGap) and the extra padding of an Action button.
+// - Inset: the theme's ItemSpacing, and an edge inset: a card's picture in its frame, a row's icon column from its edge
+//   (StudioTheme.IconColumns), controls drawn over a picture.
+// - Gap: between panels (StudioLayout), and the padding of a floating preview.
+// - Panel: every studio panel's padding (StudioTheme.BeginPanel).
+// Text inside a framed control keeps the theme's FramePadding (the button standard, StudioTheme.Buttons.cs). Strokes and
+// corner rounding are not spacing and keep their own values.
+internal static class StudioSpacing
+{
+    public const float Hairline = 2f;
+    public const float Tight = 4f;
+    public const float Inset = 8f;
+    public const float Gap = 12f;
+    public const float Panel = 20f;
+}

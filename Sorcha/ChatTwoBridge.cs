@@ -61,6 +61,9 @@ internal sealed class ChatTwoBridge
 
     public bool IsRestored => !layoutCaptured && !changedVisibility;
 
+    // Whether a Chat 2 with the input-state IPC is running. Chat 2 is optional: without it the studio opens with no chat.
+    public bool IsAvailable => inputState.HasFunction;
+
     // True once Sorcha cannot make Chat 2 visible on its own and the player has to act (see Status). Until then
     // a hidden Chat 2 is routine: GPose hides it and EnsureVisible brings it back within a few frames.
     public bool NeedsPlayer { get; private set; }

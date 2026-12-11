@@ -285,7 +285,7 @@ internal sealed partial class SorchaWindow
         }
         DrawLookPicture(recipe.Id, start, picture);
 
-        var inset = 6f * scale;
+        var inset = StudioSpacing.Inset * scale;
         var y = start.Y + (size.Y - ImGui.GetFontSize()) / 2f;
         ImGui.PushFont(UiBuilder.IconFont);
         var grip = IconText(FontAwesomeIcon.GripVertical);

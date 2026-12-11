@@ -15,15 +15,18 @@ internal readonly record struct StudioPanel(Vector2 Position, Vector2 Size)
 internal sealed record StudioLayout(StudioPanel Navigation, StudioPanel Chat, StudioPanel Inspector, StudioPanel Actions, StudioPanel Details)
 {
     // Unscaled. The room between panels, and between a panel and a hover preview opened beside it.
-    public const float Gap = 12f;
+    public const float Gap = StudioSpacing.Gap;
+    // Unscaled. The footer's height: one Action row and one Row with ItemSpacing between them, inside the panel padding
+    // (StudioSpacing.Panel above and below).
+    private const float ActionHeight = 124f;
 
     public static StudioLayout Calculate(Vector2 origin, Vector2 size, float scale)
     {
-        var margin = MathF.Min(18f * scale, size.X * 0.0125f);
+        var margin = MathF.Min(StudioSpacing.Panel * scale, size.X * 0.0125f);
         var gap = Gap * scale;
         var navigationWidth = MathF.Min(Math.Clamp(size.X * 0.17f, 220f * scale, 320f * scale), size.X * 0.22f);
         var inspectorWidth = MathF.Min(Math.Clamp(size.X * 0.29f, 360f * scale, 520f * scale), size.X * 0.38f);
-        var actionHeight = MathF.Min(116f * scale, size.Y * 0.24f);
+        var actionHeight = MathF.Min(ActionHeight * scale, size.Y * 0.24f);
         var chatHeight = MathF.Min(280f * scale, size.Y * 0.28f);
         var navigationHeight = size.Y - 2f * margin - chatHeight - gap;
         var right = origin.X + size.X - margin - inspectorWidth;

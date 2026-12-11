@@ -21,7 +21,8 @@ internal enum ButtonHeight
 //   and no button takes a height of its own: ButtonHeight only.
 // - A width is FillWidth (the rest of the row), ShareWidth (a fraction of a row of buttons; its last button fills the
 //   rest), or FitWidth (the widest of the labels it can show plus the padding, so a changing label does not jump).
-// - Buttons in a row or a stack are separated by the theme's ItemSpacing; stacked rows in a list use RowGap.
+// - Buttons in a row or a stack are separated by the theme's ItemSpacing; stacked rows in a list use RowGap. A list's
+//   clickable headers are rows too: one Row high, with the same full-height highlight as the rows under them.
 // - PrimaryButton (gold) is the one main action of its panel or notice; every other text button is SecondaryButton.
 // - A row's own actions (move, close, delete, back to defaults) are IconButtons in a column at the row's right: square,
 //   one row high, frameless, with a tooltip naming the action. Prefer that to a text button under the row.
@@ -34,9 +35,9 @@ internal static partial class StudioTheme
     // ImGui's convention: a negative width fills the rest of the row.
     internal const float FillWidth = -1f;
     // Unscaled. The extra padding above and below an Action button's text, over a Row button's.
-    private const float ActionPadding = 4f;
+    private const float ActionPadding = StudioSpacing.Tight;
     // Unscaled. The vertical gap between stacked rows of a list (layers, saved looks, game controls).
-    private const float RowGapSize = 4f;
+    private const float RowGapSize = StudioSpacing.Tight;
 
     private static readonly Vector4 PrimaryText = new(0.08f, 0.09f, 0.10f, 1f);
     private static readonly Vector4 PrimaryPressed = new(0.69f, 0.57f, 0.35f, 1f);

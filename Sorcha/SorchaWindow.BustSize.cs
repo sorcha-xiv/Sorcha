@@ -85,6 +85,17 @@ internal sealed partial class SorchaWindow
     private int NativeSliderMaximum(NativeControl control, int value)
         => Math.Max(value, IsBustSize(control) && BustMod is not null ? BustBoost.Maximum : control.Maximum);
 
+    // Race and Gender start from the creator's defaults (GlamourerPreview.ApplyIdentityPreset), which put Glamourer's bust
+    // below 100. A bust layer still in the stack would then stretch from that default and look no larger than 100 while the
+    // slider shows the layer's size, so the identity change puts Glamourer back at 100 in the same preview step.
+    private bool KeepBustBoostBase()
+    {
+        if (!preview.ActiveLayers.Any(layer => BustBoost.Percent(layer) is not null) || glamourer.Control("BustSize") is not { } bust
+            || glamourer.GetValue(bust) == BustBoost.CreatorMaximum)
+            return true;
+        return glamourer.Preview(bust, BustBoost.CreatorMaximum);
+    }
+
     private bool PreviewBustSize(NativeControl control, int value)
     {
         var size = BustBoost.Snap(value);

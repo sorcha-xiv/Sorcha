@@ -47,6 +47,8 @@ internal sealed partial class BrioPreview
     private readonly DespawnActor despawnActor;
     private IGameObject? actor;
     private (Vector3? Position, Quaternion? Rotation, Vector3? Scale) originalTransform;
+    // The game object's own facing at connect (FaceCamera turns it too); Stop puts it back.
+    private float originalFacing;
     private bool restoreNativeUi;
     private bool restoreNativeUiAfterExit;
     private int nativeUiVisibleFrames;
@@ -259,6 +261,7 @@ internal sealed partial class BrioPreview
 
             actor = matches[0];
             originalTransform = getModelTransform.Invoke(actor);
+            originalFacing = actor.Rotation;
             if (originalTransform.Position is null || originalTransform.Rotation is null || originalTransform.Scale is null)
             {
                 actor = null;
@@ -297,7 +300,7 @@ internal sealed partial class BrioPreview
         }
     }
 
-    // Times KeepModelTransform re-applied Brio's transform this session; tests read it to prove a redraw happened.
+    // Times KeepModelTransform re-applied Brio's transform this session; the stage test reads it to catch a redraw.
     public int ModelTransformRepairs { get; private set; }
 
     // A rebuilt skeleton starts in the reference pose (arms out) and the game blends it into idle over about 1.5 s.
@@ -365,11 +368,40 @@ internal sealed partial class BrioPreview
         }
     }
 
+    // Whether the drawn model shows the transform Brio holds for it; tests read it after a redraw.
+    public bool ShowsHeldTransform
+    {
+        get
+        {
+            try
+            {
+                return actor is { } target && IsGPosing && getModelTransform.Valid && IsModelDrawn
+                    && HeldTransformGap(target) is { Visible: false };
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+    }
+
+    // How far the drawn model is from the transform Brio holds for it; null without a model or a transform from Brio.
+    private unsafe ModelTransformGap? HeldTransformGap(IGameObject target)
+    {
+        var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)target.Address;
+        if (native == null || native->DrawObject == null
+            || getModelTransform.Invoke(target) is not ({ } position, { } rotation, { } scale))
+            return null;
+        var model = &native->DrawObject->Object;
+        return ModelTransformGap.Between(position, rotation, scale, model->Position, model->Rotation, model->Scale);
+    }
+
     // A Penumbra or Glamourer redraw replaces the actor's model, and the new model starts from the actor's own
-    // position and facing. Brio re-applies its held transform only after its own redraws or when the game next moves
-    // the actor, so without this each mod preview fades in with the old facing (back to the camera) and snaps around
-    // about 0.4 s later. Called every frame while the studio is open: the first frame the model no longer carries
-    // Brio's transform, a value-less SetModelTransform writes Brio's held transform onto it again.
+    // position and facing. FaceCamera turns that facing too, but a stage drag turns only the model, and Brio re-applies
+    // its held transform only after its own redraws or when the game next moves the actor, so without this a mod
+    // preview after a drag fades in with the old facing and snaps around about 0.4 s later. Called every frame while
+    // the studio is open: the first frame the model no longer carries Brio's transform, a value-less
+    // SetModelTransform writes Brio's held transform onto it again.
     public unsafe void KeepModelTransform()
     {
         if (actor is not { } target || !IsGPosing || !getModelTransform.Valid || !setModelTransform.Valid)
@@ -386,12 +418,8 @@ internal sealed partial class BrioPreview
                 log.Information("[Redraw] Model drawn again after {Milliseconds:0} ms; animation speed restored.",
                     System.Diagnostics.Stopwatch.GetElapsedTime(catchUpStarted).TotalMilliseconds);
             }
-            if (getModelTransform.Invoke(target) is not ({ } position, { } rotation, { } scale))
+            if (HeldTransformGap(target) is not { } gap)
                 return;
-            Vector3 modelPosition = native->DrawObject->Object.Position;
-            Quaternion modelRotation = native->DrawObject->Object.Rotation;
-            Vector3 modelScale = native->DrawObject->Object.Scale;
-            var gap = ModelTransformGap.Between(position, rotation, scale, modelPosition, modelRotation, modelScale);
             if (!gap.Visible)
             {
                 repairStreak = 0;
@@ -513,7 +541,13 @@ internal sealed partial class BrioPreview
             var yaw = MathF.Atan2(directionX, directionZ);
             var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw);
             if (setModelTransform.Invoke(target, null, rotation, null, relativeMode: false))
+            {
+                // Brio turns only the drawn model. Right after GPose connects, the game keeps writing the game
+                // object's own facing onto the model for about a second, which showed the actor's back through
+                // the fade-in; with both facing the camera, that write changes nothing.
+                ((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)target.Address)->Rotation = yaw;
                 return true;
+            }
 
             Status = "Brio could not face the GPose actor toward the camera.";
         }
@@ -547,8 +581,9 @@ internal sealed partial class BrioPreview
         return false;
     }
 
-    public bool Stop()
+    public unsafe bool Stop()
     {
+        RestoreCrowd();
         // Check GPose first: outside GPose the saved camera values belong to the GPose camera
         // and must be discarded, never written into the gameplay camera.
         if (!IsGPosing)
@@ -591,6 +626,8 @@ internal sealed partial class BrioPreview
                 RestoreNativeUi();
                 return false;
             }
+            if (Exists(target))
+                ((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)target.Address)->Rotation = originalFacing;
             if (originalStance is { } stance && Exists(target))
                 RestoreStance(target, stance);
 

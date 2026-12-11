@@ -70,7 +70,7 @@ internal sealed partial class SorchaWindow
 
     private void DrawFooter(Vector2 position, Vector2 size, float scale)
     {
-        if (BeginPanel("Sorcha Actions##Sorcha", position, size, new Vector2(PanelHorizontalPadding, 14f) * scale))
+        if (BeginPanel("Sorcha Actions##Sorcha", position, size))
         {
             if (discardThen is not null)
                 DrawDiscardPrompt();

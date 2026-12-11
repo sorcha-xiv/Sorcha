@@ -7,8 +7,8 @@ using static Sorcha.StudioTheme;
 namespace Sorcha;
 
 // The game's own customization controls of a Character page (SorchaWindow.PartList.cs), one compact row each: a
-// slider for a number, a checkbox for an on/off choice, and otherwise a picker row showing the
-// current choice that opens its icon, color or name grid in a popup. The popup stays open while choices are clicked,
+// slider for a number, a checkbox for an on/off choice, the facial features as one row of icon toggles, and otherwise
+// a picker row showing the current choice that opens its icon, color or name grid in a popup. The popup stays open while choices are clicked,
 // so the player can try several in a row; a click elsewhere closes it. The game's equipment is one more picker row
 // (SorchaWindow.GameItems.cs).
 internal sealed partial class SorchaWindow
@@ -35,8 +35,16 @@ internal sealed partial class SorchaWindow
         foreach (var control in controls)
             if (control.Kind == NativeControlKind.Slider)
                 nameColumn = MathF.Max(nameColumn, ImGui.CalcTextSize(control.Name).X);
+        var featuresDrawn = false;
         foreach (var control in controls)
         {
+            if (IsFacialFeature(control))
+            {
+                if (!featuresDrawn)
+                    DrawFacialFeatures(controls, scale);
+                featuresDrawn = true;
+                continue;
+            }
             var value = NativeSliderValue(control);
             if (control.Kind == NativeControlKind.Slider)
             {
@@ -54,6 +62,61 @@ internal sealed partial class SorchaWindow
             }
         }
         ImGui.PopStyleVar();
+    }
+
+    private static bool IsFacialFeature(NativeControl control)
+        => control.Field.StartsWith("FacialFeature", StringComparison.Ordinal);
+
+    // The facial features share one row, as in the character creator: the name on the left and one icon per feature on
+    // the right, outlined while on and dim while off; a click toggles it. One checkbox row per feature made the face the
+    // longest page. The name is left out when the icons need its room.
+    private void DrawFacialFeatures(IReadOnlyList<NativeControl> controls, float scale)
+    {
+        var style = ImGui.GetStyle();
+        var padding = style.FramePadding;
+        var start = ImGui.GetCursorScreenPos();
+        var size = new Vector2(ImGui.GetContentRegionAvail().X, HeightOf(ButtonHeight.Row));
+        var draw = ImGui.GetWindowDrawList();
+        draw.AddRectFilled(start, start + size, ImGui.GetColorU32(ImGuiCol.FrameBg), style.FrameRounding);
+        var tight = StudioSpacing.Tight * scale;
+        var icon = new Vector2(size.Y - 2f * tight);
+        var count = 0;
+        foreach (var control in controls)
+            if (IsFacialFeature(control))
+                count++;
+        var iconsStart = start.X + size.X - padding.X - count * icon.X - (count - 1) * tight;
+        const string name = "Facial features";
+        if (iconsStart - start.X >= ImGui.CalcTextSize(name).X + 2f * padding.X)
+            draw.AddText(start + padding, ImGui.GetColorU32(ImGuiCol.Text), name);
+
+        var cell = new Vector2(iconsStart, start.Y + tight);
+        foreach (var control in controls)
+        {
+            if (!IsFacialFeature(control) || control.Choices is not [{ Value: var off }, { Value: var on, IconId: var iconId }])
+                continue;
+            var enabled = NativeSliderValue(control) != off;
+            ImGui.SetCursorScreenPos(cell);
+            ImGui.PushID(control.Field);
+            if (SurfaceButton("##Feature", icon))
+                PreviewNative(control, enabled ? off : on);
+            ImGui.PopID();
+            var wrap = GetGameTexture(iconId)?.GetWrapOrDefault();
+            if (wrap is not null)
+                draw.AddImage(wrap.Handle, cell, cell + icon, Vector2.Zero, Vector2.One, ImGui.GetColorU32(new Vector4(1f, 1f, 1f, enabled ? 1f : 0.35f)));
+            if (enabled)
+                DrawChosenOutline(cell, icon);
+            if (ImGui.IsItemHovered())
+            {
+                ImGui.BeginTooltip();
+                ImGui.TextUnformatted(enabled ? $"{control.Name}: on" : $"{control.Name}: off");
+                if (wrap is not null)
+                    ImGui.Image(wrap.Handle, new Vector2(64f * scale));
+                ImGui.EndTooltip();
+            }
+            cell.X += icon.X + tight;
+        }
+        ImGui.SetCursorScreenPos(start);
+        ImGui.Dummy(size);
     }
 
     // A drag is one undo step: its first change pushes the step and the later ones join it. Laid out like a picker row,
@@ -113,8 +176,8 @@ internal sealed partial class SorchaWindow
     }
 
     // A face sculpt is made for one face preset, and a hair mod Penumbra could not tie to a hairstyle for one hairstyle.
-    // That choice is on Character > Head, away from the mod lists, so the mod's details repeat its one
-    // row. A hairstyle chosen here keeps this mod on (any other hair mod comes off, as on Character > Head).
+    // That choice is on Character > Face or Character > Hair, away from the mod lists, so the mod's details repeat its
+    // one row. A hairstyle chosen here keeps this mod on (any other hair mod comes off, as on Character > Hair).
     private void DrawModGameChoice(ModChoice selected)
     {
         var field = (selected.Categories & ModCategory.Face) != 0 ? "Face"
@@ -141,8 +204,9 @@ internal sealed partial class SorchaWindow
         var draw = ImGui.GetWindowDrawList();
         var padding = ImGui.GetStyle().FramePadding;
         draw.AddText(start + padding, ImGui.GetColorU32(ImGuiCol.Text), control.Name);
-        var swatch = new Vector2(height - 8f * scale);
-        var swatchStart = start + new Vector2(width - padding.X - swatch.X, 4f * scale);
+        var tight = StudioSpacing.Tight * scale;
+        var swatch = new Vector2(height - 2f * tight);
+        var swatchStart = start + new Vector2(width - padding.X - swatch.X, tight);
         if (current?.Color is { } color)
             draw.AddRectFilled(swatchStart, swatchStart + swatch, color, 3f * scale);
         else if (current is not null && GetGameTexture(current.IconId)?.GetWrapOrDefault() is { } icon)
@@ -164,7 +228,7 @@ internal sealed partial class SorchaWindow
             for (var index = 0; index < control.Choices.Count; index++)
             {
                 var choice = control.Choices[index];
-                if (DrawNativeChoice(control, choice, cell, scale, choice.Value == value))
+                if (DrawNativeChoice(control, choice, cell, choice.Value == value))
                     PreviewNative(control, choice.Value, keep);
                 if ((index + 1) % columns != 0 && index + 1 < control.Choices.Count)
                     ImGui.SameLine();
@@ -174,7 +238,7 @@ internal sealed partial class SorchaWindow
         ImGui.PopID();
     }
 
-    private bool DrawNativeChoice(NativeControl control, NativeChoice choice, float width, float scale, bool selected)
+    private bool DrawNativeChoice(NativeControl control, NativeChoice choice, float width, bool selected)
     {
         ImGui.PushID($"{control.Field}:{choice.Value}");
         ImGui.PushStyleColor(ImGuiCol.Button, selected ? SelectionBackground : Surface);
@@ -187,7 +251,7 @@ internal sealed partial class SorchaWindow
             ? SecondaryButton(control.Kind == NativeControlKind.Colors ? (choice.Value + 1).ToString() : choice.Name, ButtonHeight.Row, width)
             : ImGui.ImageButton(wrap.Handle, new Vector2(width - 2f, height - 2f), Vector2.Zero, Vector2.One, 1, Vector4.Zero, Vector4.One);
         if (selected)
-            ImGui.GetWindowDrawList().AddRect(start, start + new Vector2(width, height), ImGui.GetColorU32(AccentGold), 3f * scale, ImDrawFlags.None, 2f * scale);
+            DrawChosenOutline(start, new Vector2(width, height));
         ImGui.PopStyleColor();
         if (ImGui.IsItemHovered())
         {
@@ -225,7 +289,7 @@ internal sealed partial class SorchaWindow
                     return false;
                 }
             }
-            var applied = glamourer.Preview(control, value);
+            var applied = glamourer.Preview(control, value) && (control.Field is not ("Race" or "Gender") || KeepBustBoostBase());
             status = glamourer.Status;
             return applied;
         }, () => status);

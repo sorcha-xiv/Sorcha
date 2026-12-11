@@ -8,12 +8,13 @@ namespace Sorcha;
 // The XIV Mod Archive account (NSFW mods through the player's XMA sign-in, XmaAccount), a person icon at the right edge
 // of the navigation's title. It is in the navigation rather than beside the XMA tab's pager because the sign-in applies
 // to every part's search, not one list. Its glyph and color are the state, its tooltip names it, and a click opens a
-// small menu under it that says what signing in does before any window opens. While the sign-in window is up or the
-// sign-in is checked, the icon waits, and the status line under the part list says what the player has to do
+// small menu under it with one line and its buttons. While the sign-in window is up or the sign-in is checked, a
+// spinner stands in for the icon, and the status line under the part list says what the player has to do
 // (XmaAccount.Status).
 internal sealed partial class SorchaWindow
 {
     private const string XmaAccountMenu = "##SorchaXmaAccount";
+    private const string XmaAccountWait = "##XmaAccountWait";
 
     private void DrawXmaAccount(float scale)
     {
@@ -29,10 +30,23 @@ internal sealed partial class SorchaWindow
             XmaSignIn.Checking => (FontAwesomeIcon.UserClock, Muted, "Checking your XIV Mod Archive sign-in..."),
             _ => (FontAwesomeIcon.User, Muted, "Sign in to XIV Mod Archive to see NSFW mods."),
         };
-        ImGui.BeginDisabled(state is XmaSignIn.SigningIn or XmaSignIn.Checking);
-        var open = IconButton(icon, tooltip, color);
-        var below = new Vector2(ImGui.GetItemRectMin().X, ImGui.GetItemRectMax().Y + 2f * scale);
-        ImGui.EndDisabled();
+        var open = false;
+        if (state is XmaSignIn.SigningIn or XmaSignIn.Checking)
+        {
+            // A wait, not a control: nothing to click until the window or the check is done.
+            var start = ImGui.GetCursorScreenPos();
+            var size = new Vector2(HeightOf(ButtonHeight.Row));
+            ImGui.Dummy(size);
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip(tooltip);
+            DrawPictureSpinner(ImGui.GetWindowDrawList(), start, size, scale, XmaAccountWait, ActionSpinnerRadius);
+        }
+        else
+        {
+            ClearPictureWait(XmaAccountWait);
+            open = IconButton(icon, tooltip, color);
+        }
+        var below = new Vector2(ImGui.GetItemRectMin().X, ImGui.GetItemRectMax().Y + StudioSpacing.Hairline * scale);
         if (open)
             ImGui.OpenPopup(XmaAccountMenu);
         ImGui.SetNextWindowPos(below, ImGuiCond.Appearing);
@@ -43,15 +57,11 @@ internal sealed partial class SorchaWindow
         switch (state)
         {
             case XmaSignIn.SignedOut:
-                ImGui.TextUnformatted("Sign in to XIV Mod Archive to include NSFW mods in its searches.");
-                // Not WrappedText: its wrap at the window's edge would let this auto-sized menu grow to any width.
-                ImGui.PushStyleColor(ImGuiCol.Text, Muted);
-                ImGui.TextUnformatted("XIV Mod Archive signs in with Discord, in a window Sorcha opens; if the Discord app is open, it may ask you there. Sorcha keeps your XIV Mod Archive sign-in and deletes Discord's once you are done. NSFW Content must also be on in your XIV Mod Archive Dashboard.");
-                ImGui.PopStyleColor();
+                ImGui.TextUnformatted("Sign in to XIV Mod Archive with Discord to see NSFW mods.");
                 XmaAccountButton("Sign in", account.SignIn, primary: true);
                 break;
             case XmaSignIn.SignedIn:
-                ImGui.TextUnformatted("Signed in to XIV Mod Archive. Its searches include NSFW mods.");
+                ImGui.TextUnformatted("Signed in to XIV Mod Archive. NSFW mods are shown.");
                 XmaAccountButton("Sign out", account.SignOut);
                 break;
             case XmaSignIn.NsfwOff:
@@ -75,7 +85,7 @@ internal sealed partial class SorchaWindow
                 XmaAccountButton("Sign out", account.SignOut);
                 break;
             default:
-                // Checking or signing in: the icon is disabled, so a menu left open just closes.
+                // Checking or signing in: the spinner replaces the icon, so a menu left open just closes.
                 ImGui.CloseCurrentPopup();
                 break;
         }

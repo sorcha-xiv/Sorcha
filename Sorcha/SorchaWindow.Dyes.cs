@@ -1,5 +1,6 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
 using static Sorcha.StudioTheme;
 
 namespace Sorcha;
@@ -38,24 +39,27 @@ internal sealed partial class SorchaWindow
             RunPreview(() => glamourer.SetDye(item, channel, dye), () => glamourer.Status);
     }
 
-    // One swatch, which opens the dye grid. Returns the dye clicked there, 0 for none.
+    // One swatch, which opens the dye grid. Returns the dye clicked there, 0 for none. A drop sits on every swatch
+    // (player report, 2026-12-10: in Jet Black everywhere, the swatches read as black squares, not as dye buttons), in
+    // white or black by the dye's lightness so it shows on any dye; with no dye it is muted and crossed out.
     private byte? DrawDyeSwatch(byte dye, int channel, float size, float scale)
     {
         var current = dye == 0 ? null : glamourer.Dyes.FirstOrDefault(candidate => candidate.Id == dye);
         var start = ImGui.GetCursorScreenPos();
+        var color = current is null ? Vector4.Zero : ImGui.ColorConvertU32ToFloat4(current.Color);
         var clicked = current is null
             ? SurfaceButton("##Swatch", new Vector2(size))
-            : ImGui.ColorButton("##Swatch", ImGui.ColorConvertU32ToFloat4(current.Color), ImGuiColorEditFlags.NoTooltip, new Vector2(size));
+            : ImGui.ColorButton("##Swatch", color, ImGuiColorEditFlags.NoTooltip, new Vector2(size));
+        var drop = current is null ? Muted
+            : 0.299f * color.X + 0.587f * color.Y + 0.114f * color.Z > 0.55f ? new Vector4(0f, 0f, 0f, 0.6f)
+            : new Vector4(1f, 1f, 1f, 0.8f);
+        DrawIconCentered(ImGui.GetWindowDrawList(), FontAwesomeIcon.Tint, start + new Vector2(size / 2f), ImGui.GetColorU32(drop));
         if (current is null)
-        {
-            // An empty swatch is crossed out, so "no dye" does not read as a dark dye.
-            var inset = 5f * scale;
-            ImGui.GetWindowDrawList().AddLine(start + new Vector2(size - inset, inset), start + new Vector2(inset, size - inset), ImGui.GetColorU32(Muted), 1.5f * scale);
-        }
+            DrawNoneMark(start, size);
         if (clicked)
             ImGui.OpenPopup("DyeGrid");
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip($"Dye {channel + 1}: {current?.Name ?? "none"}");
+            ImGui.SetTooltip($"Dye {channel + 1}: {current?.Name ?? "none"}\nClick to choose a dye.");
 
         byte? chosen = null;
         if (ImGui.BeginPopup("DyeGrid"))
@@ -94,7 +98,7 @@ internal sealed partial class SorchaWindow
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip(dye.Name);
             if (dye.Id == current)
-                draw.AddRect(start - new Vector2(1f), start + new Vector2(cell + 1f), ImGui.GetColorU32(AccentGold), 3f * scale, ImDrawFlags.None, 2f * scale);
+                DrawChosenOutline(start, new Vector2(cell));
         }
         return chosen;
     }

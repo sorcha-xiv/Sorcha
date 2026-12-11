@@ -56,7 +56,7 @@ internal sealed partial class SorchaWindow
 
     private void DrawCardPreview(CardLook look, float cardTop, float scale, float? left)
     {
-        var padding = new Vector2(14f, 12f) * scale;
+        var padding = new Vector2(StudioSpacing.Gap) * scale;
         var spacing = ImGui.GetStyle().ItemSpacing.Y;
         // A card without a picture previews its text only: its part's icon blown up to the preview's size shows nothing.
         var pictureWidth = GetTexture(look.ThumbnailPath)?.GetWrapOrDefault()?.Size.X ?? 0f;
@@ -68,7 +68,7 @@ internal sealed partial class SorchaWindow
         var height = 2f * padding.Y + (hasPicture ? pictureSize.Y + spacing : 0f) + ImGui.CalcTextSize(look.Title, false, inner).Y
             + (look.Summary.Length > 0 ? spacing + ImGui.CalcTextSize(look.Summary, false, inner).Y : 0f);
         var bottom = ImGui.GetMainViewport().WorkPos.Y + ImGui.GetMainViewport().WorkSize.Y;
-        var top = MathF.Max(cardPanelArea.Position.Y, MathF.Min(cardTop, bottom - height - 8f * scale));
+        var top = MathF.Max(cardPanelArea.Position.Y, MathF.Min(cardTop, bottom - height - StudioSpacing.Inset * scale));
         ImGui.SetNextWindowPos(new Vector2(left ?? cardPanelArea.End.X - width, top), ImGuiCond.Always);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, padding);
         ImGui.PushStyleVar(ImGuiStyleVar.PopupRounding, ThemeRounding * scale);

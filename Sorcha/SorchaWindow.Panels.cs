@@ -15,8 +15,8 @@ internal sealed partial class SorchaWindow
     private readonly StableScroll optionsScroll = new();
 
     // The use notice until the player accepts it (SorchaWindow.UseNotice.cs), then one step per required plugin that is
-    // not loaded (missing, from SorchaWindow.MissingPlugin), then a last step while Chat 2 does not show in GPose or would
-    // hide with the studio's HUD (ChatTwoHudCheck).
+    // not loaded (missing, from SorchaWindow.MissingPlugin), then, when Chat 2 runs, a last step while it does not show in
+    // GPose or would hide with the studio's HUD (ChatTwoHudCheck), which the player may skip with Open without chat.
     private void DrawOnboarding(
         Vector2 workPosition,
         Vector2 workSize,
@@ -30,7 +30,7 @@ internal sealed partial class SorchaWindow
         var position = workPosition + (workSize - size) / 2f;
 
         DrawOnboardingBackdrop(workPosition, workSize);
-        if (BeginPanel("Sorcha Onboarding##Sorcha", position, size, new Vector2(28f, 26f) * scale))
+        if (BeginPanel("Sorcha Onboarding##Sorcha", position, size))
         {
             ImGui.TextColored(AccentGoldBright, "SORCHA");
             if (NeedsUseNotice)
@@ -50,7 +50,7 @@ internal sealed partial class SorchaWindow
 
     private void DrawOnboardingStep(float scale, (RequiredPlugin Plugin, int Step, bool Installed)? missing)
     {
-        var steps = RequiredPlugins.Length + 1;
+        var steps = RequiredPlugins.Length + (UsesChatTwo ? 1 : 0);
         var step = missing?.Step ?? steps;
         ImGui.TextColored(AccentGold, $"ONBOARDING  {step:00} / {steps:00}");
         ImGui.Spacing();
@@ -64,8 +64,10 @@ internal sealed partial class SorchaWindow
         if (missing is { } needed)
         {
             DrawDependencyStep(needed.Plugin, needed.Installed);
+            return;
         }
-        else if (chatTwoHudCheck.Outcome == ChatTwoHudCheck.Result.HidesWithHud)
+
+        if (chatTwoHudCheck.Outcome == ChatTwoHudCheck.Result.HidesWithHud)
         {
             DrawChatTwoHudStep();
         }
@@ -80,15 +82,19 @@ internal sealed partial class SorchaWindow
             if (PrimaryButton("Retry Chat 2", ButtonHeight.Action))
                 chatTwo.Retry();
         }
+        // Chat 2 is optional, so its card never keeps the studio closed.
+        ImGui.Spacing();
+        if (SecondaryButton("Open without chat", ButtonHeight.Row))
+            DeclineChatTwo();
     }
 
     // The left column: the sections, then Current appearance (SorchaWindow.CurrentLook.cs). The panel is only as tall as
     // its content, measured the frame before, so the stage stays visible under it; room is the most it may take.
     private void DrawCategories(Vector2 position, Vector2 room, float scale)
     {
-        var padding = new Vector2(16f, 18f) * scale;
+        var padding = PanelPadding;
         var size = new Vector2(room.X, navigationHeight > 0f ? MathF.Min(navigationHeight, room.Y) : room.Y);
-        if (BeginPanel("Sorcha Categories##Sorcha", position, size, padding))
+        if (BeginPanel("Sorcha Categories##Sorcha", position, size))
         {
             var titleTop = ImGui.GetCursorPos();
             ImGui.TextColored(AccentGoldBright, "S O R C H A");
@@ -134,7 +140,8 @@ internal sealed partial class SorchaWindow
     }
 
     // id: the button's "##" id, a constant, so the navigation builds no string per frame. iconColor: the icon's color
-    // while not selected (the account entry's state, SorchaWindow.XmaAccount.cs).
+    // while not selected (the account entry's state, SorchaWindow.XmaAccount.cs). Icon and label sit on the grid Current
+    // appearance's rows use below the sections (IconColumns).
     private static bool SectionButton(FontAwesomeIcon icon, string label, string id, bool selected, float scale, Vector4? iconColor = null)
     {
         var start = ImGui.GetCursorScreenPos();
@@ -142,12 +149,18 @@ internal sealed partial class SorchaWindow
         var pressed = NavigationButton(id, size.X, ButtonHeight.Action, selected, new Vector2(0f, 0.5f));
         var draw = ImGui.GetWindowDrawList();
         var color = ImGui.GetColorU32(selected ? AccentGoldBright : iconColor ?? Muted);
+        var columns = IconColumns.Current();
+        var textY = (size.Y - ImGui.GetFontSize()) / 2f;
         ImGui.PushFont(UiBuilder.IconFont);
-        draw.AddText(start + new Vector2(12f * scale, (size.Y - ImGui.GetFontSize()) / 2f), color, IconText(icon));
+        var glyph = IconText(icon);
+        draw.AddText(start + new Vector2(columns.IconX(ImGui.CalcTextSize(glyph).X), textY), color, glyph);
         ImGui.PopFont();
-        draw.AddText(start + new Vector2(40f * scale, (size.Y - ImGui.GetFontSize()) / 2f), ImGui.GetColorU32(ImGuiCol.Text), label);
+        draw.AddText(start + new Vector2(columns.Name, textY), ImGui.GetColorU32(ImGuiCol.Text), label);
         if (selected)
-            draw.AddRectFilled(start + new Vector2(0, 8f * scale), start + new Vector2(3f * scale, size.Y - 8f * scale), color, scale);
+        {
+            var inset = StudioSpacing.Inset * scale;
+            draw.AddRectFilled(start + new Vector2(0, inset), start + new Vector2(3f * scale, size.Y - inset), color, scale);
+        }
         return pressed;
     }
 
@@ -156,7 +169,13 @@ internal sealed partial class SorchaWindow
         var categories = AppearanceSections[selectedSection].Children;
         if (categories.Length <= 1)
             return;
-        if (ImGui.GetContentRegionAvail().X < 360f * scale || ImGui.GetWindowHeight() < 600f * scale)
+        // The tabs stay on one row; when they do not fit, a dropdown takes their place rather than a second row.
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        Span<float> widths = stackalloc float[categories.Length];
+        var tabsWidth = -spacing;
+        for (var index = 0; index < categories.Length; index++)
+            tabsWidth += (widths[index] = FitWidth(categories[index].Name)) + spacing;
+        if (tabsWidth > ImGui.GetContentRegionAvail().X || ImGui.GetWindowHeight() < 600f * scale)
         {
             ImGui.SetNextItemWidth(-1);
             if (ImGui.BeginCombo("##AppearanceCategory", CurrentCategory.Name))
@@ -173,13 +192,14 @@ internal sealed partial class SorchaWindow
             ImGui.Spacing();
             return;
         }
-        var rightEdge = ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X;
         for (var index = 0; index < categories.Length; index++)
         {
-            var width = FitWidth(categories[index].Name);
-            if (index > 0 && ImGui.GetItemRectMax().X - ImGui.GetWindowPos().X + ImGui.GetStyle().ItemSpacing.X + width < rightEdge)
+            if (index > 0)
                 ImGui.SameLine();
-            if (!NavigationButton($"{categories[index].Name}##Category{index}", width, ButtonHeight.Row, selectedCategory == index, new Vector2(0.5f)))
+            ImGui.PushID(index);
+            var pressed = NavigationButton(categories[index].Name, widths[index], ButtonHeight.Row, selectedCategory == index, new Vector2(0.5f));
+            ImGui.PopID();
+            if (!pressed)
                 continue;
             selectedCategory = index;
             SelectCategory();
@@ -189,7 +209,7 @@ internal sealed partial class SorchaWindow
 
     private void DrawInspector(Vector2 position, Vector2 size, float scale)
     {
-        if (BeginPanel("Sorcha Inspector##Sorcha", position, size, new Vector2(PanelHorizontalPadding, 20f) * scale))
+        if (BeginPanel("Sorcha Inspector##Sorcha", position, size))
         {
             DrawInspectorHeader(scale);
             ImGui.Spacing();
@@ -208,7 +228,8 @@ internal sealed partial class SorchaWindow
                 ImGui.Spacing();
             }
             // A card's details open in their own panel beside this one (SorchaWindow.Selection.cs), so the list keeps the
-            // whole height.
+            // whole height. A part's tabs, search, filters and pager stay above the scrolling list.
+            var partList = selectedSection == LooksSection ? null : DrawPartListHeader(scale);
             // Its cards' pictures follow its width, so its scrollbar is decided by optionsScroll (StableScroll).
             if (optionsScroll.Begin("SorchaOptions"))
             {
@@ -224,7 +245,7 @@ internal sealed partial class SorchaWindow
                 else
                 {
                     ImGui.BeginDisabled(!CanEdit);
-                    DrawPartList(scale);
+                    DrawPartList(partList, scale);
                     ImGui.EndDisabled();
                 }
             }
@@ -243,7 +264,7 @@ internal sealed partial class SorchaWindow
         var title = selectedSection == LooksSection ? "Saved looks" : AppearanceSections[selectedSection].Name;
         var fontSize = ImGui.GetFontSize() * 1.35f;
         var top = ImGui.GetCursorPos();
-        var headerHeight = MathF.Max(fontSize, ImGui.GetFrameHeight()) + 5f * scale;
+        var headerHeight = MathF.Max(fontSize, ImGui.GetFrameHeight()) + StudioSpacing.Tight * scale;
         ImGui.GetWindowDrawList().AddText(ImGui.GetFont(), fontSize, ImGui.GetCursorScreenPos(), ImGui.GetColorU32(ImGuiCol.Text), title);
         if (selectedSection != LooksSection)
         {
@@ -304,17 +325,13 @@ internal sealed partial class SorchaWindow
             Warning,
             installed ? $"{name} is installed but not running." : $"{name} is not installed.");
         ImGui.TextWrapped("Install or enable it in Dalamud's plugin installer, then return here. Sorcha unlocks automatically.");
-        // A freshly installed Chat 2 hides with the game's HUD, which the studio hides. ChatTwoHudCheck catches that once
-        // Chat 2 runs; saying it here saves a second stop.
-        if (plugin.InternalName == "ChatTwo")
-            WrappedText(Muted, "Then, in Chat 2's settings (/chat2, Display), turn off \"Hide when game UI is hidden\" so your chat stays in the studio.");
         ImGui.Spacing();
 
         if (PrimaryButton(installed ? $"Enable {name}" : $"Install {name}", ButtonHeight.Action))
             pluginInterface.OpenPluginInstallerTo(PluginInstallerOpenKind.AllPlugins, name);
         // Dalamud's own repository does not carry it: without the repository below, the installer's search is empty
         // and the step cannot be finished.
-        if (installed || !plugin.FromSeaOfStars)
+        if (installed)
             return;
         ImGui.Spacing();
         WrappedText(Muted, $"If the installer does not list {name}, add the Sea of Stars repository to Dalamud first.");
@@ -324,8 +341,6 @@ internal sealed partial class SorchaWindow
 
     // always: drawn even with one page, where a page count that arrives later (a site's) must not push the list down.
     // countKnown: false while more pages may follow the last one counted (XIV Mod Archive's), shown as "Page N".
-    // A new page keeps the list's scroll, so the pager stays under the pointer and the next page's cards start where
-    // the last ones did.
     private void DrawPagination(ref int page, int pageCount, string id, bool always = false, bool countKnown = true)
     {
         if (pageCount <= 1 && !always)

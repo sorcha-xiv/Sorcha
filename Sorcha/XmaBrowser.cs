@@ -379,6 +379,7 @@ internal sealed partial class XmaBrowser
                     || signIn is not null && IsDiscordPage(uri) || BuildAllowsPage(uri) || uri.AbsoluteUri == "about:blank", "page");
             core.FrameNavigationStarting += (_, args) => args.Cancel = Refuse(args.Uri, uri => IsFrameAllowed(uri) || SignInAllows(uri), "frame");
             core.NavigationCompleted += OnNavigationCompleted;
+            core.ContentLoading += OnContentLoading;
             core.NewWindowRequested += (_, args) => args.Handled = true;
             core.WebResourceResponseReceived += OnResponse;
             core.DownloadStarting += OnDownloadStarting;
@@ -516,6 +517,9 @@ internal sealed partial class XmaBrowser
                 request.Done.TrySetException(new InvalidDataException("XIV Mod Archive did not answer with JSON."));
                 return;
             }
+            // A check the player answered is over: the window goes before the engine draws the JSON answer in it.
+            if (Visible)
+                HideAfterCheck();
             _ = ReadBodyAsync(args.Response, request);
         }
 

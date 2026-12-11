@@ -45,6 +45,9 @@ internal sealed partial class GlamourerPreview
     private sealed record CustomizeField(string Name, int ByteIndex, byte Mask = byte.MaxValue);
 
     private const uint Key = 0;
+    // The creator's height slider stops at 100, but the game keeps scaling past it and Glamourer takes the value as is
+    // (bust size went to 150 that way before BustBoost), so height goes to 200 with no mod (owner's request, 2026-12-10).
+    private const int MaxHeight = 200;
     private static readonly ApplyFlag CustomizeFlags = ApplyFlag.Once | ApplyFlag.Customization;
     private static readonly ApplyFlag RestoreFlags = ApplyFlag.Once | ApplyFlag.Customization | ApplyFlag.Equipment;
     private static readonly CustomizeField[] CustomizeFields =
@@ -572,7 +575,8 @@ internal sealed partial class GlamourerPreview
         var hasEarOptions = race is 2 or 3 or 8;
 
         // Listed in the character creator's order. A control's categories pick its Character page (AppearanceNavigation):
-        // Body and Skin go on Body, every face part and Hair on Head.
+        // Body and Skin go on Body; the face preset and its features, Chin, Nose and Ears on Face; Eyebrows and Eyes on
+        // Eyes; Lips on Mouth; Hair on Hair; face paint, a HeadDetails control, on Paint.
         AddChoices("Race", "Race", ModCategory.Body, raceChoices);
         AddChoices("Clan", "Clan", ModCategory.Body, clanChoices);
         AddChoices("Gender", "Gender", ModCategory.Body, genderChoices);
@@ -612,11 +616,11 @@ internal sealed partial class GlamourerPreview
         // Ears for Elezen, Lalafell and Viera (on Head), the body's muscles and tail for the others (on Body).
         AddMenu("Muscle mass", "MuscleMass", hasEarOptions ? ModCategory.Ears : ModCategory.Body, useGameLabel: true);
         AddMenu("Tail shape", "TailShape", hasEarOptions ? ModCategory.Ears : ModCategory.Body, useGameLabel: true);
-        AddMenu("Face paint", "FacePaint", ModCategory.Face);
+        AddMenu("Face paint", "FacePaint", ModCategory.HeadDetails);
         if (Value(state, "FacePaint") != 0)
         {
-            AddToggle("Reverse face paint", "FacePaintReversed", ModCategory.Face, 128);
-            AddMenu("Face paint color", "FacePaintColor", ModCategory.Face);
+            AddToggle("Reverse face paint", "FacePaintReversed", ModCategory.HeadDetails, 128);
+            AddMenu("Face paint color", "FacePaintColor", ModCategory.HeadDetails);
         }
         return result;
 
@@ -662,7 +666,7 @@ internal sealed partial class GlamourerPreview
             if (menu.Type == 5)
             {
                 // Bust size past the creator's range is Sorcha's bust size mod, not Glamourer (BustBoost).
-                result.Add(new NativeControl(name, field, categories, NativeControlKind.Slider, menu.Count, []));
+                result.Add(new NativeControl(name, field, categories, NativeControlKind.Slider, field == "Height" ? MaxHeight : menu.Count, []));
                 return;
             }
 

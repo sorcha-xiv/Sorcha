@@ -87,14 +87,22 @@ internal sealed partial class SorchaWindow
         : current.Entry.Downloaded ? "Checking" : "Downloading";
 
     // The installed mod for the entry (one version of it when variant is given), or null when it is not installed.
+    // Without a variant, a bundle's version on the character comes first, so the card's icon, its main button and a click
+    // on it act on what the character shows rather than on the first installed version.
     private ModChoice? InstalledOnline(OnlineEntry entry, PackageVariant? variant)
     {
         if (variant is not null)
             return online.KnownName(entry, variant) is { } name ? ModNamed(name) : null;
+        ModChoice? first = null;
         foreach (var name in online.KnownNames(entry))
-            if (ModNamed(name) is { } mod)
+        {
+            if (ModNamed(name) is not { } mod)
+                continue;
+            if (IsPreviewed(mod))
                 return mod;
-        return null;
+            first ??= mod;
+        }
+        return first;
     }
 
     private IReadOnlyList<ModChoice>? modsByNameSource;

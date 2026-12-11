@@ -23,7 +23,7 @@ internal sealed partial class SorchaWindow
             var spacing = ImGui.GetStyle().ItemSpacing.X;
             var cell = (ImGui.GetContentRegionAvail().X - (GameItemColumns - 1) * spacing) / GameItemColumns;
             var worn = glamourer.GlassesWorn;
-            if (DrawGlassesCell(null, worn == 0, cell, scale))
+            if (DrawGlassesCell(null, worn == 0, cell))
                 RunPreview(() => glamourer.SetGlasses(null), () => glamourer.Status);
             for (var index = 0; index < all.Count; index++)
             {
@@ -31,7 +31,7 @@ internal sealed partial class SorchaWindow
                 if ((index + 1) % GameItemColumns != 0)
                     ImGui.SameLine();
                 var glasses = all[index];
-                if (DrawGlassesCell(glasses, worn == glasses.Id, cell, scale))
+                if (DrawGlassesCell(glasses, worn == glasses.Id, cell))
                     RunPreview(() => glamourer.SetGlasses(glasses), () => glamourer.Status);
             }
             ImGui.EndPopup();
@@ -40,7 +40,7 @@ internal sealed partial class SorchaWindow
     }
 
     // One pair's icon, or the crossed-out "None" cell for null; the pair worn is outlined.
-    private bool DrawGlassesCell(NativeGlasses? glasses, bool worn, float size, float scale)
+    private bool DrawGlassesCell(NativeGlasses? glasses, bool worn, float size)
     {
         ImGui.PushID(glasses?.Id ?? 0);
         var start = ImGui.GetCursorScreenPos();
@@ -48,14 +48,11 @@ internal sealed partial class SorchaWindow
             ? ImGui.ImageButton(icon.Handle, new Vector2(size - 2f), Vector2.Zero, Vector2.One, 1, Vector4.Zero, Vector4.One)
             : SurfaceButton("##Glasses", new Vector2(size));
         if (glasses is null)
-        {
-            var inset = size * 0.3f;
-            ImGui.GetWindowDrawList().AddLine(start + new Vector2(size - inset, inset), start + new Vector2(inset, size - inset), ImGui.GetColorU32(Muted), 1.5f * scale);
-        }
+            DrawNoneMark(start, size);
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(glasses?.Name ?? "No glasses");
         if (worn)
-            ImGui.GetWindowDrawList().AddRect(start, start + new Vector2(size), ImGui.GetColorU32(AccentGold), 3f * scale, ImDrawFlags.None, 2f * scale);
+            DrawChosenOutline(start, new Vector2(size));
         ImGui.PopID();
         return clicked;
     }

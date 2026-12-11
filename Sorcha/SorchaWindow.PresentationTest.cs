@@ -267,10 +267,10 @@ internal sealed partial class SorchaWindow
                     FailPresentationTest("The live actor did not report the requested Race and Gender preset.");
                     return;
                 }
-                // A race change redraws the actor with its pre-studio facing; Sorcha must have turned it back.
-                if (brio.ModelTransformRepairs == 0)
+                // A race change redraws the actor; the new model must show the studio facing.
+                if (!brio.ShowsHeldTransform)
                 {
-                    FailPresentationTest("The race preview redrew the actor but Sorcha never re-applied its studio facing.");
+                    FailPresentationTest("After the race preview's redraw the actor is not drawn with its studio facing.");
                     return;
                 }
 

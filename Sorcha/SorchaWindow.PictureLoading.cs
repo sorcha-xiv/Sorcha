@@ -63,10 +63,10 @@ internal sealed partial class SorchaWindow
         draw.PathStroke(ImGui.GetColorU32(AccentGold with { W = alpha }), ImDrawFlags.None, line);
     }
 
-    private static void ClearPictureWait()
+    private static void ClearPictureWait(string waitId = "##PictureWait")
     {
         var storage = ImGui.GetStateStorage();
-        var key = ImGui.GetID("##PictureWait");
+        var key = ImGui.GetID(waitId);
         if (storage.GetFloat(key, -1f) >= 0f)
             storage.SetFloat(key, -1f);
     }

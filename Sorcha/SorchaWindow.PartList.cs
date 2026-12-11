@@ -22,8 +22,9 @@ namespace Sorcha;
 // tab shows is fixed when the part, tab, search or filters change (or a card is opened from elsewhere); a mod that
 // arrives meanwhile (an arrival, a finished download) waits for the next change instead of shifting the cards under
 // the player. Every card still shows its current state. The pagers stay drawn while the count arrives, so the pager
-// never moves. A page is as tall as what it shows, so a sparse XMA page does not end in empty rows. The pager is drawn
-// above the cards only, and a page change keeps the list's scroll, so the pager stays where it was clicked.
+// never moves. A page is as tall as what it shows, so a sparse XMA page does not end in empty rows. The tabs, search,
+// filters and pager sit above the scrolling cards (DrawPartListHeader), so the pager is on screen at any resolution
+// and wherever the cards are scrolled to; a new page, filter or search starts the cards at their first row.
 internal sealed partial class SorchaWindow
 {
     private enum PartTab
@@ -85,16 +86,18 @@ internal sealed partial class SorchaWindow
     // The tab on screen: the player's, unless the part has no online mods.
     private PartTab ShownPartTab => HasOnlineForPart() ? partTab : PartTab.Installed;
 
-    private void DrawPartList(float scale)
+    // What the header worked out this frame for the cards under it.
+    private readonly record struct PartListPage(PartCards Cards, int XmaPage, XmaSearch.PageView? XmaView);
+
+    // The tabs, search, filters and pager, drawn above the scrolling cards (DrawInspector) so they never scroll out of
+    // sight (player feedback 2026-12-10: on smaller screens every page change needed a scroll back up to the pager).
+    // Null on a Character page, whose rows all scroll.
+    private PartListPage? DrawPartListHeader(float scale)
     {
         if (ShowsGameOptions)
-        {
-            DrawNativeControls(scale);
-            DrawGameItems(scale);
-            DrawGlasses(scale);
-            return;
-        }
+            return null;
 
+        ImGui.BeginDisabled(!CanEdit);
         var tab = ShownPartTab;
         if (HasOnlineForPart())
             DrawPartTabs(tab, scale);
@@ -103,19 +106,49 @@ internal sealed partial class SorchaWindow
         {
             partPage = otherTabPage = 0;
             partSearchEdited = System.Diagnostics.Stopwatch.GetTimestamp();
+            resetOptionsScroll = true;
         }
         if (siteSearch != partSearch && (partSearch.Length == 0 || System.Diagnostics.Stopwatch.GetElapsedTime(partSearchEdited) >= SiteSearchPause))
             siteSearch = partSearch;
         if (tab == PartTab.Online && DrawOnlineFilters())
+        {
             partPage = 0;
+            resetOptionsScroll = true;
+        }
 
         var cards = CurrentPartCards();
         var pages = cards.PageCount;
         partPage = Math.Clamp(partPage, 0, pages - 1);
+        if (cards.Mods.Count > 0 || cards.XmaPages > 0)
+        {
+            var shown = partPage;
+            DrawPagination(ref partPage, pages, "PartPages", cards.Xma is not null, countKnown: cards.CountKnown);
+            // Nothing above the cards moves, so a new page can start at its first row.
+            if (partPage != shown)
+                resetOptionsScroll = true;
+        }
+        ImGui.EndDisabled();
+
         var xmaPage = cards.XmaPage(partPage);
         // The XMA page on screen, or page 1 while local mods are shown, so its page count is known before the player
         // pages there.
         var xmaView = cards.Xma is { } query ? xmaSearch.View(query, Math.Max(1, xmaPage), xmaPage > 0) : null;
+        return new PartListPage(cards, xmaPage, xmaView);
+    }
+
+    // The scrolling part under DrawPartListHeader: the page's cards, or a Character page's rows when header is null.
+    private void DrawPartList(PartListPage? header, float scale)
+    {
+        if (header is not { } page)
+        {
+            DrawNativeControls(scale);
+            DrawGameItems(scale);
+            DrawGlasses(scale);
+            return;
+        }
+
+        var (cards, xmaPage, xmaView) = page;
+        var tab = ShownPartTab;
         if (cards.Mods.Count == 0 && cards.XmaPages == 0)
         {
             ImGui.TextDisabled(tab == PartTab.Online && online.IsLoading ? "Loading online mods..."
@@ -128,7 +161,6 @@ internal sealed partial class SorchaWindow
             return;
         }
 
-        DrawPagination(ref partPage, pages, "PartPages", cards.Xma is not null, countKnown: cards.CountKnown);
         var cardsStarted = System.Diagnostics.Stopwatch.GetTimestamp();
         if (xmaPage > 0)
             DrawXmaPage(xmaView!, scale);

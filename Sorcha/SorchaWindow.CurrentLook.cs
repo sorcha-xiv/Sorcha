@@ -19,8 +19,9 @@ namespace Sorcha;
 // headers until the player opens one with a click (owner's request, 2026-12-09, for looks of 15 mods and more: folded
 // by default so the panel reads simply at first glance); a folded part shows how many mods it holds. A part opens on
 // its own when the stack gains a mod in it, so a new preview never lands out of sight. Every part folds again when a
-// session opens and when a look is worn or taken off in the studio (FoldAllParts). Headers and rows share one grid (LayerColumns):
-// a part's icon and a row's warning icon in the same column, part and mod names left-aligned in the next. Clicking
+// session opens and when a look is worn or taken off in the studio (FoldAllParts). Headers and rows share the sections'
+// grid (StudioTheme.IconColumns): a part's icon and a row's warning icon in the same column, part and mod names
+// left-aligned in the next. Clicking
 // a name opens that mod's part with its settings (OpenModCard, SorchaWindow.Selection.cs). While a worn look is edited
 // its mods are these rows (PenumbraPreview.ActiveLayers), and the heading names the look, with a gold dot while it has
 // unsaved changes (SorchaWindow.LookEditing.cs).
@@ -114,22 +115,20 @@ internal sealed partial class SorchaWindow
         if (layers.Length == 0)
             return ImGui.GetCursorPosY() - spacing;
 
-        // Rows are exactly one frame high and headers GroupHeaderHeight, so the list's height is known before drawing it.
+        // Headers and rows are both exactly one Row high, so the list's height is known before drawing it.
         var rowHeight = HeightOf(ButtonHeight.Row);
-        var headerHeight = GroupHeaderHeight(scale);
         var rowGap = RowGap;
-        var groups = stack.Groups.Length;
-        var shownRows = 0;
+        var lines = stack.Groups.Length;
         foreach (var (section, members) in stack.Groups)
         {
             if (openParts.Contains(section))
-                shownRows += members.Length;
+                lines += members.Length;
         }
-        var wanted = shownRows * rowHeight + groups * headerHeight + (shownRows + groups - 1) * rowGap;
+        var wanted = lines * rowHeight + (lines - 1) * rowGap;
         var top = ImGui.GetCursorPosY();
-        var least = MathF.Min(wanted, headerHeight + rowGap + rowHeight);
+        var least = MathF.Min(wanted, 2f * rowHeight + rowGap);
         if (ImGui.BeginChild("SorchaLayers", new Vector2(0f, MathF.Max(MathF.Min(wanted, maxBottom - top), least)), false))
-            DrawLayerRows(stack, rowGap, headerHeight, scale);
+            DrawLayerRows(stack, rowGap, scale);
         ImGui.EndChild();
         return top + wanted;
     }
@@ -160,39 +159,19 @@ internal sealed partial class SorchaWindow
                 + "Top mods win where two mods replace the same file.\nClick one to show its settings.");
     }
 
-    // A part's header: room above its hover highlight separates it from the group before, and the highlight leaves
-    // HeaderPad above and below the text.
-    private const float HeaderPad = 3f;
-
-    private static float GroupHeaderHeight(float scale) => ImGui.GetTextLineHeight() + 3f * HeaderPad * scale;
-
-    // The grid headers and rows share, from the panel's left edge: an inset, a column for the part's icon or the row's
-    // warning icon, another inset, then names. A row's remove icon takes a square of the row's height at its right end.
-    private readonly record struct LayerColumns(float Inset, float Icon, float Name)
-    {
-        public static LayerColumns For(float scale)
-        {
-            var inset = 6f * scale;
-            var icon = ImGui.GetFontSize() * 1.4f;
-            return new LayerColumns(inset, icon, inset + icon + inset);
-        }
-
-        // Where a glyph of this width starts so it is centered in the icon column.
-        public float IconX(float glyphWidth) => Inset + (Icon - glyphWidth) / 2f;
-    }
-
-    // Each part's header, then one row per layer.
-    private void DrawLayerRows(CurrentStack stack, float rowGap, float headerHeight, float scale)
+    // Each part's header, then one row per layer, on IconColumns; a row's remove icon takes a square of the row's height
+    // at its right end.
+    private void DrawLayerRows(CurrentStack stack, float rowGap, float scale)
     {
         var visibleFiles = preview.VisibleFiles;
-        var columns = LayerColumns.For(scale);
+        var columns = IconColumns.Current();
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(ImGui.GetStyle().ItemSpacing.X, rowGap));
         ImGui.BeginDisabled(!CanEdit);
         for (var group = 0; group < stack.Groups.Length; group++)
         {
             var (section, members) = stack.Groups[group];
             var collapsed = !openParts.Contains(section);
-            if (DrawGroupHeader(AppearanceNavigation.AppearanceSections[section], stack.GroupCounts[group], collapsed, headerHeight, columns, scale)
+            if (DrawGroupHeader(AppearanceNavigation.AppearanceSections[section], stack.GroupCounts[group], collapsed, columns, scale)
                 && !openParts.Add(section))
                 openParts.Remove(section);
             if (collapsed)
@@ -206,31 +185,31 @@ internal sealed partial class SorchaWindow
 
     // The navigation's icon and name for the part, dim so it reads as a label rather than a mod, and a chevron centered
     // in the rows' remove column: down while the part shows its rows, right once folded, when the mod count follows the
-    // name. The whole header is the button. Returns whether it was clicked.
-    private static bool DrawGroupHeader(AppearanceSection section, string count, bool collapsed, float height, LayerColumns columns, float scale)
+    // name. The whole header is the button, one Row high with the rows' highlight, so a hovered header and a hovered row
+    // look alike. Returns whether it was clicked.
+    private static bool DrawGroupHeader(AppearanceSection section, string count, bool collapsed, IconColumns columns, float scale)
     {
         var start = ImGui.GetCursorScreenPos();
+        var height = HeightOf(ButtonHeight.Row);
         var size = new Vector2(MathF.Max(1f, ImGui.GetContentRegionAvail().X), height);
         ImGui.PushID(section.Name);
         var clicked = ImGui.InvisibleButton("##Part", size);
         ImGui.PopID();
         var hovered = ImGui.IsItemHovered();
         var draw = ImGui.GetWindowDrawList();
-        var pad = HeaderPad * scale;
-        var highlightTop = start.Y + pad;
         if (hovered)
         {
-            draw.AddRectFilled(new Vector2(start.X, highlightTop), start + size, ImGui.GetColorU32(SelectionHovered), ThemeRounding * scale);
+            draw.AddRectFilled(start, start + size, ImGui.GetColorU32(SelectionHovered), ThemeRounding * scale);
             ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
         }
-        var y = highlightTop + pad;
+        var y = start.Y + (height - ImGui.GetTextLineHeight()) / 2f;
         var textColor = ImGui.GetColorU32(hovered ? ImGuiCol.Text : ImGuiCol.TextDisabled);
         ImGui.PushFont(UiBuilder.IconFont);
         var glyph = IconText(section.Icon);
         draw.AddText(new Vector2(start.X + columns.IconX(ImGui.CalcTextSize(glyph).X), y), ImGui.GetColorU32(AccentGold with { W = 0.6f }), glyph);
         ImGui.PopFont();
         DrawIconCentered(draw, collapsed ? FontAwesomeIcon.ChevronRight : FontAwesomeIcon.ChevronDown,
-            new Vector2(start.X + size.X - HeightOf(ButtonHeight.Row) / 2f, y + ImGui.GetTextLineHeight() / 2f), textColor);
+            new Vector2(start.X + size.X - height / 2f, start.Y + height / 2f), textColor);
         draw.AddText(new Vector2(start.X + columns.Name, y), textColor, section.Name);
         if (collapsed)
             draw.AddText(new Vector2(start.X + columns.Name + ImGui.CalcTextSize(section.Name).X + columns.Inset, y), ImGui.GetColorU32(Muted), count);
@@ -240,7 +219,7 @@ internal sealed partial class SorchaWindow
     // One highlight spans the whole row. The name and the remove square are two buttons laid out the same way whether or
     // not the row is hovered, so nothing moves; the square's X is drawn only on the hovered row, and the name, cut to the
     // row's whole width otherwise, then stops before it.
-    private void DrawLayerRow(CurrentStack stack, int index, IReadOnlyDictionary<string, int>? visibleFiles, LayerColumns columns, float scale)
+    private void DrawLayerRow(CurrentStack stack, int index, IReadOnlyDictionary<string, int>? visibleFiles, IconColumns columns, float scale)
     {
         var (layers, conflicts, names) = (stack.Layers, stack.Conflicts, stack.Names);
         var layer = layers[index];
@@ -299,7 +278,7 @@ internal sealed partial class SorchaWindow
         var draw = ImGui.GetWindowDrawList();
         if (hovered)
         {
-            var pad = 3f * scale;
+            var pad = StudioSpacing.Tight * scale;
             draw.AddRectFilled(start + new Vector2(pad), start + size - new Vector2(pad), ImGui.GetColorU32(ImGuiCol.ButtonHovered), ThemeRounding * scale);
             ImGui.SetTooltip("Remove from the preview");
         }

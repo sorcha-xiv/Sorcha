@@ -28,12 +28,11 @@ internal sealed partial class XmaBrowser
             Core.NavigationCompleted += OnLoaded;
             try
             {
-                // SignInAsync's order: navigate, then show.
+                // SignInAsync's way: navigate, then show once the page starts loading.
                 Text = SignInTitle;
                 ClientSize = Scaled(SignInSize);
                 Core.Navigate($"https://{Host}/");
-                Show();
-                Activate();
+                ShowOnNextPage();
                 await Task.WhenAny(loaded.Task, Task.Delay(DrawingLoadLimit, cancellation)).ConfigureAwait(true);
                 await Task.Delay(DrawingSettle, cancellation).ConfigureAwait(true);
                 // A browser state, not the page's content: the one script Sorcha runs on an XMA page, and only in this test.
@@ -43,6 +42,7 @@ internal sealed partial class XmaBrowser
             finally
             {
                 Core.NavigationCompleted -= OnLoaded;
+                showOnNextPage = false;
                 Hide();
                 Text = CheckTitle;
                 ClientSize = Scaled(CheckSize);

@@ -5,7 +5,8 @@ namespace Sorcha;
 // /sorcha test bust: shows bust sizes past 100 on a female body long enough to record (tools\Record-Sorcha.ps1 -Test
 // bust). It opens Character > Body, which shows the body without its outfit, makes the actor female if it is not (a
 // preview, like the Gender row), then holds bust size 100, the maximum (300), 100 and the maximum there with the slider on screen. Each size
-// goes through the slider's path (PreviewNative) and must hold to the end of its stop. Exit puts
+// goes through the slider's path (PreviewNative) and must hold to the end of its stop. The maximum must then hold through
+// a change to another race, which starts from the creator's defaults (KeepBustBoostBase). Exit puts
 // everything back. The real character shares the studio's Glamourer state, so sync pairs may see the female preset
 // for the test's 20 seconds, as with the presentation test.
 internal sealed partial class SorchaWindow
@@ -28,6 +29,7 @@ internal sealed partial class SorchaWindow
     private long bustTestStarted;
     private long bustTestStopStarted;
     private int bustTestStop;
+    private bool bustTestRaceChanged;
 
     public void StartBustTest()
     {
@@ -37,6 +39,7 @@ internal sealed partial class SorchaWindow
         chatGui.Print($"[Sorcha bust] Showing bust sizes 100 and {BustBoost.Maximum} in GPose for about 20 seconds.");
         Open();
         bustTestStep = BustTestStep.WaitingForStudio;
+        bustTestRaceChanged = false;
         bustTestStarted = Stopwatch.GetTimestamp();
     }
 
@@ -82,10 +85,26 @@ internal sealed partial class SorchaWindow
                     FailBustTest(problem);
                     return;
                 }
-                Trace($"test.bust.stop{bustTestStop + 1}-{size}", true, $"Bust size {size} held for {BustTestHold.TotalSeconds:F0} s on Character > Body.");
+                if (bustTestRaceChanged)
+                    Trace("test.bust.race", true, $"Bust size {size} held for {BustTestHold.TotalSeconds:F0} s after a race change.");
+                else
+                    Trace($"test.bust.stop{bustTestStop + 1}-{size}", true, $"Bust size {size} held for {BustTestHold.TotalSeconds:F0} s on Character > Body.");
                 if (bustTestStop + 1 < BustTestStops.Length)
                 {
                     NextBustTestStop();
+                    return;
+                }
+                if (!bustTestRaceChanged)
+                {
+                    if (glamourer.Control("Race") is not { } race
+                        || race.Choices.FirstOrDefault(choice => choice.Value != glamourer.GetValue(race)) is not { } other
+                        || !PreviewNative(race, other.Value))
+                    {
+                        FailBustTest($"The race could not be changed: {actionStatus}");
+                        return;
+                    }
+                    bustTestRaceChanged = true;
+                    bustTestStopStarted = Stopwatch.GetTimestamp();
                     return;
                 }
                 Close();
@@ -95,7 +114,7 @@ internal sealed partial class SorchaWindow
             case BustTestStep.WaitingForExit:
                 if (isOpen || !IsSessionRestored || brio.IsGPosing)
                     return;
-                FinishBustTest(true, $"Bust sizes 100 and {BustBoost.Maximum} showed on the bare body under Character > Body, and the studio closed with everything restored.");
+                FinishBustTest(true, $"Bust sizes 100 and {BustBoost.Maximum} showed on the bare body under Character > Body, {BustBoost.Maximum} held through a race change, and the studio closed with everything restored.");
                 break;
         }
     }

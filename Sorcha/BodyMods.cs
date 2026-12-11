@@ -6,7 +6,9 @@ namespace Sorcha;
 // has no body field: its "Base Model" is the gender (OnlineCatalog.BaseModels), and authors name the body in their tags.
 // Its search takes one tag (&tags=, echoed back as searchSettings.tags) and matches it as a word of the mod's tags, so
 // "bibo" also finds "bibo+". Clothes search counts: bibo 3,975, yab 2,783, rue 2,581, gen3 1,326, lavabod 1,221 (female),
-// tbse 2,898 (male); hr3 finds only 76 and is not offered, and an unknown tag finds none. A mod tagged for several bodies
+// tbse 2,898 (male); hr3 finds only 76 and is not offered, and an unknown tag finds none. RueXB+, LaRue (LavaBod+'s Rue
+// option), Neolithe and Tre were added on 2026-12-10 at the owner's request as less common but popular bodies; their tags
+// (ruexb, larue, neolithe, tre) follow mod titles and were not counted, since /search is closed to agents. A mod tagged for several bodies
 // matches each; one that names its body only in its title or description is missed. Only parts whose mods are made per
 // body take the filter (AppliesTo): Body is where a body mod is chosen, so it lists every body, skins included.
 internal static class BodyMods
@@ -21,6 +23,10 @@ internal static class BodyMods
         new("RUE+", "rue", "Female", Pattern(@"\brue\b")),
         new("YAB", "yab", "Female", Pattern(@"\byab\b|\byet another body")),
         new("Lavabod", "lavabod", "Female", Pattern(@"\blavabod")),
+        new("LaRue", "larue", "Female", Pattern(@"\blarue\b")),
+        new("RueXB+", "ruexb", "Female", Pattern(@"\bruexb")),
+        new("Neolithe", "neolithe", "Female", Pattern(@"\bneolithe")),
+        new("Tre", "tre", "Female", Pattern(@"\btre\b")),
         new("TBSE", "tbse", "Male", Pattern(@"\btbse|\bthe body se\b")),
     ];
 
@@ -70,16 +76,18 @@ internal static class BodyMods
     {
         if (Detect(["Rue+"], "Female") != "RUE+" || Detect(["Rue+", "TBSE-Z"], "Female") != "RUE+" || Detect(["Rue+", "TBSE-Z"], "Male") != "TBSE"
             || Detect(["Rue+", "TBSE-Z"], string.Empty) != string.Empty || Detect(["Bibo+ (DT Update)", "[Gen3] Body"], "Female") != string.Empty
-            || Detect(["Yet Another Body+"], "Female") != "YAB" || Detect(["True Colors", "LaRue Upscale"], "Female") != string.Empty
-            || Detect([], "Female") != string.Empty)
+            || Detect(["Yet Another Body+"], "Female") != "YAB" || Detect(["True Colors", "Treasure"], "Female") != string.Empty
+            || Detect(["LaRue Upscale"], "Female") != "LaRue" || Detect(["RUEXB+"], "Female") != "RueXB+" || Detect(["Rue+", "RUEXB+"], "Female") != string.Empty
+            || Detect(["[YAS] Tre 5.3.3"], "Female") != "Tre" || Detect(["♡ Neolithe"], "Female") != "Neolithe" || Detect([], "Female") != string.Empty)
             throw new InvalidOperationException("The body filter must start on the one body mod of the character's gender, else Any.");
-        if (TagFor("RUE+") != "rue" || TagFor(string.Empty) != string.Empty || TagFor("Unknown") != string.Empty
+        if (TagFor("RUE+") != "rue" || TagFor("RueXB+") != "ruexb" || TagFor(string.Empty) != string.Empty || TagFor("Unknown") != string.Empty
             || !AppliesTo(ModCategory.Clothing) || AppliesTo(ModCatalog.BodyParts) || AppliesTo(ModCategory.Hair))
             throw new InvalidOperationException("Only per-body parts take the body filter, as its XMA tag.");
         string[] obsesso = ["[alee] Obsesso - LavaBod & LaRue", "[alee] Obsesso - Muse+", "[alee] Obsesso - Rue+", "[alee] Obsesso - Tre+", "[alee] Obsesso - YAB+"];
         if (FittingVersion(["[Pocky] Aviator Jacket Rue-Yab S-M-L", "[Pocky] Aviator Jacket TBSE X-Q-Z"], "RUE+") != 0
             || FittingVersion(["[Pocky] Aviator Jacket Rue-Yab S-M-L", "[Pocky] Aviator Jacket TBSE X-Q-Z"], "TBSE") != 1
             || FittingVersion(obsesso, "RUE+") != 2 || FittingVersion(obsesso, "YAB") != 4 || FittingVersion(obsesso, "Bibo+") != -1
+            || FittingVersion(obsesso, "LaRue") != 0 || FittingVersion(obsesso, "Tre") != 3
             || FittingVersion(["Rue S", "Rue M"], "RUE+") != -1 || FittingVersion(obsesso, string.Empty) != -1)
             throw new InvalidOperationException("A click must pick the one version named for the character's body mod, else none.");
     }

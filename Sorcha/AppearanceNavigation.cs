@@ -40,11 +40,17 @@ internal static class AppearanceNavigation
         new("Unsorted mods", FontAwesomeIcon.EllipsisH, [new("Unsorted mods", ModCategory.Other, CameraFrame.FullBody)]),
     ];
 
-    // The game's options in the character creator's order: face and head, then body, then the game's gear. Each page's
+    // The game's options in the character creator's order: the head's parts, then body, then the game's gear. Each page's
     // categories pick Glamourer's controls (GlamourerPreview.ControlsFor) and the gear (GlamourerPreview.HasItems).
+    // The head is split into short pages of a few rows each, since one Head page stacked over twenty rows. They share the
+    // face framing, so switching between them leaves the camera alone.
     private static readonly AppearanceSection CharacterSection = new("Character", FontAwesomeIcon.SlidersH,
     [
-        new("Head", ModCatalog.FaceParts | ModCategory.Hair, CameraFrame.Face),
+        new("Face", ModCategory.Face | ModCategory.Chin | ModCategory.Nose | ModCategory.Ears, CameraFrame.Face),
+        new("Eyes", ModCategory.Eyebrows | ModCategory.Eyes, CameraFrame.Face),
+        new("Mouth", ModCategory.Lips, CameraFrame.Face),
+        new("Hair", ModCategory.Hair, CameraFrame.Face),
+        new("Paint", ModCategory.HeadDetails, CameraFrame.Face),
         new("Body", ModCategory.Body | ModCategory.Skin, CameraFrame.UpperBody, ShowsBareBody: true),
         new("Outfit", ModCategory.Clothing | ModCategory.Other, CameraFrame.FullBody),
     ], GameOptions: true);

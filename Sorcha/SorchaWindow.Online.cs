@@ -395,15 +395,22 @@ internal sealed partial class SorchaWindow
             DrawSimilarMods(fitting, scale);
     }
 
-    // The selected mod when it is one of this card's installed versions, with the card's other installed versions.
+    // The selected mod when it is one of this card's installed versions, with the card's other installed versions. When
+    // none is selected (Remove just deleted the selected version, or a tryout cleared the selection), the card's own
+    // installed version (InstalledOnline: the one on the character, else the first) is selected, so its settings and
+    // Remove from Penumbra show without another click. Not while a tryout runs: its arrival is selected when it is shown.
     private (ModChoice Mod, ModChoice[] Siblings)? SelectedOnlineVersion(OnlineEntry entry, OnlineState state)
     {
-        if (!state.Versions)
-            return state.Installed is { } only && IsSelectedMod(selectedModDirectory, only.Directory) ? (only, []) : null;
-        var versions = entry.Package.Variants.Select(variant => InstalledOnline(entry, variant)).OfType<ModChoice>().ToArray();
-        return versions.FirstOrDefault(version => IsSelectedMod(selectedModDirectory, version.Directory)) is { } selected
-            ? (selected, versions.Where(version => !ReferenceEquals(version, selected)).ToArray())
-            : null;
+        ModChoice[] versions = !state.Versions ? state.Installed is { } only ? [only] : []
+            : entry.Package.Variants.Select(variant => InstalledOnline(entry, variant)).OfType<ModChoice>().ToArray();
+        if (versions.FirstOrDefault(version => IsSelectedMod(selectedModDirectory, version.Directory)) is not { } selected)
+        {
+            if (state.Installed is not { } shown || tryout is not null)
+                return null;
+            selected = shown;
+            SelectMod(selected);
+        }
+        return (selected, versions.Where(version => !ReferenceEquals(version, selected)).ToArray());
     }
 
     // The mod page's similar mods (read with it, no extra request) as cards in the panel's own grid.

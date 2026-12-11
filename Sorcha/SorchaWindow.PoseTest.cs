@@ -199,14 +199,14 @@ internal sealed partial class SorchaWindow
                     FailPoseTest($"A preview redraw unfroze or moved the player's pose ({DescribeTestPose()}).");
                     return;
                 }
-                // Each mod preview redraws the actor with its pre-studio facing; Sorcha must have turned it back.
-                if (brio.ModelTransformRepairs == 0)
+                // Each mod preview redraws the actor; the new model must show the studio facing.
+                if (!brio.ShowsHeldTransform)
                 {
-                    FailPoseTest("The mod previews redrew the actor but Sorcha never re-applied its studio facing.");
+                    FailPoseTest("After the mod previews' redraws the actor is not drawn with its studio facing.");
                     return;
                 }
 
-                Trace("test.pose.previews", true, $"The player pose survived native previews and stacked mods; the studio facing was re-applied {brio.ModelTransformRepairs} time(s) after redraws.");
+                Trace("test.pose.previews", true, $"The player pose survived native previews and stacked mods; the redrawn actor shows the studio facing ({brio.ModelTransformRepairs} repair(s)).");
                 poseTestStep = PoseTestStep.WaitingForVisibleFiles;
                 break;
 

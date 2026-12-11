@@ -63,8 +63,9 @@ internal sealed partial class SorchaWindow
         var draw = ImGui.GetWindowDrawList();
         var padding = ImGui.GetStyle().FramePadding;
         draw.AddText(start + padding, ImGui.GetColorU32(ImGuiCol.Text), name);
-        var icon = new Vector2(height - 8f * scale);
-        var iconStart = start + new Vector2(width - padding.X - icon.X, 4f * scale);
+        var tight = StudioSpacing.Tight * scale;
+        var icon = new Vector2(height - 2f * tight);
+        var iconStart = start + new Vector2(width - padding.X - icon.X, tight);
         if (item is not null && GetGameTexture(item.IconId)?.GetWrapOrDefault() is { } wrap)
             draw.AddImage(wrap.Handle, iconStart, iconStart + icon);
         var room = iconStart.X - spacing - (start.X + padding.X + ImGui.CalcTextSize(name).X + spacing);
@@ -76,7 +77,7 @@ internal sealed partial class SorchaWindow
         if (ImGui.BeginPopup("Items"))
         {
             CloseOnEscape();
-            DrawSlotItems(slot, scale);
+            DrawSlotItems(slot);
             ImGui.EndPopup();
         }
 
@@ -90,7 +91,7 @@ internal sealed partial class SorchaWindow
 
     // The slot's items, Nothing first on armor and accessory slots (GlamourerPreview.NothingFor): a search and a paged
     // grid of their icons; a click puts the item on.
-    private void DrawSlotItems(ApiEquipSlot slot, float scale)
+    private void DrawSlotItems(ApiEquipSlot slot)
     {
         ImGui.SetNextItemWidth(-1);
         if (ImGui.InputTextWithHint("##GameItemSearch", "Search the game's items", ref gameItemSearch, 100))
@@ -108,7 +109,7 @@ internal sealed partial class SorchaWindow
         for (var index = 0; index < count; index++)
         {
             var item = items[first + index];
-            if (DrawGameItem(item, cell, scale))
+            if (DrawGameItem(item, cell))
                 PreviewNative(item);
             if ((index + 1) % GameItemColumns != 0 && index + 1 < count)
                 ImGui.SameLine();
@@ -142,7 +143,7 @@ internal sealed partial class SorchaWindow
     // caller's BeginPopup must follow at once: it takes the position, and clears it while the popup is closed.
     private static void PlacePickerPopup(Vector2 rowStart, float width, float rowHeight, float maxHeight, float scale)
     {
-        var gap = 2f * scale;
+        var gap = StudioSpacing.Hairline * scale;
         var viewport = ImGui.GetMainViewport();
         var below = viewport.WorkPos.Y + viewport.WorkSize.Y - (rowStart.Y + rowHeight + gap);
         var above = rowStart.Y - gap - viewport.WorkPos.Y;
@@ -157,7 +158,7 @@ internal sealed partial class SorchaWindow
 
     // One item's icon, or for Nothing (no icon) the crossed-out cell Glasses' "None" uses; the one on the character is
     // outlined.
-    private bool DrawGameItem(NativeItem item, float size, float scale)
+    private bool DrawGameItem(NativeItem item, float size)
     {
         ImGui.PushID($"{item.Slot}:{item.Id}");
         var start = ImGui.GetCursorScreenPos();
@@ -165,14 +166,11 @@ internal sealed partial class SorchaWindow
             ? ImGui.ImageButton(icon.Handle, new Vector2(size - 2f), Vector2.Zero, Vector2.One, 1, Vector4.Zero, Vector4.One)
             : SurfaceButton("##Item", new Vector2(size));
         if (item.IconId == 0)
-        {
-            var inset = size * 0.3f;
-            ImGui.GetWindowDrawList().AddLine(start + new Vector2(size - inset, inset), start + new Vector2(inset, size - inset), ImGui.GetColorU32(Muted), 1.5f * scale);
-        }
+            DrawNoneMark(start, size);
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(item.Name);
         if (glamourer.IsSelected(item))
-            ImGui.GetWindowDrawList().AddRect(start, start + new Vector2(size), ImGui.GetColorU32(AccentGold), 3f * scale, ImDrawFlags.None, 2f * scale);
+            DrawChosenOutline(start, new Vector2(size));
         ImGui.PopID();
         return clicked;
     }

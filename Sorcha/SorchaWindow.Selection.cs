@@ -55,7 +55,7 @@ internal sealed partial class SorchaWindow
     {
         if (ShownDetails() is not { } selection)
             return;
-        var padding = new Vector2(PanelHorizontalPadding, 18f) * scale;
+        var padding = PanelPadding;
         var chrome = 2f * padding.Y + HeightOf(ButtonHeight.Row) + ImGui.GetStyle().ItemSpacing.Y;
         var bodyLimit = MathF.Max(ImGui.GetTextLineHeight(), area.Size.Y - chrome);
         // With its scrollbar the body takes the whole column, since content just short of it would get a scrollbar with
@@ -69,7 +69,7 @@ internal sealed partial class SorchaWindow
         var body = detailsScroll.Shown ? bodyLimit
             : measured || wasShown ? Math.Clamp(detailsBodyHeight, ImGui.GetTextLineHeight(), bodyLimit)
             : bodyLimit;
-        if (BeginPanel("Sorcha Details##Sorcha", area.Position, new Vector2(area.Size.X, chrome + body), padding))
+        if (BeginPanel("Sorcha Details##Sorcha", area.Position, new Vector2(area.Size.X, chrome + body)))
         {
             if (!measured && !wasShown)
                 ImGuiP.GetCurrentWindow().Hidden = true;
@@ -141,7 +141,7 @@ internal sealed partial class SorchaWindow
     private void DrawPictureControls(ImDrawListPtr draw, Vector2 start, Vector2 size, int count, float scale)
     {
         var button = HeightOf(ButtonHeight.Row);
-        var inset = 6f * scale;
+        var inset = StudioSpacing.Inset * scale;
         var middle = start.Y + (size.Y - button) / 2f;
         ImGui.SetCursorScreenPos(new Vector2(start.X + inset, middle));
         if (PictureIconButton(FontAwesomeIcon.ChevronLeft, "Previous picture"))
@@ -150,11 +150,11 @@ internal sealed partial class SorchaWindow
         if (PictureIconButton(FontAwesomeIcon.ChevronRight, "Next picture"))
             detailsPicture = (detailsPicture + 1) % count;
 
-        // Above the download bar along the picture's bottom edge.
+        // The dots' backing stands an inset above the picture's bottom edge, clear of the download bar there.
         var radius = 3f * scale;
-        var gap = 12f * scale;
-        var first = new Vector2(start.X + (size.X - (count - 1) * gap) / 2f, start.Y + size.Y - 14f * scale);
-        var margin = new Vector2(radius + 6f * scale, radius + 4f * scale);
+        var gap = StudioSpacing.Gap * scale;
+        var margin = new Vector2(radius + inset, radius + StudioSpacing.Tight * scale);
+        var first = new Vector2(start.X + (size.X - (count - 1) * gap) / 2f, start.Y + size.Y - inset - margin.Y);
         draw.AddRectFilled(first - margin, first + new Vector2((count - 1) * gap, 0f) + margin, ImGui.GetColorU32(PictureBacking), margin.Y);
         for (var index = 0; index < count; index++)
             draw.AddCircleFilled(first + new Vector2(index * gap, 0f), radius,

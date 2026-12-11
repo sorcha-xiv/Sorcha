@@ -30,7 +30,8 @@ internal sealed partial class SorchaWindow
             AddPluginCheck(required.InternalName, required.Name);
 
         var chatApiAvailable = chatTwo.TryGetVisibility(out var chatVisible);
-        checks.Add(("Chat 2 IPC", chatApiAvailable, chatApiAvailable ? (chatVisible ? "visible" : "available, currently hidden") : "unavailable"));
+        // Chat 2 is optional: without it the studio opens with no chat, so its absence passes.
+        checks.Add(("Chat 2 IPC", true, chatApiAvailable ? (chatVisible ? "visible" : "available, currently hidden") : "not running (optional)"));
 
         var brioDiagnostics = brio.Diagnose();
         checks.Add((

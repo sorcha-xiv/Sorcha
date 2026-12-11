@@ -1,15 +1,16 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility;
 
 namespace Sorcha;
 
-// The studio's palette, ImGui style stack and panel placement; its buttons are in StudioTheme.Buttons.cs.
+// The studio's palette, ImGui style stack, panel placement and the grid its icon rows share; its buttons are in
+// StudioTheme.Buttons.cs and its spacing scale in StudioSpacing.cs.
 internal static partial class StudioTheme
 {
     internal const int ThemeColorCount = 20;
     internal const int ThemeStyleCount = 10;
     internal const float ThemeRounding = 8f;
-    internal const float PanelHorizontalPadding = 20f;
 
     internal static readonly Vector4 AccentGold = new(0.80f, 0.69f, 0.46f, 1f);
     internal static readonly Vector4 AccentGoldBright = new(0.94f, 0.83f, 0.60f, 1f);
@@ -46,7 +47,7 @@ internal static partial class StudioTheme
         ImGui.PushStyleVar(ImGuiStyleVar.GrabRounding, rounding);
         ImGui.PushStyleVar(ImGuiStyleVar.TabRounding, rounding);
         ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 1f * scale);
-        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(8f, 8f) * scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(StudioSpacing.Inset) * scale);
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(10f, 7f) * scale);
 
         ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.91f, 0.90f, 0.88f, 1f));
@@ -83,12 +84,15 @@ internal static partial class StudioTheme
         ImGui.SetNextWindowSize(size, ImGuiCond.Always);
     }
 
-    // One studio panel (name ends in "##Sorcha"): placed and sized every frame, with its padding and the panel
+    // Every studio panel's padding, the same on all sides.
+    internal static Vector2 PanelPadding => new(StudioSpacing.Panel * ImGuiHelpers.GlobalScale);
+
+    // One studio panel (name ends in "##Sorcha"): placed and sized every frame, with PanelPadding and the panel
     // background. Draw its content only when this returns true, and call EndPanel either way.
-    internal static bool BeginPanel(string name, Vector2 position, Vector2 size, Vector2 padding)
+    internal static bool BeginPanel(string name, Vector2 position, Vector2 size)
     {
         PreparePanel(position, size);
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, padding);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, PanelPadding);
         ImGui.PushStyleColor(ImGuiCol.WindowBg, PanelBackground);
         return ImGui.Begin(name, PanelFlags);
     }
@@ -98,6 +102,37 @@ internal static partial class StudioTheme
         ImGui.End();
         ImGui.PopStyleColor();
         ImGui.PopStyleVar();
+    }
+
+    // The grid of a row that starts with an icon (the navigation's sections, Current appearance's headers and rows), from
+    // the row's left edge: an inset, a column for the icon, another inset, then the name. Every such row uses it, so
+    // icons and names line up from one panel row to the next.
+    internal readonly record struct IconColumns(float Inset, float Icon, float Name)
+    {
+        public static IconColumns Current()
+        {
+            var inset = StudioSpacing.Inset * ImGuiHelpers.GlobalScale;
+            var icon = ImGui.GetFontSize() * 1.4f;
+            return new IconColumns(inset, icon, inset + icon + inset);
+        }
+
+        // Where a glyph of this width starts so it is centered in the icon column.
+        public float IconX(float glyphWidth) => Inset + (Icon - glyphWidth) / 2f;
+    }
+
+    // The outline of the chosen cell in a grid of swatches or icons (dyes, items, glasses, a picker's choices).
+    internal static void DrawChosenOutline(Vector2 start, Vector2 size)
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        ImGui.GetWindowDrawList().AddRect(start, start + size, ImGui.GetColorU32(AccentGold), 3f * scale, ImDrawFlags.None, 2f * scale);
+    }
+
+    // The diagonal that marks a square cell as "none" (no dye, no glasses, Nothing), so it does not read as a dark color.
+    internal static void DrawNoneMark(Vector2 start, float size)
+    {
+        var inset = size * 0.3f;
+        ImGui.GetWindowDrawList().AddLine(start + new Vector2(size - inset, inset), start + new Vector2(inset, size - inset),
+            ImGui.GetColorU32(Muted), 1.5f * ImGuiHelpers.GlobalScale);
     }
 
     // Wrapped text in one color: a warning, a muted note, a heading.

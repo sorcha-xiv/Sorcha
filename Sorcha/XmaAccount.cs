@@ -38,8 +38,8 @@ internal sealed class XmaAccount
     // What the status line says while the sign-in window is up.
     // Discord's page hands the sign-in to the Discord app when it runs on this PC, so the answer may be asked for there
     // rather than in the window.
-    internal const string SignInWaiting = "Sign in with Discord in the window Sorcha opened. If the Discord app is open, it may ask you there.";
-    internal const string NsfwOffHelp = "NSFW Content is off in your XIV Mod Archive Dashboard, so NSFW mods stay hidden. Turn it on there, then click Check again.";
+    internal const string SignInWaiting = "Finish signing in with Discord in the window that opened, or in the Discord app.";
+    internal const string NsfwOffHelp = "Turn on NSFW Content in your XIV Mod Archive Dashboard, then click Check again.";
     internal const string DashboardPage = "https://www.xivmodarchive.com/dashboard";
     private readonly XmaClient client;
     private readonly string file;

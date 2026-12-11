@@ -39,6 +39,8 @@ internal sealed partial class XmaBrowser
 
         // Completed with whether the window came back to XMA; null while no sign-in runs. Window thread only.
         private TaskCompletionSource<bool>? signIn;
+        // Set by ShowOnNextPage until the next page starts loading. Window thread only.
+        private bool showOnNextPage;
 
         public async Task<bool> SignInAsync(CancellationToken cancellation)
         {
@@ -50,8 +52,7 @@ internal sealed partial class XmaBrowser
                 ClientSize = Scaled(SignInSize);
                 Core.Navigate($"https://{Host}/login");
                 Volatile.Write(ref owner.signInShown, 1);
-                Show();
-                Activate();
+                ShowOnNextPage();
                 var finished = await Task.WhenAny(request.Task, Task.Delay(SignInTimeout, cancellation)).ConfigureAwait(true);
                 cancellation.ThrowIfCancellationRequested();
                 return finished == request.Task && await request.Task.ConfigureAwait(true);
@@ -59,6 +60,7 @@ internal sealed partial class XmaBrowser
             finally
             {
                 signIn = null;
+                showOnNextPage = false;
                 Hide();
                 Volatile.Write(ref owner.signInShown, 0);
                 Text = CheckTitle;
@@ -91,6 +93,20 @@ internal sealed partial class XmaBrowser
                 || page.AbsolutePath.Equals("/login", StringComparison.OrdinalIgnoreCase))
                 return;
             request.TrySetResult(true);
+        }
+
+        // The window shows once the page just asked for starts loading, not at once: until then the view still holds
+        // the last page the hidden window read, one of XMA's JSON answers, which reads as raw code to a player.
+        private void ShowOnNextPage() => showOnNextPage = true;
+
+        // Error pages show too, so a sign-in whose page cannot load still has a window the player can close.
+        private void OnContentLoading(object? sender, CoreWebView2ContentLoadingEventArgs args)
+        {
+            if (!showOnNextPage)
+                return;
+            showOnNextPage = false;
+            Show();
+            Activate();
         }
 
         private bool SignInAllows(Uri uri) => signIn is not null && XmaSignInRules.IsSignInHost(uri);

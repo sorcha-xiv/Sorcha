@@ -9,16 +9,19 @@ one on your character right away. When you like the result, keep it; when you do
 - [Penumbra](https://github.com/xivdev/Penumbra) and [Glamourer](https://github.com/Ottermandias/Glamourer), which
   supply your mods and your character's appearance.
 - [Brio](https://github.com/Etheirys/Brio), which Sorcha uses to show your character in GPose.
-- [Chat 2](https://github.com/Infiziert90/ChatTwo), so your chat stays usable while the studio hides the game's HUD.
 
 When one of them is missing or disabled, `/sorcha` says which and opens Dalamud's plugin installer on it; the studio
-opens once all four are running. Chat 2 is in Dalamud's own plugin list. Penumbra, Glamourer and Brio come from the
-[Sea of Stars](https://github.com/Ottermandias/SeaOfStars) repository, which you add the same way as Sorcha's below.
+opens once all three are running. They come from the [Sea of Stars](https://github.com/Ottermandias/SeaOfStars)
+repository, which you add the same way as Sorcha's below.
 
-Three things to set up once:
+[Chat 2](https://github.com/Infiziert90/ChatTwo), from Dalamud's own plugin list, is optional. With it, your chat stays
+usable while the studio hides the game's HUD; without it, the studio opens with no chat.
 
-- In Chat 2's settings (`/chat2`, Display), turn off "Hide when game UI is hidden". It is on by default, and with it
-  on your chat disappears while the studio is open. If it is still on, Sorcha says so before the studio opens.
+Things to set up once:
+
+- If you use Chat 2, turn off "Hide when game UI is hidden" in its settings (`/chat2`, Display). It is on by default,
+  and with it on your chat disappears while the studio is open. If it is still on, Sorcha says so before the studio
+  opens, and you can open it without chat instead.
 - Penumbra must have its mod folder set (its first-launch setup), or it cannot install the mods you pick.
 - To keep a look on your character, give your character its own Penumbra collection (see Use below). A new Penumbra
   uses one collection for everyone, and Sorcha does not wear a look on that one.
@@ -39,16 +42,17 @@ it is usually missing, and that tab then says so while your installed mods keep 
 
 ## Use
 
-- `/sorcha` opens the studio. Your character appears in GPose, facing you. The first time, Sorcha shows the notice
-  under Disclaimer below and opens once you accept it.
+- `/sorcha` opens the studio. Your character appears in GPose, facing you, alone: other players, NPCs and minions are
+  hidden while the studio is open and come back when you exit. The first time, Sorcha shows the notice under
+  Disclaimer below and opens once you accept it.
 - Choose a section on the left and a part above the list. Each part lists mods in two tabs: XIV Mod Archive's mods for
   that part, with gender, race and order filters, and your installed mods. The parts follow what XIV Mod Archive tells
   apart: Face (sculpts, eyes, makeup and every other face mod), Hair and Body (body mods, scaling and skins).
-- Character, under the mod sections, holds the game's own options, as in the character creator: Head (face, hair,
-  eyes, nose, jaw, mouth, face paint), Body (race, clan, gender, height, bust size, skin) and Outfit (one row per
+- Character, under the mod sections, holds the game's own options, as in the character creator: Face (face, jaw,
+  nose, facial features), Eyes, Mouth, Hair, Paint (face paint), Body (race, clan, gender, height, bust size, skin) and Outfit (one row per
   equipment slot with the game's own gear and dyes, then Glasses). A face sculpt's details also offer the Face choice, since a sculpt replaces
   one face, and a hair mod Sorcha can't match to a hairstyle offers the Hairstyle choice. Clothes and Tattoos also filter by body mod (Bibo+, Gen3, RUE+, YAB,
-  Lavabod or TBSE), since most of their mods fit only the body they were made for. It starts on the body mod your
+  Lavabod, LaRue, RueXB+, Neolithe, Tre or TBSE), since most of their mods fit only the body they were made for. It starts on the body mod your
   character uses when Sorcha recognizes exactly one for its gender, and it relies on the authors' tags on XIV Mod
   Archive, so a mod that names its body only in its title or description doesn't show under that filter. Rest the pointer on a card to see its picture larger (only while no details are open). Click a card to open its
   details beside the list (pictures, description, settings, similar mods); the icon on the card downloads, installs and previews it,

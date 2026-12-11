@@ -241,11 +241,12 @@ internal sealed partial class SorchaWindow
     }
 
     // Unscaled. The room around a card's picture.
-    private const float CardPadding = 6f;
+    private const float CardPadding = StudioSpacing.Inset;
 
-    // A card's height for its picture height: the picture, one title row and the padding around them.
+    // A card's height for its picture height: the picture, a hairline, one title row and a hairline under it (the row's
+    // own frame padding already keeps its text off the card's edge).
     private static float CardHeight(float imageHeight, float scale)
-        => imageHeight + HeightOf(ButtonHeight.Row) + (CardPadding + 4f) * scale;
+        => imageHeight + HeightOf(ButtonHeight.Row) + (CardPadding + 2f * StudioSpacing.Hairline) * scale;
 
     // What one card shows: its picture (or its part's icon), one line of title and, at the title's right, the card's own
     // action (download, preview, take off, versions, open on the site) as an icon whose look is the card's state; there is
@@ -285,7 +286,7 @@ internal sealed partial class SorchaWindow
         var rowHeight = HeightOf(ButtonHeight.Row);
         var imageStart = start + new Vector2(padding);
         var imageSize = new Vector2(width - 2f * padding, imageHeight);
-        var rowTop = imageStart.Y + imageHeight + 2f * scale;
+        var rowTop = imageStart.Y + imageHeight + StudioSpacing.Hairline * scale;
         var hasAction = look.ActionIcon != 0 && action is not null;
         var draw = ImGui.GetWindowDrawList();
         var style = ImGui.GetStyle();
@@ -297,8 +298,10 @@ internal sealed partial class SorchaWindow
         if (style.FrameBorderSize > 0f)
             draw.AddRect(start, start + size, ImGui.GetColorU32(ImGuiCol.Border), style.FrameRounding, ImDrawFlags.None, style.FrameBorderSize);
         DrawCardPicture(draw, look, imageStart, imageSize, scale);
-        var titleLeft = start.X + 10f * scale;
-        var titleRight = hasAction || look.ActionChecking ? start.X + width - rowHeight - 6f * scale : start.X + width - 10f * scale;
+        // The title starts at the picture's left edge; the action icon's square ends at its right edge.
+        var iconLeft = start.X + width - padding - rowHeight;
+        var titleLeft = imageStart.X;
+        var titleRight = hasAction || look.ActionChecking ? iconLeft - StudioSpacing.Tight * scale : start.X + width - padding;
         var title = FitText(look.Title, titleRight - titleLeft);
         draw.AddText(new Vector2(titleLeft, rowTop + (rowHeight - ImGui.GetTextLineHeight()) / 2f), ImGui.GetColorU32(ImGuiCol.Text), title);
         if (look.Active || look.Inspecting)
@@ -309,14 +312,14 @@ internal sealed partial class SorchaWindow
         var iconHovered = false;
         if (hasAction)
         {
-            ImGui.SetCursorScreenPos(new Vector2(start.X + width - rowHeight - 4f * scale, rowTop));
+            ImGui.SetCursorScreenPos(new Vector2(iconLeft, rowTop));
             if (IconButton(look.ActionIcon, look.ActionTooltip, look.ActionColor ?? AccentGoldBright))
                 action!();
             iconHovered = ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled);
         }
         else if (look.ActionChecking)
         {
-            DrawPictureSpinner(draw, new Vector2(start.X + width - rowHeight - 4f * scale, rowTop), new Vector2(rowHeight), scale,
+            DrawPictureSpinner(draw, new Vector2(iconLeft, rowTop), new Vector2(rowHeight), scale,
                 "##ActionWait", ActionSpinnerRadius);
         }
         ImGui.SetCursorScreenPos(start);
