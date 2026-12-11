@@ -10,8 +10,9 @@ namespace Sorcha;
 
 // Saved looks' pictures (LookPicture): the game's frame without Sorcha's panels (Dalamud captures it before ImGui
 // draws), cropped around the character, shrunk and written as recipes\<id>.jpg. Two moments take one:
-// - Keep this look, at the click: the studio closes once the look is worn, so the frame is taken first and written
-//   once the save has named the look (keptLookCapture).
+// - Keep this look, once the actor has settled with its outfit shown after the click (AdvanceKeepLook): the studio
+//   closes once the look is worn, so the frame is taken before the save and written once it has named the look
+//   (keptLookCapture).
 // - On Saved looks, for the worn look without a picture (looks kept before pictures existed, too soon after a change
 //   or on a part that hid the outfit), once the worn look has been drawn (LookPictureDelayFrames after a Wear there)
 //   and only while no studio preview sits on top of it.
@@ -36,9 +37,11 @@ internal sealed partial class SorchaWindow
 
     private void NoteActorChanged() => actorChangedFrame = pluginInterface.UiBuilder.FrameCount;
 
-    private bool LookFrameSettled
-        => pluginInterface.UiBuilder.FrameCount >= actorChangedFrame + LookPictureSettleFrames && !glamourer.IsBare
-            && brio.IsLocalActorModelShown() == true;
+    private bool LookFrameSettled => ActorSettled && !glamourer.IsBare;
+
+    // The last change is LookPictureSettleFrames old and the model is shown, whatever the actor wears.
+    private bool ActorSettled
+        => pluginInterface.UiBuilder.FrameCount >= actorChangedFrame + LookPictureSettleFrames && brio.IsLocalActorModelShown() == true;
 
     private Task<IDalamudTextureWrap>? CaptureLookFrame()
     {

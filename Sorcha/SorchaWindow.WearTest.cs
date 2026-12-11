@@ -95,7 +95,7 @@ internal sealed partial class SorchaWindow
                     return;
                 }
                 QueueKeepLook(null);
-                if (pendingRecipeSave is null)
+                if (!RecipeBusy)
                 {
                     FailWearTest($"Keep this look did not start: {actionStatus}");
                     return;
@@ -104,7 +104,7 @@ internal sealed partial class SorchaWindow
                 break;
 
             case WearTestStep.WaitingForKept:
-                if (pendingRecipeSave is not null)
+                if (RecipeBusy)
                     return;
                 // Keep this look leaves the studio only once the look is worn; a refusal leaves it open.
                 if (isOpen && !closeRequested && actionFailed)

@@ -173,7 +173,7 @@ internal sealed partial class SorchaWindow
                 if (frame < recolorTestDueFrame || preview.NeedsVisibleFiles)
                     return;
                 CheckWornRecolorShown("worn-base-option", "An option on the worn base");
-                // The worn look as saved again (Reset), then the worn recolor's details and its Gear row's dye, as a player would.
+                // The worn look as saved again (Undo every change), then the worn recolor's details and its Gear row's dye, as a player would.
                 preview.Cancel();
                 OpenModCard(recolorTestRecolor!);
                 var shownGear = selectedEquipment.Values.FirstOrDefault(item => item.Slot == ApiEquipSlot.Body);

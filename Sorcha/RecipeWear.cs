@@ -75,6 +75,12 @@ internal sealed class RecipeWear
     public bool Wear(AppearanceRecipe recipe)
     {
         CollectionOffer = null;
+        // A copied character saved for the studio's partner, often a friend's: never put on the player.
+        if (recipe.PartnerOnly)
+        {
+            Status = $"{recipe.Name} is a partner look: pick it under Partner looks like in a couple emote's details.";
+            return false;
+        }
         if (objectTable.LocalPlayer is null)
         {
             Status = "Log in with your character before wearing a look.";

@@ -3,12 +3,12 @@ using NativeObject = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
 namespace Sorcha;
 
-// Nobody else shows on the stage (owner's request, 2026-12-10): GPose keeps drawing and animating every character
+// Nobody else shows on the stage: GPose keeps drawing and animating every character
 // around the player, so other players' looping emotes, minions and NPCs moved behind the character the whole session.
 // Each studio frame sets the game's own Model render flag on every drawn character that is not the studio's actor or
 // its partner. The flag keeps the object out of the scene without unloading its model, so neither hiding nor showing
 // rebuilds anything (a DisableDraw/EnableDraw pair would redraw every character, the kind of redraw that crashed GPose
-// exits, see AGENTS.md). A character with any flag already set (the game hiding or loading it) is left alone until it is
+// exits). A character with any flag already set (the game hiding or loading it) is left alone until it is
 // drawn. RestoreCrowd runs first in Stop, so every exit path, GPose ending and an unload show the crowd again.
 internal sealed partial class BrioPreview
 {
@@ -61,7 +61,7 @@ internal sealed partial class BrioPreview
     }
 
     // The flags the game adds by itself to a character the studio hid: 0x802 on 131 characters and 0x8802 on 41 at one
-    // Exit in Limsa Lominsa (2026-12-10). A restore that required Model alone showed 2 of 175 again.
+    // Exit in Limsa Lominsa. A restore that required Model alone showed 2 of 175 again.
     private const VisibilityFlags AddedByGame = VisibilityFlags.Nameplate | (VisibilityFlags)0x8000;
 
     // Every hidden character had no flag at all when the studio hid it, so showing it again puts that back, but only on

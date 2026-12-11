@@ -25,7 +25,7 @@ internal sealed partial class XmaSearch
     // its picture, and its action icon spins (IsChecking) until its page is read: one linking to Heliosphere
     // (HeliosphereLink), to a Mega or Google Drive file or folder or to a public Patreon post holding a package
     // (MegaClient, DriveClient, PatreonClient) then becomes one click, and the others open on XMA for the session and are
-    // left out of later ones (not-one-click-3.json). Each such page is read once rather than checked on click, and
+    // left out of later ones (not-one-click-5.json). Each such page is read once rather than checked on click, and
     // behind the cards: waiting for those reads before showing a page would make a first visit take about a second per
     // such mod with nothing on screen. A card that turns out to open on XMA keeps its place, so the page does not drift.
     // Only the list page on screen is checked, in card order, after the search pages it needs and before the next page's

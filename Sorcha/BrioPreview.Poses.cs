@@ -1,0 +1,121 @@
+using System.Numerics;
+using Dalamud.Game.ClientState.Objects.Types;
+
+namespace Sorcha;
+
+// Pose files on the studio actor and its partner (SorchaWindow.Poses.cs), held the way Brio's own pose import holds one:
+// the character's animation frozen (speed 0) so the frame under the pose stays put, then the file's bones loaded
+// (LoadPoseFromJson, which sets bones only, never the model transform; a CMTool pose through LoadPoseFromFile, the one
+// route that imports it as Brio's own window does, see CmToolPose). Brio adds an import to the bones' earlier
+// changes, so each pose first clears them (ResetPose). ResetPose also drops the model transform Brio holds (the studio's
+// facing, the partner's spot), so that transform is read before and set again right after. Taking a pose off goes the
+// same way back to the studio's idle at speed 1. Never while the studio keeps the player's frozen GPose pose
+// (KeepsPlayerPose): that pose is the player's, and nothing replaces it.
+internal sealed partial class BrioPreview
+{
+    // Whether the studio put a pose on its actor; Stop takes it off.
+    private bool actorPosed;
+
+    public bool CanPose => CanPlayEmotes && loadPoseFromJson.Valid && loadPoseFromFile.Valid && setActorSpeed.Valid;
+
+    public bool IsActorPosed => actorPosed;
+
+    public bool PoseActor(PoseFile pose)
+    {
+        if (!CanPose || !TryGetActor(out var target))
+            return false;
+        actorPosed = true;
+        return PoseOn(target, pose);
+    }
+
+    // Back to the studio's idle; true when no pose is left.
+    public bool UnposeActor()
+    {
+        if (!actorPosed)
+            return true;
+        if (!TryGetActor(out var target) || !UnposeOn(target))
+            return false;
+        actorPosed = false;
+        return true;
+    }
+
+    // The partner keeps its place on stage until Brio applied the pose (DespawnPartner).
+    public bool PosePartner(PoseFile pose)
+    {
+        if (!CanPose || Partner is not { } current)
+            return false;
+        partnerPoseLandsFrame = uiBuilder.FrameCount + PoseLandingFrames;
+        return PoseOn(current, pose);
+    }
+
+    // Test support: the studio actor's animation speed (0 while posed), or null without an actor; and Brio's export of the
+    // partner's pose.
+    public float? ActorSpeed() => actor is { } target && IsGPosing ? getActorSpeed.Invoke(target) : null;
+
+    public string? ReadPartnerPose() => Partner is { } current && getPoseAsJson.Valid ? getPoseAsJson.Invoke(current) : null;
+
+    private bool PoseOn(IGameObject target, PoseFile pose)
+    {
+        try
+        {
+            if (!ClearPoseKeepingTransform(target) || !setActorSpeed.Invoke(target, 0f))
+                return false;
+            return pose.Legacy ? LoadCmToolPose(target, pose.Json) : loadPoseFromJson.Invoke(target, pose.Json);
+        }
+        catch (Exception exception)
+        {
+            log.Warning("Sorcha could not pose a character through Brio ({ErrorType}).", exception.GetType().Name);
+            return false;
+        }
+    }
+
+    // Brio reads the file during the call (PosingCapability.ImportPose(path), by its .cmp extension) and applies it on a
+    // later frame, so the file lives only for the call.
+    private bool LoadCmToolPose(IGameObject target, string json)
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"sorcha-pose-{Guid.NewGuid():N}.cmp");
+        try
+        {
+            File.WriteAllText(file, json);
+            return loadPoseFromFile.Invoke(target, file);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    private bool UnposeOn(IGameObject target)
+    {
+        try
+        {
+            if (!ClearPoseKeepingTransform(target) || !setActorSpeed.Invoke(target, 1f))
+                return false;
+            PlayIdleOn(target);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            log.Warning("Sorcha could not take a pose off through Brio ({ErrorType}).", exception.GetType().Name);
+            return false;
+        }
+    }
+
+    private bool ClearPoseKeepingTransform(IGameObject target)
+    {
+        var (position, rotation, scale) = getModelTransform.Invoke(target);
+        if (!resetPose.Invoke(target, clearHistory: false))
+            return false;
+        return position is not { } at || rotation is not { } facing || scale is not { } size
+            || setModelTransform.Invoke(target, at, facing, size, relativeMode: false);
+    }
+
+    // Where the partner stands for a pose: offset in the actor's own frame (meters) and turned from the actor's facing.
+    // KeepPartnerWithActor holds it; an emote's partner keeps the actor's spot (SpawnPartner starts each partner there).
+    public void PlacePartner(Vector3 offset, Quaternion turn)
+    {
+        partnerOffset = offset;
+        partnerTurn = turn;
+        KeepPartnerWithActor();
+    }
+}

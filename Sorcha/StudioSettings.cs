@@ -6,7 +6,7 @@ namespace Sorcha;
 // load; each change is written in the background, in order, so the draw thread never waits on disk.
 internal sealed class StudioSettings
 {
-    private sealed record Values(bool ShowOutfitOnBareParts = false, int AcceptedNotice = 0);
+    private sealed record Values(string[]? FlippedOutfitParts = null, int AcceptedNotice = 0);
 
     private readonly string path;
     private readonly IPluginLog log;
@@ -20,17 +20,14 @@ internal sealed class StudioSettings
         values = Load();
     }
 
-    // The player asked to see their outfit on the parts that show the body bare (SorchaWindow.BareBody.cs).
-    public bool ShowOutfitOnBareParts
+    // The parts where the player flipped whether the outfit shows from that part's default (SorchaWindow.BareBody.cs).
+    public bool IsOutfitFlipped(string part) => values.FlippedOutfitParts?.Contains(part) == true;
+
+    public void FlipOutfit(string part)
     {
-        get => values.ShowOutfitOnBareParts;
-        set
-        {
-            if (value == values.ShowOutfitOnBareParts)
-                return;
-            values = values with { ShowOutfitOnBareParts = value };
-            Save(values);
-        }
+        var parts = values.FlippedOutfitParts ?? [];
+        values = values with { FlippedOutfitParts = parts.Contains(part) ? [.. parts.Where(flipped => flipped != part)] : [.. parts, part] };
+        Save(values);
     }
 
     // The version of the use notice the player accepted, 0 for none (SorchaWindow.UseNotice.cs).

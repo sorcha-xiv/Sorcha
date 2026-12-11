@@ -15,6 +15,7 @@ namespace Sorcha;
 internal sealed partial class SorchaWindow
 {
     private static readonly string[] OnlineBodies = ["Female", "Male"];
+    private const string OnlineFiltersPopup = "OnlineFilters";
 
     private readonly OnlineWeb web;
     private readonly XmaClient xma;
@@ -32,6 +33,11 @@ internal sealed partial class SorchaWindow
     // (DetectBodyMod), the player's own pick staying until then.
     private string onlineBodyMod = string.Empty;
     private string? onlineBodyModSeededFor;
+    // Whether one of the filter popup's combos was open on the last frame, so Escape closes that combo before the popup.
+    private bool onlineFilterComboOpen;
+    // The filter icon's tooltip, made again only when a filter or the order changes.
+    private (string Body, string BodyMod, string Race, string Sort, bool WithBodyMod)? onlineFiltersSummaryFor;
+    private string onlineFiltersSummary = string.Empty;
     // The body mod the character uses (a BodyMods label, empty when unknown), as the body mod filter last detected it: a
     // bundle's version named for it is the one a click installs (BodyMods.FittingVersion) and its row says it fits.
     private string CharacterBodyMod => onlineBodyModSeededFor ?? string.Empty;
@@ -62,10 +68,13 @@ internal sealed partial class SorchaWindow
         return online.Entries.Any(entry => OnlineCatalog.Matches(entry.Mod, CurrentCategory.Category, any));
     }
 
-    // Gender, body mod (on the parts BodyMods applies to), race and order for the online cards, sharing the row; true
-    // when one changed. A signed-in player's NSFW mods come mixed with the others, with no filter of their own, since
-    // players do not search NSFW mods alone (XmaSearch.Feed.cs).
-    private bool DrawOnlineFilters()
+    // Gender, body mod (on the parts BodyMods applies to), race and order for the online cards, in a popup under the
+    // filter icon at the search field's right, so they take no row of their own; true when one changed. The icon is gold
+    // while a filter narrows the list, and its tooltip names the filters and order in use. A signed-in player's NSFW mods
+    // come mixed with the others, with no filter of their own, since players do not search NSFW mods alone
+    // (XmaSearch.Feed.cs). The filters start from the character (onlineFiltersSeededFor, SeedBodyMod) every frame the
+    // tab shows, whether the popup is open or not.
+    private bool DrawOnlineFilters(float scale)
     {
         if (glamourer.Identity is { } identity && identity != onlineFiltersSeededFor)
         {
@@ -75,28 +84,36 @@ internal sealed partial class SorchaWindow
         }
         var changed = SeedBodyMod();
         var withBodyMod = BodyMods.AppliesTo(CurrentCategory.Category);
-        var spacing = ImGui.GetStyle().ItemSpacing.X;
-        var columns = withBodyMod ? 4 : 3;
-        var share = (ImGui.GetContentRegionAvail().X - (columns - 1) * spacing) / columns;
-        changed |= FilterCombo("##SorchaOnlineBody", "Any gender", OnlineBodies, ref onlineBody, share);
+        var current = Math.Max(0, Array.FindIndex(XmaSearch.Sorts, sort => sort.Key == onlineSort));
+        var narrowed = onlineBody.Length > 0 || onlineRace.Length > 0 || (withBodyMod && onlineBodyMod.Length > 0);
+        if (IconButton(FontAwesomeIcon.Filter, OnlineFiltersSummary(withBodyMod, current), narrowed ? AccentGoldBright : null))
+            ImGui.OpenPopup(OnlineFiltersPopup);
+        ImGui.SetNextWindowPos(new Vector2(ImGui.GetItemRectMax().X, ImGui.GetItemRectMax().Y + StudioSpacing.Hairline * scale), ImGuiCond.Appearing, new Vector2(1f, 0f));
+        if (!ImGui.BeginPopup(OnlineFiltersPopup))
+        {
+            onlineFilterComboOpen = false;
+            return changed;
+        }
+        if (!onlineFilterComboOpen)
+            CloseOnEscape();
+        onlineFilterComboOpen = false;
+        var width = 240f * scale;
+        changed |= FilterCombo("##SorchaOnlineBody", "Any gender", OnlineBodies, ref onlineBody, width);
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("Mods made for this gender");
-        ImGui.SameLine();
         if (withBodyMod)
         {
-            changed |= FilterCombo("##SorchaOnlineBodyMod", "Any body mod", BodyMods.Labels, ref onlineBodyMod, share);
+            changed |= FilterCombo("##SorchaOnlineBodyMod", "Any body mod", BodyMods.Labels, ref onlineBodyMod, width);
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip("Mods their authors tagged for this body mod on XIV Mod Archive. It starts on the body mod your character uses.");
-            ImGui.SameLine();
         }
-        changed |= FilterCombo("##SorchaOnlineRace", "Any race", OnlineCatalog.Races, ref onlineRace, share);
+        changed |= FilterCombo("##SorchaOnlineRace", "Any race", OnlineCatalog.Races, ref onlineRace, width);
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("Mods made for this race");
-        ImGui.SameLine();
-        var current = Math.Max(0, Array.FindIndex(XmaSearch.Sorts, sort => sort.Key == onlineSort));
-        ImGui.SetNextItemWidth(FillWidth);
+        ImGui.SetNextItemWidth(width);
         if (ImGui.BeginCombo("##SorchaOnlineSort", XmaSearch.Sorts[current].Label))
         {
+            onlineFilterComboOpen = true;
             CloseOnEscape();
             for (var index = 0; index < XmaSearch.Sorts.Length; index++)
             {
@@ -114,7 +131,25 @@ internal sealed partial class SorchaWindow
         {
             ImGui.SetTooltip(XmaSearch.Sorts[current].Tooltip);
         }
+        ImGui.EndPopup();
         return changed;
+    }
+
+    // "Female, Au Ra, Popular": what the filter icon's popup holds now.
+    private string OnlineFiltersSummary(bool withBodyMod, int sort)
+    {
+        var inputs = (onlineBody, onlineBodyMod, onlineRace, onlineSort, withBodyMod);
+        if (onlineFiltersSummaryFor != inputs)
+        {
+            onlineFiltersSummaryFor = inputs;
+            var parts = new List<string> { onlineBody.Length > 0 ? onlineBody : "Any gender" };
+            if (withBodyMod)
+                parts.Add(onlineBodyMod.Length > 0 ? onlineBodyMod : "Any body mod");
+            parts.Add(onlineRace.Length > 0 ? onlineRace : "Any race");
+            parts.Add(XmaSearch.Sorts[sort].Label);
+            onlineFiltersSummary = $"Filters and order\n\n{string.Join(", ", parts)}";
+        }
+        return onlineFiltersSummary;
     }
 
     // Sets the body mod filter to the body mod the character uses whenever that changes; true when it did.
@@ -159,11 +194,18 @@ internal sealed partial class SorchaWindow
     }
 
     // The online card of this key: in a listing, or on an XIV Mod Archive page read this session.
+    // The couple test's card is in no list, but its details show while the test holds its pose (SorchaWindow.CoupleTest.cs).
     private OnlineEntry? OnlineEntryByKey(string key)
-        => online.Entries.FirstOrDefault(entry => entry.Mod.Key == key) ?? xmaSearch.Find(key);
+        => online.Entries.FirstOrDefault(entry => entry.Mod.Key == key) ?? xmaSearch.Find(key)
+            ?? (coupleTestEntry?.Mod.Key == key ? coupleTestEntry : null);
 
     private OnlineState StateOf(OnlineEntry entry)
     {
+        // Never installed: active while the character holds one of its poses (SorchaWindow.Poses.cs).
+        if (IsPoseCard(entry))
+            return new OnlineState(null, HoldsPoseOf(entry), PoseFetchProgress(entry),
+                entry.Mod.File.IsPending ? entry.Package.Problem.Length > 0 : entry.Downloaded && entry.Package.Kind == PackageKind.Unsupported,
+                false, entry.Mod.File.IsPending || entry.Downloaded || entry.Mod.File.IsDownload);
         var installed = InstalledOnline(entry, null);
         return new OnlineState(
             installed,
@@ -189,8 +231,10 @@ internal sealed partial class SorchaWindow
             : state.Active ? (FontAwesomeIcon.EyeSlash, "Take it off your character", Success)
             : state.Installed is not null ? (FontAwesomeIcon.Eye, "Preview on your character", null)
             : state.OpensOnSite ? (FontAwesomeIcon.ExternalLinkAlt, $"Open on {site}", Muted)
+            : IsPoseCard(entry) && HasPoses(entry) ? (FontAwesomeIcon.Eye, "Pose your character", null)
             : state.Versions && FittingVersion(entry) < 0 ? (FontAwesomeIcon.List, "Choose which version to try", null)
             : !state.CanFetch ? (default(FontAwesomeIcon), string.Empty, null)
+            : IsPoseCard(entry) ? (FontAwesomeIcon.Download, $"Download from {entry.Mod.FileSite} and pose your character", null)
             : (FontAwesomeIcon.Download, entry.Downloaded ? "Install and preview on your character" : $"Download from {entry.Mod.FileSite}, install and preview on your character", null);
         return DrawCard(
             $"Online{entry.Mod.Key}",
@@ -234,6 +278,7 @@ internal sealed partial class SorchaWindow
             : state.Active ? "On your character"
             : state.Installed is not null ? "Installed"
             : state.OpensOnSite ? $"Opens on {mod.Source.Name}"
+            : entry.Downloaded && entry.Package.Kind == PackageKind.Poses ? entry.Package.Variants.Count == 1 ? "1 pose" : $"{entry.Package.Variants.Count} poses"
             : state.Versions ? $"{entry.Package.Variants.Count} versions"
             : !state.CanFetch ? "Not downloaded"
             : mod.File.Bytes > 0 ? OnlineCatalog.Size(mod.File.Bytes)
@@ -284,6 +329,8 @@ internal sealed partial class SorchaWindow
         if (selectedOnlineKey != entry.Mod.Key)
             ClearSelectedMod();
         selectedOnlineKey = entry.Mod.Key;
+        if (IsPoseCard(entry))
+            return RunPoseAction(entry);
         // A tryout installed before Sorcha updated mods is updated before it goes on (SorchaWindow.TryoutUpdate.cs).
         if (InstalledOnline(entry, null) is { } installed)
             return UpdateInstalledTryout(entry, installed, null) || ToggleMod(installed);
@@ -319,6 +366,8 @@ internal sealed partial class SorchaWindow
     // The details panel of an online card: the mod page's pictures (the card's thumbnail until they load), the main
     // action, the mods an installed recolor needs (SorchaWindow.Requirements.cs), what it is made for, versions, the creator's description and tags, the
     // installed mod's settings, then the mods its description links to (XmaSearch.Linked.cs) and the page's similar mods.
+    // Once the mod is installed the description folds under a Description header, folded for each new selection: the
+    // player comes back for the settings under it, and a long description would push them out of view.
     private void DrawOnlineDetail(OnlineEntry entry, float scale)
     {
         var mod = entry.Mod;
@@ -370,9 +419,24 @@ internal sealed partial class SorchaWindow
         }
         if (state.Versions)
             DrawOnlineVersions(entry);
+        if (IsPoseCard(entry))
+            DrawPoseDetail(entry);
 
         if (view is { } details)
-            DrawXmaText(entry, details);
+        {
+            if (state.Installed is null)
+            {
+                DrawXmaText(entry, details);
+            }
+            else
+            {
+                ImGui.Spacing();
+                if (DrawFoldHeader("Description", descriptionOpen, null))
+                    descriptionOpen = !descriptionOpen;
+                if (descriptionOpen)
+                    DrawXmaText(entry, details);
+            }
+        }
         else if (state.Installed is null && mod.Affects.Length > 0)
             ImGui.TextWrapped(OnlineCatalog.DisplayText(mod.Affects));
 
@@ -438,6 +502,7 @@ internal sealed partial class SorchaWindow
             : state.Active ? "Take it off"
             : state.Installed is not null ? "Preview on your character"
             : state.OpensOnSite || state.Versions || !state.CanFetch ? null
+            : IsPoseCard(entry) ? HasPoses(entry) ? "Pose your character" : "Download and pose"
             : entry.Downloaded ? "Install and preview" : "Download and preview";
         if (label is null)
         {
@@ -445,7 +510,7 @@ internal sealed partial class SorchaWindow
                 Util.OpenLink(entry.Mod.PageUrl);
             return;
         }
-        ImGui.BeginDisabled(state.Progress is not null || tryout is not null && state.Installed is null);
+        ImGui.BeginDisabled(state.Progress is not null || (IsPoseCard(entry) ? poseFetch is not null : tryout is not null && state.Installed is null));
         if (PrimaryButton(label, ButtonHeight.Row, ImGui.GetContentRegionAvail().X - HeightOf(ButtonHeight.Row) - ImGui.GetStyle().ItemSpacing.X))
             RunOnlineAction(entry);
         ImGui.EndDisabled();
@@ -544,11 +609,12 @@ internal sealed partial class SorchaWindow
         ImGui.PopStyleVar();
     }
 
-    private static bool FilterCombo(string id, string anyLabel, IReadOnlyList<string> values, ref string value, float width)
+    private bool FilterCombo(string id, string anyLabel, IReadOnlyList<string> values, ref string value, float width)
     {
         ImGui.SetNextItemWidth(width);
         if (!ImGui.BeginCombo(id, value.Length == 0 ? anyLabel : value))
             return false;
+        onlineFilterComboOpen = true;
         CloseOnEscape();
         var changed = false;
         if (ImGui.Selectable(anyLabel, value.Length == 0))

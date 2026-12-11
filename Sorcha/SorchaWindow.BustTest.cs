@@ -2,13 +2,14 @@ using System.Diagnostics;
 
 namespace Sorcha;
 
-// /sorcha test bust: shows bust sizes past 100 on a female body long enough to record (tools\Record-Sorcha.ps1 -Test
-// bust). It opens Character > Body, which shows the body without its outfit, makes the actor female if it is not (a
-// preview, like the Gender row), then holds bust size 100, the maximum (300), 100 and the maximum there with the slider on screen. Each size
-// goes through the slider's path (PreviewNative) and must hold to the end of its stop. The maximum must then hold through
-// a change to another race, which starts from the creator's defaults (KeepBustBoostBase). Exit puts
-// everything back. The real character shares the studio's Glamourer state, so sync pairs may see the female preset
-// for the test's 20 seconds, as with the presentation test.
+// /sorcha test bust: shows bust sizes and heights past 100 on a female body long enough to record
+// (tools\Record-Sorcha.ps1 -Test bust). It opens Character > Body, which shows the body without its outfit, makes the
+// actor female if it is not (a preview, like the Gender row), then holds bust size 100, the maximum (300), 100 and the
+// maximum, then height 150, 100 and the maximum (200), with the sliders on screen. Each size goes through the slider's
+// path (PreviewNative), and at each stop both sliders must still show their last size. Both maximums must then hold
+// through a change to another race, which starts from the creator's defaults (KeepBoostSizes). Exit puts everything
+// back. The real character shares the studio's Glamourer state, so sync pairs may see the female preset for the test's
+// 30 seconds, as with the presentation test.
 internal sealed partial class SorchaWindow
 {
     private enum BustTestStep
@@ -23,7 +24,11 @@ internal sealed partial class SorchaWindow
     private const int FemaleGender = 1;
     private static readonly TimeSpan BustTestHold = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan BustTestLimit = TimeSpan.FromSeconds(90);
-    private static readonly int[] BustTestStops = [100, BustBoost.Maximum, 100, BustBoost.Maximum];
+    private static readonly (SizeBoost Boost, int Size)[] BustTestStops =
+    [
+        (SizeBoost.Bust, 100), (SizeBoost.Bust, SizeBoost.Bust.Maximum), (SizeBoost.Bust, 100), (SizeBoost.Bust, SizeBoost.Bust.Maximum),
+        (SizeBoost.Height, 150), (SizeBoost.Height, 100), (SizeBoost.Height, SizeBoost.Height.Maximum),
+    ];
 
     private BustTestStep bustTestStep;
     private long bustTestStarted;
@@ -35,8 +40,8 @@ internal sealed partial class SorchaWindow
     {
         if (!CanStartTest("[Sorcha bust]", "bust"))
             return;
-        Trace("test.bust.start", true, $"Opening the studio to show bust sizes 100 and {BustBoost.Maximum} on a female body.");
-        chatGui.Print($"[Sorcha bust] Showing bust sizes 100 and {BustBoost.Maximum} in GPose for about 20 seconds.");
+        Trace("test.bust.start", true, $"Opening the studio to show bust sizes 100 and {SizeBoost.Bust.Maximum}, then heights 150, 100 and {SizeBoost.Height.Maximum}, on a female body.");
+        chatGui.Print("[Sorcha bust] Showing bust sizes and heights past 100 in GPose for about 30 seconds.");
         Open();
         bustTestStep = BustTestStep.WaitingForStudio;
         bustTestRaceChanged = false;
@@ -56,10 +61,11 @@ internal sealed partial class SorchaWindow
         switch (bustTestStep)
         {
             case BustTestStep.WaitingForStudio:
-                // The bust size mod is handed to Penumbra as the studio opens and arrives within about a second.
-                if (!brio.IsActive || studioSettledFrame == 0 || pluginInterface.UiBuilder.FrameCount < studioSettledFrame + 30 || BustMod is null)
+                // The boost mods are handed to Penumbra as the studio opens and arrive within about a second.
+                if (!brio.IsActive || studioSettledFrame == 0 || pluginInterface.UiBuilder.FrameCount < studioSettledFrame + 30
+                    || SizeBoost.All.Any(boost => BoostMod(boost) is null))
                     return;
-                OpenBustPage();
+                OpenBodyPage();
                 if (glamourer.ActorValue("Gender") != FemaleGender
                     && (glamourer.ControlsFor(ModCategory.Body).FirstOrDefault(control => control.Field == "Gender") is not { } gender
                         || !PreviewNative(gender, FemaleGender)))
@@ -74,21 +80,19 @@ internal sealed partial class SorchaWindow
             case BustTestStep.Holding:
                 if (Stopwatch.GetElapsedTime(bustTestStopStarted) < BustTestHold)
                     return;
-                var size = BustTestStops[bustTestStop];
-                if (BustControl() is not { } bust)
+                foreach (var boost in SizeBoost.All)
                 {
-                    FailBustTest("The female actor has no bust size control.");
-                    return;
+                    if (BustTestSize(boost) is { } held && !SizeHeld(boost, held, out var problem))
+                    {
+                        FailBustTest(problem);
+                        return;
+                    }
                 }
-                if (!BustSizeHeld(bust, size, out var problem))
-                {
-                    FailBustTest(problem);
-                    return;
-                }
+                var (stopBoost, size) = BustTestStops[bustTestStop];
                 if (bustTestRaceChanged)
-                    Trace("test.bust.race", true, $"Bust size {size} held for {BustTestHold.TotalSeconds:F0} s after a race change.");
+                    Trace("test.bust.race", true, $"Bust size {SizeBoost.Bust.Maximum} and height {SizeBoost.Height.Maximum} held for {BustTestHold.TotalSeconds:F0} s after a race change.");
                 else
-                    Trace($"test.bust.stop{bustTestStop + 1}-{size}", true, $"Bust size {size} held for {BustTestHold.TotalSeconds:F0} s on Character > Body.");
+                    Trace($"test.bust.stop{bustTestStop + 1}-{stopBoost.Name}{size}", true, $"{stopBoost.GroupName} {size} held for {BustTestHold.TotalSeconds:F0} s on Character > Body.");
                 if (bustTestStop + 1 < BustTestStops.Length)
                 {
                     NextBustTestStop();
@@ -114,7 +118,7 @@ internal sealed partial class SorchaWindow
             case BustTestStep.WaitingForExit:
                 if (isOpen || !IsSessionRestored || brio.IsGPosing)
                     return;
-                FinishBustTest(true, $"Bust sizes 100 and {BustBoost.Maximum} showed on the bare body under Character > Body, {BustBoost.Maximum} held through a race change, and the studio closed with everything restored.");
+                FinishBustTest(true, $"Bust sizes 100 and {SizeBoost.Bust.Maximum} and heights 150, 100 and {SizeBoost.Height.Maximum} showed on the bare body under Character > Body, both maximums held through a race change, and the studio closed with everything restored.");
                 break;
         }
     }
@@ -122,28 +126,39 @@ internal sealed partial class SorchaWindow
     private void NextBustTestStop()
     {
         bustTestStop++;
-        var size = BustTestStops[bustTestStop];
-        if (BustControl() is not { } bust || !PreviewNative(bust, size))
+        var (boost, size) = BustTestStops[bustTestStop];
+        if (glamourer.Control(boost.Field) is not { } control || !PreviewNative(control, size))
         {
-            FailBustTest($"Bust size {size} was not applied: {actionStatus}");
+            FailBustTest($"{boost.GroupName} {size} was not applied: {actionStatus}");
             return;
         }
         bustTestStopStarted = Stopwatch.GetTimestamp();
         bustTestStep = BustTestStep.Holding;
     }
 
-    private NativeControl? BustControl() => glamourer.ControlsFor(ModCategory.Body).FirstOrDefault(IsBustSize);
-
-    // A bust size is on the actor: within the creator's range as Glamourer's value with no bust size mod, past it as
-    // Glamourer's 100 with the mod's option for that size in the stack. Shared with the presentation test.
-    private bool BustSizeHeld(NativeControl bust, int size, out string problem)
+    // The boost's size at the latest stop that set it, or null before its first stop.
+    private int? BustTestSize(SizeBoost boost)
     {
-        var native = glamourer.ActorValue("BustSize");
-        var boost = preview.ActiveLayers.Select(BustBoost.Percent).FirstOrDefault(percent => percent is not null);
-        var expectedNative = Math.Min(size, BustBoost.CreatorMaximum);
-        var expectedBoost = size > BustBoost.CreatorMaximum ? size : (int?)null;
-        problem = native == expectedNative && boost == expectedBoost && NativeSliderValue(bust) == size ? string.Empty
-            : $"Bust size {size} did not hold (Glamourer reports {native}, bust size mod {boost?.ToString() ?? "off"}, slider {NativeSliderValue(bust)}).";
+        for (var stop = bustTestStop; stop >= 0; stop--)
+            if (BustTestStops[stop].Boost == boost)
+                return BustTestStops[stop].Size;
+        return null;
+    }
+
+    // A size is on the actor: within the creator's range as Glamourer's value with no boost mod, past it as the mod's
+    // option in the stack with Glamourer's value placing the size on its line, which the slider reads back (one Glamourer
+    // step can read a little over). Shared with the presentation test.
+    private bool SizeHeld(SizeBoost boost, int size, out string problem)
+    {
+        var native = glamourer.ActorValue(boost.Field);
+        var layer = BoostOption(boost);
+        var slider = glamourer.Control(boost.Field) is { } control ? NativeSliderValue(control) : (int?)null;
+        var past = size > SizeBoost.CreatorMaximum;
+        var expectedNative = boost.Native(size, boost.Maximum, ActorHeightRange());
+        var expectedLayer = past ? boost.Maximum : (int?)null;
+        var expectedSlider = past && expectedNative is { } placed ? boost.Shown(placed, boost.Maximum, ActorHeightRange()) : size;
+        problem = native == expectedNative && layer == expectedLayer && slider == expectedSlider ? string.Empty
+            : $"{boost.GroupName} {size} did not hold (Glamourer reports {native}, {boost.GroupName.ToLowerInvariant()} mod {layer?.ToString() ?? "off"}, slider {slider?.ToString() ?? "missing"}).";
         return problem.Length == 0;
     }
 

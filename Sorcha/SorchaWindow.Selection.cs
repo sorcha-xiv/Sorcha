@@ -21,6 +21,8 @@ internal sealed partial class SorchaWindow
     // Which selection the panel last showed, so a new one starts scrolled to the top on its first picture.
     private string detailsKey = string.Empty;
     private int detailsPicture;
+    // Whether an installed online card's Description fold is open (SorchaWindow.Online.cs); a new selection folds it.
+    private bool descriptionOpen;
     // The last frame the panel was drawn; /sorcha test arrival requires it.
     private ulong detailsDrawnFrame;
 
@@ -75,7 +77,10 @@ internal sealed partial class SorchaWindow
                 ImGuiP.GetCurrentWindow().Hidden = true;
             detailsDrawnFrame = pluginInterface.UiBuilder.FrameCount;
             var rowStart = ImGui.GetCursorPosX();
-            var titleWidth = ImGui.GetContentRegionAvail().X - HeightOf(ButtonHeight.Row) - ImGui.GetStyle().ItemSpacing.X;
+            // The body (StableScroll) always leaves a scrollbar's width free on the right; the title row leaves it too,
+            // so the close icon ends where the body's buttons end.
+            var titleWidth = ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ScrollbarSize - HeightOf(ButtonHeight.Row)
+                - ImGui.GetStyle().ItemSpacing.X;
             var title = FitText(selection.Title, titleWidth);
             ImGui.AlignTextToFramePadding();
             ImGui.TextColored(AccentGoldBright, title);
@@ -93,6 +98,7 @@ internal sealed partial class SorchaWindow
                     ImGui.SetScrollY(0);
                     detailsKey = selection.Key;
                     detailsPicture = 0;
+                    descriptionOpen = false;
                 }
                 ImGui.BeginDisabled(!CanEdit);
                 if (selection.Online is { } entry)

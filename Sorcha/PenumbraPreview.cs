@@ -99,6 +99,7 @@ internal sealed partial class PenumbraPreview
         addTemporaryMod = new AddTemporaryMod(pluginInterface);
         assignTemporaryCollection = new AssignTemporaryCollection(pluginInterface);
         deleteTemporaryCollection = new DeleteTemporaryCollection(pluginInterface);
+        getMetaManipulations = new GetMetaManipulations(pluginInterface);
         getCutsceneParent = new GetCutsceneParentIndex(pluginInterface);
         setCutsceneParent = new SetCutsceneParentIndex(pluginInterface);
         modAdded = ModAdded.Subscriber(pluginInterface, OnModAdded);
@@ -116,7 +117,7 @@ internal sealed partial class PenumbraPreview
     public string Status { get; private set; } = "Select Refresh to connect to Penumbra.";
 
     // The studio's stack, top first: the worn look's layers until the studio changes them (PenumbraPreview.Wear.cs), so
-    // its rows, Undo, Reset and Keep this look all work on the look being edited. Cancel brings the worn layers back.
+    // its rows, Undo, Undo every change and Keep this look all work on the look being edited. Cancel brings the worn layers back.
     public IReadOnlyList<RecipeLayer> ActiveLayers => activeCollectionId.HasValue ? activeLayers : wornLayers;
 
     public IReadOnlyDictionary<string, int>? VisibleFiles => visibleFiles;
@@ -490,6 +491,13 @@ internal sealed partial class PenumbraPreview
 
     // The single-choice groups whose options carry different animations (AnimationLayout.Parts), read like ReshapedBy.
     public IReadOnlyList<AnimationGroup> PartsOf(ModChoice mod) => FilesOf(mod).Layout.Parts;
+
+    // The choices that turn on a mod's first animations when its defaults turn on none (AnimationLayout.FirstAnimations).
+    public Dictionary<string, string[]> FirstAnimationsOf(ModChoice mod)
+    {
+        var files = FilesOf(mod);
+        return files.Layout.FirstAnimations(files.Defaults);
+    }
 
     // The texture game paths a mod replaces when textures are all it replaces (ModFiles.OnlyTextures), read like ReshapedBy.
     public IReadOnlyCollection<string> TexturesOf(ModChoice mod) => FilesOf(mod).OnlyTextures;

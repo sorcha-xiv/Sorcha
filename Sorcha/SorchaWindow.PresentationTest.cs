@@ -38,10 +38,10 @@ internal sealed partial class SorchaWindow
     private ModChoice? presentationGearMod;
     private SlotGear[] presentationGearBefore = [];
     private NativeItem? presentationTestItem;
-    // Bust sizes within the creator's range (Glamourer) and past it (the bust size mod, BustBoost), each held for a
+    // Bust sizes within the creator's range (Glamourer) and past it (the bust size mod, SizeBoost), each held for a
     // transition so a recording (tools\Record-Sorcha.ps1 -Test presentation) shows it; checked only when the identity
     // probe made the actor female.
-    private static readonly int[] PresentationBustSizes = [90, 200, BustBoost.Maximum];
+    private static readonly int[] PresentationBustSizes = [90, 200, SizeBoost.Bust.Maximum];
     private int presentationBustStep;
 
     public void StartPresentationTest()
@@ -276,7 +276,7 @@ internal sealed partial class SorchaWindow
 
                 var bust = glamourer.ControlsFor(ModCategory.Body).FirstOrDefault(IsBustSize);
                 // This step runs again after each bust size, which must still be on the actor a transition later.
-                if (presentationBustStep > 0 && !BustSizeHeld(bust!, PresentationBustSizes[presentationBustStep - 1], out var heldProblem))
+                if (presentationBustStep > 0 && !SizeHeld(SizeBoost.Bust, PresentationBustSizes[presentationBustStep - 1], out var heldProblem))
                 {
                     FailPresentationTest(heldProblem);
                     return;
@@ -284,7 +284,7 @@ internal sealed partial class SorchaWindow
                 if (presentationBustStep < PresentationBustSizes.Length && bust is not null)
                 {
                     // The bust size mod is handed to Penumbra as the studio opens and arrives within about a second.
-                    if (PresentationBustSizes[presentationBustStep] > BustBoost.CreatorMaximum && BustMod is null)
+                    if (PresentationBustSizes[presentationBustStep] > SizeBoost.CreatorMaximum && BoostMod(SizeBoost.Bust) is null)
                         return;
                     // Through the player's path (RunPreview), so each size is an undo step for the undo check below.
                     if (!PreviewNative(bust, PresentationBustSizes[presentationBustStep]))
@@ -297,7 +297,7 @@ internal sealed partial class SorchaWindow
                     return;
                 }
                 Trace("test.presentation.bust", true, presentationBustStep > 0
-                    ? $"Bust sizes {string.Join(", ", PresentationBustSizes)} applied and held: up to 100 through Glamourer, past it through the bust size mod's option with Glamourer at 100."
+                    ? $"Bust sizes {string.Join(", ", PresentationBustSizes)} applied and held: up to 100 through Glamourer, past it through the bust size mod's option with Glamourer's value placing the size."
                     : "Skipped: the probe's gender has no bust size.");
                 if (presentationBustStep == PresentationBustSizes.Length)
                 {
@@ -306,12 +306,12 @@ internal sealed partial class SorchaWindow
                         FailPresentationTest($"Undo failed after the last bust size: {actionStatus}");
                         return;
                     }
-                    if (!BustSizeHeld(bust!, PresentationBustSizes[^2], out var undoProblem))
+                    if (!SizeHeld(SizeBoost.Bust, PresentationBustSizes[^2], out var undoProblem))
                     {
                         FailPresentationTest($"Undo did not bring back bust size {PresentationBustSizes[^2]}: {undoProblem}");
                         return;
                     }
-                    if (!PreviewNative(bust!, BustBoost.CreatorMaximum) || preview.ActiveLayers.Any(BustBoost.IsLayer))
+                    if (!PreviewNative(bust!, SizeBoost.CreatorMaximum) || preview.ActiveLayers.Any(SizeBoost.Bust.IsLayer))
                     {
                         FailPresentationTest($"Bust size 100 did not take the bust size mod off: {actionStatus}");
                         return;

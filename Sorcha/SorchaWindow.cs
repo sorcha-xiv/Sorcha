@@ -1,4 +1,3 @@
-using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Keys;
 using Dalamud.Interface.Utility;
@@ -21,21 +20,6 @@ internal sealed partial class SorchaWindow
         Loading,
         Studio,
     }
-
-    // A plugin the studio cannot work without: its Dalamud internal name, the name players know and what Sorcha uses it
-    // for. All of them come from the Sea of Stars repository; the installer finds them once the player has added it.
-    private readonly record struct RequiredPlugin(string InternalName, string Name, string Reason);
-
-    private const string SeaOfStarsPage = "https://github.com/Ottermandias/SeaOfStars";
-
-    // In onboarding order. The studio opens only once all three are loaded: without Penumbra or Glamourer it would enter
-    // GPose and show every control disabled under one status line. Chat 2 is optional (UsesChatTwo).
-    private static readonly RequiredPlugin[] RequiredPlugins =
-    [
-        new("Penumbra", "Penumbra", "Shows the mods you try on your character, and installs the ones you pick."),
-        new("Glamourer", "Glamourer", "Changes your character's face, hair, body and gear while you try them."),
-        new("Brio", "Brio", "Controls FFXIV's existing GPose actor without creating a duplicate character."),
-    ];
 
     // selectedSection for the Saved looks page, which has no categories.
     private const int LooksSection = -1;
@@ -60,6 +44,7 @@ internal sealed partial class SorchaWindow
     private static readonly TimeSpan StartupFeedbackDelay = TimeSpan.FromSeconds(2);
 
     private readonly IDalamudPluginInterface pluginInterface;
+    private readonly IObjectTable objectTable;
     private readonly PenumbraPreview preview;
     private readonly GlamourerPreview glamourer;
     private readonly BrioPreview brio;
@@ -152,6 +137,7 @@ internal sealed partial class SorchaWindow
         IPluginLog log)
     {
         this.pluginInterface = pluginInterface;
+        this.objectTable = objectTable;
         this.preview = preview;
         this.glamourer = glamourer;
         this.brio = brio;
@@ -174,6 +160,9 @@ internal sealed partial class SorchaWindow
         dawntrailUpgrade = new DawntrailUpgrade(textureCodec, log);
         if (tryoutLedger.Problem.Length > 0)
             log.Warning("Sorcha starts with no removable tryouts: {Problem}", tryoutLedger.Problem);
+        posePlacements = new PosePlacements(pluginInterface.GetPluginConfigDirectory());
+        if (posePlacements.Problem.Length > 0)
+            log.Warning("Sorcha starts with every pose partner where its files put it: {Problem}", posePlacements.Problem);
         butt = new CustomizePlusButt(pluginInterface, log);
         wear = new RecipeWear(pluginInterface, objectTable, preview, butt, recipeStore, log);
         this.textureProvider = textureProvider;
@@ -202,12 +191,17 @@ internal sealed partial class SorchaWindow
         selectedCategory = 0;
         ResetModSelection();
         ResetEmotes();
+        ResetPoses();
+        CopyTargetLook();
+        // A session closed with its panels hidden had Chat 2 given back by ChatTwoBridge.Restore.
+        panelsHidden = false;
         ResetBareBody();
         ResetTattooFit();
         ClearUndo();
         discardThen = null;
         lookPictureDue = null;
         lookPicturesTaken.Clear();
+        DropPendingKeep();
         staleTattoos.Clear();
         FoldAllParts();
         ResetSlowPictures();
@@ -228,6 +222,9 @@ internal sealed partial class SorchaWindow
     public void Close()
     {
         CancelTryout();
+        CancelPoseFetch();
+        // A keep still waiting for the actor to settle is dropped: nothing was saved yet.
+        DropPendingKeep();
         if (!closeRequested)
         {
             transitionStartedAt = DateTime.UtcNow;
@@ -351,6 +348,7 @@ internal sealed partial class SorchaWindow
         AdvanceTryoutLedger();
         wear.Update(recipeStore.Recipes);
         brio.CompleteGposeExit();
+        brio.DespawnLeavingPartners();
         if (!RecipeBusy && requestedAction is { } action)
         {
             requestedAction = null;
@@ -381,6 +379,7 @@ internal sealed partial class SorchaWindow
         AdvanceEmoteTest();
         AdvanceAnimationTest();
         AdvancePairTest();
+        AdvanceCoupleTest();
         AdvanceBustTest();
         AdvanceEarsTest();
         AdvanceOutfitTest();
@@ -407,7 +406,9 @@ internal sealed partial class SorchaWindow
             gposeRefusal = string.Empty;
         if (!brio.IsGPosing && pluginInterface.UiBuilder.FrameCount >= nextConnectionAttemptFrame)
             RequestGpose();
-        else if (brio.IsGPosing && (!UsesChatTwo || chatTwo.EnsureVisible()) && !brio.IsActive && (!UsesChatTwo || ChatTwoStaysWithHud()))
+        // Hidden panels hide Chat 2 on purpose (SorchaWindow.HiddenPanels.cs): EnsureVisible would toggle it back over the
+        // capture and, once its attempts were spent, put the "Chat 2 stayed hidden" card over the studio.
+        else if (brio.IsGPosing && (!UsesChatTwo || panelsHidden || chatTwo.EnsureVisible()) && !brio.IsActive && (!UsesChatTwo || ChatTwoStaysWithHud()))
         {
             if (waitingForGpose)
             {
@@ -426,86 +427,17 @@ internal sealed partial class SorchaWindow
         brio.AdvanceCameraGlide();
         FollowStageCenter();
         AdvanceBareBody();
+        AdvanceKeepLook();
         AdvanceVisibleFiles();
         AdvanceTattooFit();
         AdvanceTryout();
         AdvanceArrivals();
-        EnsureBustMod();
+        EnsureBoostMods();
         KeepRecolorsOverBases();
         AdvanceLookPicture();
         KeepEmotePlaying();
+        AdvancePoses();
         KeepPartner();
-    }
-
-    // Chat 2 is optional. While it runs, the studio keeps it visible and places it in the left column; without it, or once
-    // the player pressed a Chat 2 card's Open without chat (for this session), the studio opens with no chat and leaves
-    // Chat 2 as the player had it: EnsureVisible may already have toggled it while the check ran (GPose hides it), so
-    // declining restores it at once. Restore still runs at every exit.
-    private bool chatTwoDeclined;
-
-    private bool UsesChatTwo => !chatTwoDeclined && chatTwo.IsAvailable;
-
-    // A Chat 2 card's Open without chat.
-    private void DeclineChatTwo()
-    {
-        chatTwoDeclined = true;
-        chatTwo.Restore();
-        Trace("chat2.declined", true, "Opening the studio without Chat 2 for this session.");
-    }
-
-    // Advances the session's Chat 2 check (ChatTwoHudCheck) and traces its result once. The actor connects only when Chat 2
-    // stays with the HUD hidden, or when the check has no answer; otherwise the onboarding card asks the player.
-    private bool ChatTwoStaysWithHud()
-    {
-        if (chatTwoHudCheck.Outcome != ChatTwoHudCheck.Result.Pending)
-            return chatTwoHudCheck.Outcome != ChatTwoHudCheck.Result.HidesWithHud;
-        var outcome = chatTwoHudCheck.Advance();
-        if (outcome == ChatTwoHudCheck.Result.Pending)
-            return false;
-        Trace("chat2.hud", outcome != ChatTwoHudCheck.Result.HidesWithHud, outcome switch
-        {
-            ChatTwoHudCheck.Result.Stays => "Chat 2 stays visible with the HUD hidden.",
-            ChatTwoHudCheck.Result.HidesWithHud => "Chat 2 hides with the HUD; asking the player to change its setting.",
-            _ => "Chat 2's window did not draw, so its HUD setting is unknown; opening as usual.",
-        });
-        return outcome != ChatTwoHudCheck.Result.HidesWithHud;
-    }
-
-    // The first required plugin that is not loaded, with its onboarding step (from 1) and whether it is installed at
-    // all; null when all are loaded. Worked out again only when the studio opens and when Dalamud reports a change to
-    // its active plugins: reading InstalledPlugins builds a wrapper for every installed plugin, and Update and the draw
-    // both ask every frame. While one is missing the onboarding card shows, and it is checked again every second, since
-    // installing a plugin without enabling it changes no active plugin.
-    private const ulong MissingPluginRecheckFrames = 60;
-    private (RequiredPlugin Plugin, int Step, bool Installed)? missingPlugin;
-    private volatile bool pluginsChanged = true;
-    private ulong missingPluginCheckedFrame;
-
-    // Dalamud may raise it off the framework thread; the next MissingPlugin call reads the plugins again.
-    private void OnActivePluginsChanged(IActivePluginsChangedEventArgs args) => pluginsChanged = true;
-
-    private (RequiredPlugin Plugin, int Step, bool Installed)? MissingPlugin()
-    {
-        var frame = pluginInterface.UiBuilder.FrameCount;
-        if (pluginsChanged || (missingPlugin is not null && frame >= missingPluginCheckedFrame + MissingPluginRecheckFrames))
-        {
-            pluginsChanged = false;
-            missingPluginCheckedFrame = frame;
-            missingPlugin = FindMissingPlugin();
-        }
-        return missingPlugin;
-    }
-
-    private (RequiredPlugin Plugin, int Step, bool Installed)? FindMissingPlugin()
-    {
-        var plugins = pluginInterface.InstalledPlugins.ToArray();
-        for (var index = 0; index < RequiredPlugins.Length; index++)
-        {
-            var name = RequiredPlugins[index].InternalName;
-            if (!plugins.Any(plugin => plugin.InternalName == name && plugin.IsLoaded))
-                return (RequiredPlugins[index], index + 1, plugins.Any(plugin => plugin.InternalName == name));
-        }
-        return null;
     }
 
     // Measures each layer's files on screen once the latest change has settled and the model is drawn again (a slow
@@ -546,12 +478,14 @@ internal sealed partial class SorchaWindow
         // Escape inside a text field only leaves the field; it must not end the session. With a dropdown or picker open
         // it closes that (StudioTheme.CloseOnEscape), and with a card's details open it closes them, like their close
         // icon; only the next Escape closes the studio. With the discard question asked it answers Keep editing
-        // (SorchaWindow.LookEditing.cs).
+        // (SorchaWindow.LookEditing.cs), and with the panels hidden for screenshots it shows them again.
         // The frame keeps drawing so the closing fade starts from the studio without a one-frame gap.
         if (ImGui.IsKeyPressed(ImGuiKey.Escape) && !ImGui.GetIO().WantTextInput
             && !ImGui.IsPopupOpen(string.Empty, ImGuiPopupFlags.AnyPopupId | ImGuiPopupFlags.AnyPopupLevel))
         {
-            if (ShownDetails() is not null)
+            if (panelsHidden)
+                ShowPanels();
+            else if (ShownDetails() is not null)
                 CloseSelection();
             else if (discardThen is not null)
                 discardThen = null;
@@ -573,6 +507,9 @@ internal sealed partial class SorchaWindow
             && ((!chatTwoVisible && chatTwo.NeedsPlayer) || chatTwoHudCheck.Outcome == ChatTwoHudCheck.Result.HidesWithHud);
         if (!closeRequested && (NeedsUseNotice || missing is not null || chatTwoNeedsPlayer))
         {
+            if (drawnView != StudioView.Onboarding)
+                Trace("view.onboarding", true, NeedsUseNotice ? "The use notice is not accepted." : missing is not null ? "A required plugin is missing."
+                    : $"Chat 2 needs the player (visible {chatTwoVisible}, HUD check {chatTwoHudCheck.Outcome}): {chatTwo.Status}");
             NoteView(StudioView.Onboarding);
             drewBlackOverlay = false;
             PushTheme(scale);
@@ -596,15 +533,20 @@ internal sealed partial class SorchaWindow
         stageCenterX = StageCenter(layout);
         DrawStage(viewport);
         PushTheme(scale);
-        if (UsesChatTwo)
-            chatTwo.ApplyStudioLayout(layout.Chat.Position, layout.Chat.Size);
-        // Before any panel, since the navigation panel's rows and the inspector's cards both open hover previews.
-        cardPanelArea = layout.Details;
-        navigationPanelArea = layout.Navigation;
-        DrawCategories(layout.Navigation.Position, layout.Navigation.Size, scale);
-        DrawInspector(layout.Inspector.Position, layout.Inspector.Size, scale);
-        DrawDetailsPanel(layout.Details, scale);
-        DrawFooter(layout.Actions.Position, layout.Actions.Size, scale);
+        if (panelsHidden)
+            DrawHiddenPanelsHint(viewport, scale);
+        else
+        {
+            if (UsesChatTwo)
+                chatTwo.ApplyStudioLayout(layout.Chat.Position, layout.Chat.Size);
+            // Before any panel, since the navigation panel's rows and the inspector's cards both open hover previews.
+            cardPanelArea = layout.Details;
+            navigationPanelArea = layout.Navigation;
+            DrawCategories(layout.Navigation.Position, layout.Navigation.Size, scale);
+            DrawInspector(layout.Inspector.Position, layout.Inspector.Size, scale);
+            DrawDetailsPanel(layout.Details, scale);
+            DrawFooter(layout.Actions.Position, layout.Actions.Size);
+        }
         PopTheme();
 
         var frame = pluginInterface.UiBuilder.FrameCount;
@@ -697,7 +639,7 @@ internal sealed partial class SorchaWindow
     {
         xmaSearch.Stop();
         xma.Stop();
-        if (partnerMod is not null || brio.Partner is not null)
+        if (partnerMod is not null || partnerPose is not null || brio.Partner is not null)
         {
             var partnerRemoved = RemovePartner();
             Trace("cleanup.partner", partnerRemoved, partnerRemoved ? "Partner removed." : "The partner or its collection remains.");
@@ -813,80 +755,5 @@ internal sealed partial class SorchaWindow
         optionsScroll.Forget();
         ResetModSelection();
         brio.Frame(CurrentCategory.CameraFrame, levelCamera);
-    }
-
-    // Cleanup redraws a previewed GPose actor: the new model stays hidden about 5 frames, then the game fades it in.
-    // Revealing right away shows it as a see-through ghost over the restored scene for about a third of a second,
-    // so the screen stays black until the model is shown and RedrawRevealFrames later, at most RevealWaitLimitFrames.
-    // Without a redraw (no previews, or Sorcha left GPose) the reveal starts at once.
-    private bool IsActorReadyForReveal()
-    {
-        var frame = pluginInterface.UiBuilder.FrameCount;
-        if (revealWaitStart == 0)
-        {
-            revealWaitStart = frame;
-            revealSawRedraw = false;
-            revealModelShown = 0;
-        }
-        var shown = brio.IsLocalActorModelShown();
-        if (shown == false)
-        {
-            revealSawRedraw = true;
-            revealModelShown = 0;
-        }
-        else if (revealSawRedraw && revealModelShown == 0)
-        {
-            revealModelShown = frame;
-        }
-
-        var ready = frame >= revealWaitStart + RevealWaitLimitFrames
-            || (shown != false && (!revealSawRedraw || frame >= revealModelShown + RedrawRevealFrames));
-        if (!ready)
-            return false;
-        if (revealSawRedraw)
-            log.Information("[Redraw] Exit reveal held {Frames} frame(s) for the redrawn actor.", frame - revealWaitStart);
-        revealWaitStart = 0;
-        return true;
-    }
-
-    private float? ExitFadeOpacity
-    {
-        get
-        {
-            if (exitFadeEndFrame == 0)
-                return null;
-            var frame = pluginInterface.UiBuilder.FrameCount;
-            return frame < exitFadeEndFrame ? (exitFadeEndFrame - frame) / (float)StudioTransitionFrames : 0f;
-        }
-    }
-
-    private void DrawBlackTransition(ImGuiViewportPtr viewport, float opacity, bool showStatus = false)
-    {
-        if (opacity <= 0f)
-            return;
-
-        var drawList = ImGui.GetForegroundDrawList(viewport);
-        drawList.AddRectFilled(
-            viewport.WorkPos,
-            viewport.WorkPos + viewport.WorkSize,
-            ImGui.GetColorU32(new Vector4(0f, 0f, 0f, Math.Clamp(opacity, 0f, 1f))));
-
-        if (!showStatus)
-            return;
-
-        // A refused GPose (crafting, a duty, a cutscene) would otherwise sit under "Preparing studio..." for good.
-        var status = closeRequested ? "Restoring your session..." : gposeRefusal.Length > 0 ? gposeRefusal : "Preparing studio...";
-        var hint = !closeRequested ? "Esc to exit" : brio.KeepsGpose ? "Returning to GPose" : "Leaving GPose";
-        var center = viewport.WorkPos + viewport.WorkSize / 2f;
-        var statusSize = ImGui.CalcTextSize(status);
-        var hintSize = ImGui.CalcTextSize(hint);
-        drawList.AddText(
-            new Vector2(center.X - statusSize.X / 2f, center.Y - statusSize.Y),
-            ImGui.GetColorU32(new Vector4(0.91f, 0.90f, 0.88f, 1f)),
-            status);
-        drawList.AddText(
-            new Vector2(center.X - hintSize.X / 2f, center.Y + hintSize.Y),
-            ImGui.GetColorU32(new Vector4(0.50f, 0.47f, 0.54f, 1f)),
-            hint);
     }
 }

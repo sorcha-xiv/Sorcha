@@ -7,7 +7,7 @@ namespace Sorcha;
 
 // How tall a button is; nothing else sets a button's height. Row is one frame (the font plus the theme's FramePadding
 // above and below), the height of the combos, sliders, text fields and row icons a button sits beside. Action adds
-// ActionPadding above and below, for a panel's main decision (the footer's Keep this look and Reset, an onboarding
+// ActionPadding above and below, for a panel's main decision (the footer's Keep this look and Exit, an onboarding
 // step's action) and the navigation sections.
 internal enum ButtonHeight
 {

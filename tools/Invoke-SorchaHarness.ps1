@@ -22,11 +22,17 @@ animation installs a generated emote mod that swaps two of the game's dances, pr
 plays the dance with the mod's animation, and deletes the mod again; it is not part of all yet. idle does the same for
 an idle mod that swaps standing pose 1 for pose 2.
 pair downloads XIV Mod Archive's Waltz Dance for Couples, previews it with Add partner and holds both dancers for
-about 12 seconds, then deletes the mod if it installed it; it downloads a real mod, so all leaves it out. parts does the
+about 12 seconds, then adds the partner again as a copy of the player with its mods (and of the player's target, if
+there is one) and requires each copy to load every mod file the copied character loads, to dance the other gender's
+part when it has the actor's gender, and to keep looping for 6 seconds, then deletes the mod if it installed it; it downloads a real mod, so all leaves it out. parts does the
 same with XIV Mod Archive's Making out, whose two parts are options of one group: the partner gets the other option.
 duet installs two generated mods with the game's own files, one replacing a dance and one a standing pose, and has the
 partner hold the second mod's pose beside the actor dancing from the first.
-bust shows bust sizes 100 and 300 on a female preset of the character, outfit hidden, for about 20 seconds, for recordings.
+couple downloads a couple pose from XIV Mod Archive's Poses (Seraya's Duo Pose Pack 1 unless -ModId names another),
+poses the actor with its first file and a partner with its second where the files place it, holds both for about 10
+seconds and checks that leaving Poses brings the standing idle back; it downloads a real mod, so all leaves it out.
+bust shows bust sizes 100 and 300, then heights 150, 100 and 200, on a female preset of the character, outfit hidden,
+for about 30 seconds, for recordings.
 xma loads XIV Mod Archive mod pages and downloads a real mod through Sorcha's browser, so all leaves it out and it
 gets at least 300 seconds (it may first wait for the browser and Cloudflare's check). heliosphere reads an XMA mod page
 that links to Heliosphere and builds that mod's package from Heliosphere in Sorcha's browser, so all leaves it out too.
@@ -39,6 +45,9 @@ hosts is a survey, not a check: it reads up to 80 XIV Mod Archive mod pages, one
 minutes), and counts where mods without a one-click file keep their downloads; all leaves it out.
 files writes every file Penumbra serves the real character, with the mod each comes from, to player-files.txt in
 Sorcha's config folder (what Penumbra's On-Screen tab shows); a diagnostic, so all leaves it out.
+clone is a survey for a partner cloned from a character on screen: for the player's target (or the player) it traces
+what Penumbra, Glamourer and Customize+ let Sorcha read, and whether the target is a Lightless pair, as counts and
+result codes only; all leaves it out.
 wear wears a test recipe (the tattoo fixture) on the real character, which Lightless pairs can see for about ten
 seconds, so all leaves it out; it also reports how many times Lightless pushed character data during the test.
 edit needs a saved look worn: it edits a copy of that look (Save as new, the discard question, Save to, Edit), which
@@ -54,15 +63,29 @@ with any loaded build, so tools\Record-Sorcha.ps1 uses it for before/after recor
 .PARAMETER TimeoutSeconds
 How long each check may take to report its final result; a check that needs longer (xma) gets its own minimum.
 
+.PARAMETER ModId
+With -Test pair, an XIV Mod Archive mod id to run the pair test on instead of the waltz (any couple emote or pose
+mod). With -Test couple, an XIV Mod Archive Pose mod id with at least two pose files.
+
+.PARAMETER Options
+With -Test couple and -ModId, what to try after the id (Sorcha's CoupleTestOptions):
+[<actor pose number> <partner pose number>] [place <side> <up> <forward> <turn> <height>] [view <degrees>]
+[hold <seconds>] [relook] (the partner comes back as a copy of the player after the hold, and is checked again).
+For example '3 2 place 0 0 0.45 180 1 view 90 hold 20'. Sorcha refuses anything else, and the run then times out.
+
 .PARAMETER WaitForReloadAfter
 A dalamud.log length captured before a Release build. The harness first waits until Dalamud logs that it
 finished reloading Sorcha after that point, so the checks run against the new build.
 #>
 param(
-    [ValidateSet('doctor', 'presentation', 'recipe', 'pose', 'open', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'dawntrail', 'ears', 'outfit', 'tattoo', 'xma', 'heliosphere', 'mega', 'drive', 'patreon', 'hosts', 'files', 'recolor', 'wear', 'edit', 'command', 'clothes', 'clothes2', 'emote', 'animation', 'idle', 'pair', 'parts', 'duet', 'bust', 'toggle', 'all')]
+    [ValidateSet('doctor', 'presentation', 'recipe', 'pose', 'open', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'dawntrail', 'ears', 'outfit', 'tattoo', 'xma', 'heliosphere', 'mega', 'drive', 'patreon', 'hosts', 'files', 'clone', 'height', 'recolor', 'wear', 'edit', 'command', 'clothes', 'clothes2', 'emote', 'animation', 'idle', 'pair', 'parts', 'duet', 'couple', 'bust', 'toggle', 'all')]
     [string]$Test = 'doctor',
     [ValidateRange(10, 600)]
     [int]$TimeoutSeconds = 120,
+    [ValidatePattern('^\d{1,9}$')]
+    [string]$ModId,
+    [ValidatePattern('^[a-z0-9 .\-]{1,160}$')]
+    [string]$Options,
     [long]$WaitForReloadAfter = -1
 )
 
@@ -100,6 +123,10 @@ $commands = [ordered]@{
     hosts        = @{ Command = '/sorcha test hosts'; Steps = 'test.hosts.'; Finish = 'test.hosts.finish'; MinimumTimeout = 600 }
     # Writes the files Penumbra serves the character to player-files.txt in Sorcha's config folder; a diagnostic, not a check.
     files        = @{ Command = '/sorcha test files'; Steps = 'test.files.'; Finish = 'test.files.finish' }
+    # Reads what a partner clone could copy from the player's target; a survey, not a check.
+    clone        = @{ Command = '/sorcha test clone'; Steps = 'test.clone.'; Finish = 'test.clone.finish' }
+    # Reads the head height CharacterHeight measures for the player and nearby players; a survey, not a check.
+    height       = @{ Command = '/sorcha test height'; Steps = 'test.height.'; Finish = 'test.height.finish' }
     # Needs Happy Crimmas Sweaters and [Yawn] Cropped Turtleneck, so it runs only by name.
     recolor      = @{ Command = '/sorcha test recolor'; Steps = 'test.recolor.'; Finish = 'test.recolor.finish' }
     # Waves first, which nearby players see, so it runs only by name: the studio must not loop the character's last emote.
@@ -114,7 +141,9 @@ $commands = [ordered]@{
     parts        = @{ Command = '/sorcha test parts'; Steps = 'test.pair.'; Finish = 'test.pair.finish'; MinimumTimeout = 300 }
     # Two generated mods (a dance, a standing pose; game files only), the partner on the second; it traces under test.pair too.
     duet         = @{ Command = '/sorcha test duet'; Steps = 'test.pair.'; Finish = 'test.pair.finish' }
-    # Holds each bust size for a few seconds so a recording shows it; the female preset reaches the real character's state.
+    # Downloads a couple pose from XIV Mod Archive through Sorcha's browser and adds a partner, so it runs only by name.
+    couple       = @{ Command = '/sorcha test couple'; Steps = 'test.couple.'; Finish = 'test.couple.finish'; MinimumTimeout = 300 }
+    # Holds each bust size and height for a few seconds so a recording shows it; the female preset reaches the real character's state.
     bust         = @{ Command = '/sorcha test bust'; Steps = 'test.bust.'; Finish = 'test.bust.finish' }
     wear         = @{ Command = '/sorcha test wear'; Steps = 'test.wear.'; Finish = 'test.wear.finish'; Observe = 'Pushing character data'; ObserveLabel = 'Lightless pushed character data' }
     # Wears a copy of the worn look on the real character for about a minute, so it runs only by name.
@@ -125,6 +154,18 @@ $commands = [ordered]@{
     clothes      = @{ Command = '/sorcha test clothes'; Steps = 'test.clothes.'; Finish = 'test.clothes.finish'; MinimumTimeout = 600 }
     clothes2     = @{ Command = '/sorcha test clothes 2'; Steps = 'test.clothes.'; Finish = 'test.clothes.finish'; MinimumTimeout = 600 }
     toggle       = @{ Command = '/sorcha'; Steps = 'session.'; Finish = @('session.open', 'session.close') }
+}
+if ($ModId) {
+    if ($Test -notin 'pair', 'couple') {
+        throw '-ModId works only with -Test pair or -Test couple.'
+    }
+    $commands[$Test].Command = "/sorcha test $Test $ModId"
+}
+if ($Options) {
+    if ($Test -ne 'couple' -or -not $ModId) {
+        throw '-Options works only with -Test couple and -ModId.'
+    }
+    $commands[$Test].Command += " $Options"
 }
 $all = @('doctor', 'presentation', 'recipe', 'pose', 'open', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'dawntrail', 'outfit')
 $traceLine = [regex]'\[Sorcha\] \[Trace \d+\] (?<step>.+?) (?<outcome>PASS|FAIL): (?<detail>.*)$'

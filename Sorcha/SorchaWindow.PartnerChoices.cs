@@ -1,11 +1,19 @@
+using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+using Newtonsoft.Json;
 using static Sorcha.StudioTheme;
 
 namespace Sorcha;
 
-// What the studio's partner plays (SorchaWindow.Partner.cs), chosen in the actor's emote mod's details. Every known
-// couple mod is one of these choices on the same path (Add partner, DressPartner with the chosen mod and options, both
-// motions started in one frame): the mod, the motion and the options.
+// What the studio's partner looks like and plays (SorchaWindow.Partner.cs), chosen in the actor's emote mod's details. A
+// pose's details offer the look and height only (SorchaWindow.Poses.cs).
+// Every known couple mod is one of these choices on the same path (Add partner, DressPartner with the chosen mod and
+// options, both motions started in one frame): the mod, the motion and the options.
+// - Partner looks like: the other gender, the actor with its mods, the player's target when the studio opened, or a saved
+//   look that kept its files; a pick brings a new partner. The target's copy can be saved as a partner look from there,
+//   so a friend can be the partner while offline.
+// - Partner height: the actor's or its own (SorchaWindow.PartnerHeight.cs); a pick rescales the partner on stage.
 // - Partner plays: an emote or idle pose of the actor's mod (such as two doze poses, one per partner), or of the other
 //   installed mods of the same XIV Mod Archive bundle (a couple bundle can install its two loops as two mods). A pick
 //   from the same mod only restarts both; a pick from another mod brings a new partner dressed from that mod
@@ -13,6 +21,9 @@ namespace Sorcha;
 // - For the partner: one dropdown per part group of the mod the partner plays from (AnimationLayout.Parts; XMA 90691's
 //   Partner 1 and Partner 2), its preview layer's option until the player picks another; a pick brings a new partner.
 // Without a pick the partner plays the actor's mod and emote, with the actor's options. Picks last the session.
+// The choices fold under one "Partner options" header, folded when a session starts: most emote mods are for one, and the
+// choices rarely change once set. While folded, the header names the choices that differ from their defaults, so a pick
+// is never hidden.
 internal sealed partial class SorchaWindow
 {
     // The mod the partner's animations come from and the emote or pose it plays. Poses share Emote row 0, so the motion
@@ -26,9 +37,12 @@ internal sealed partial class SorchaWindow
     // Mod directory -> the emotes and poses it replaces, until Penumbra's mod list changes; the details panel asks each frame.
     private readonly Dictionary<string, EmoteMotion[]> partnerMotions = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyList<ModChoice>? partnerMotionsSource;
+    // One fold for every mod's details, so opening it once serves a whole session of couple emotes.
+    private bool partnerOptionsOpen;
 
     private void ResetPartnerChoices()
     {
+        partnerOptionsOpen = false;
         partnerPicks.Clear();
         partnerParts.Clear();
         partnerMotions.Clear();
@@ -84,12 +98,127 @@ internal sealed partial class SorchaWindow
         return options;
     }
 
-    // Partner plays, then For the partner, under Play again and Add partner. siblings: the other installed mods of the
-    // online bundle the details panel shows (empty on an installed card).
+    // The Partner options header under Play again and Add partner, and while it is open the choices under it. siblings:
+    // the other installed mods of the online bundle the details panel shows (empty on an installed card).
     private void DrawPartnerChoices(ModChoice mod, EmoteMotion actorMotion, IReadOnlyList<ModChoice> siblings)
     {
+        ImGui.Spacing();
+        if (DrawFoldHeader("Partner options", partnerOptionsOpen, partnerOptionsOpen ? null : PartnerChoicesSummary(mod, actorMotion)))
+            partnerOptionsOpen = !partnerOptionsOpen;
+        if (!partnerOptionsOpen)
+            return;
+        DrawPartnerLook(HasPartnerFor(mod) ? () => AddPartner(mod) : null);
+        DrawPartnerHeight();
         DrawPartnerEmote(mod, actorMotion, siblings);
         DrawPartnerParts(mod, PartnerSourceMod(mod));
+    }
+
+    // A fold's header (Partner options, an installed online card's Description). The whole row is the button: the name at the row's left edge,
+    // in line with the panel's text and buttons, and the chevron centered in the row's right-hand icon column, under the
+    // panel's close icon. It brightens on hover instead of taking a highlight, which would leave the name flush against the
+    // highlight's edge. summary follows the name, muted and cut to fit. Returns whether it was clicked.
+    private static bool DrawFoldHeader(string name, bool open, string? summary)
+    {
+        var start = ImGui.GetCursorScreenPos();
+        var height = HeightOf(ButtonHeight.Row);
+        var size = new Vector2(MathF.Max(1f, ImGui.GetContentRegionAvail().X), height);
+        var clicked = ImGui.InvisibleButton($"##SorchaFold{name}", size);
+        var hovered = ImGui.IsItemHovered();
+        var draw = ImGui.GetWindowDrawList();
+        if (hovered)
+            ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+        var textColor = ImGui.GetColorU32(hovered ? ImGuiCol.Text : ImGuiCol.TextDisabled);
+        DrawIconCentered(draw, open ? FontAwesomeIcon.ChevronDown : FontAwesomeIcon.ChevronRight,
+            new Vector2(start.X + size.X - height / 2f, start.Y + height / 2f), textColor);
+        var y = start.Y + (height - ImGui.GetTextLineHeight()) / 2f;
+        draw.AddText(new Vector2(start.X, y), textColor, name);
+        if (summary is null)
+            return clicked;
+        var summaryX = start.X + ImGui.CalcTextSize(name).X + ImGui.GetStyle().ItemSpacing.X;
+        var room = start.X + size.X - height - summaryX;
+        if (room > 0f)
+            draw.AddText(new Vector2(summaryX, y), ImGui.GetColorU32(Muted), FitText(summary, room));
+        return clicked;
+    }
+
+    // The choices that differ from their defaults, in the order they are drawn, or null when none does. mod and
+    // actorMotion: the emote the partner plays beside, or null for a pose, which has no emote choices.
+    private string? PartnerChoicesSummary(ModChoice? mod, EmoteMotion? actorMotion)
+    {
+        string? summary = null;
+        void Add(string? choice)
+        {
+            if (choice is not null)
+                summary = summary is null ? choice : $"{summary}, {choice}";
+        }
+        Add(partnerLookChoice switch
+        {
+            PartnerLookChoice.Actor => "Copy of you",
+            PartnerLookChoice.Target => targetLook?.Name,
+            PartnerLookChoice.Saved => recipeStore.Recipes.FirstOrDefault(recipe => recipe.Id == partnerSavedLookId)?.Name,
+            _ => null,
+        });
+        if (partnerOwnHeight)
+            Add("own height");
+        if (mod is null || actorMotion is null)
+            return summary;
+        var source = PartnerSourceMod(mod);
+        if (ActivePick(mod.Directory) is { } pick && (pick.Motion.Loop != actorMotion.Loop || !IsSelectedMod(source.Directory, mod.Directory)))
+            Add(pick.Motion.Command);
+        if (partnerParts.GetValueOrDefault(source.Directory) is { } parts)
+            foreach (var option in parts.Values)
+                Add(option);
+        return summary;
+    }
+
+    // bringAgain: brings a new partner in the picked look, when a partner is on stage for these details; null otherwise.
+    private void DrawPartnerLook(Func<bool>? bringAgain)
+    {
+        ImGui.Spacing();
+        WrappedText(Muted, "Partner looks like");
+        string Label(PartnerLookChoice choice) => choice switch
+        {
+            PartnerLookChoice.Actor => "You, with your mods",
+            PartnerLookChoice.Target => targetLook is { } target ? $"{target.Name}, with their mods" : "Your target",
+            PartnerLookChoice.Saved => recipeStore.Recipes.FirstOrDefault(recipe => recipe.Id == partnerSavedLookId)?.Name ?? "A saved look",
+            _ => "You, as the other gender",
+        };
+        (PartnerLookChoice Choice, string? LookId)? picked = null;
+        var canSave = partnerLookChoice == PartnerLookChoice.Target && targetLook is not null;
+        ImGui.SetNextItemWidth(canSave ? -(HeightOf(ButtonHeight.Row) + ImGui.GetStyle().ItemSpacing.X) : -1);
+        if (ImGui.BeginCombo("##SorchaPartnerLook", Label(partnerLookChoice)))
+        {
+            CloseOnEscape();
+            foreach (var choice in (ReadOnlySpan<PartnerLookChoice>)[PartnerLookChoice.OtherGender, PartnerLookChoice.Actor, PartnerLookChoice.Target])
+                if ((choice != PartnerLookChoice.Target || targetLook is not null)
+                    && ImGui.Selectable(Label(choice), choice == partnerLookChoice) && choice != partnerLookChoice)
+                    picked = (choice, null);
+            // Saved looks kept before looks recorded their files cannot dress the partner; saving one again adds them.
+            foreach (var recipe in recipeStore.Recipes.Where(recipe => recipe.Partner is not null))
+            {
+                var current = partnerLookChoice == PartnerLookChoice.Saved && partnerSavedLookId == recipe.Id;
+                ImGui.PushID(recipe.Id);
+                if (ImGui.Selectable(recipe.Name, current) && !current)
+                    picked = (PartnerLookChoice.Saved, recipe.Id);
+                ImGui.PopID();
+            }
+            ImGui.EndCombo();
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("To copy someone, target them before opening the studio.\nYour saved looks are here once kept or saved again.");
+        if (canSave)
+        {
+            ImGui.SameLine(0, ImGui.GetStyle().ItemSpacing.X);
+            if (IconButton(FontAwesomeIcon.Save, "Save this look for when they are offline. It keeps the paths to their files, so it lasts as long as those files stay on your PC.")
+                && targetLook is { } target
+                && QueueRecipeIo(() => recipeStore.SavePartnerLook(target.Name, target.State.ToString(Formatting.None), target.ToSaved())))
+                Trace("partner.look.saved", true, $"A copied look was saved for the partner with {target.Files.Count} files.");
+        }
+        if (picked is not { } pick)
+            return;
+        partnerLookChoice = pick.Choice;
+        partnerSavedLookId = pick.LookId;
+        bringAgain?.Invoke();
     }
 
     private void DrawPartnerEmote(ModChoice mod, EmoteMotion actorMotion, IReadOnlyList<ModChoice> siblings)

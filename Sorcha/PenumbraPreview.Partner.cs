@@ -9,7 +9,9 @@ namespace Sorcha;
 // partner plays from, resolved from its meta.json for the partner's choices (AnimationLayout.Files). That mod may not be
 // on the studio actor at all (the other mod of a couple split in two), so nothing is copied from what Penumbra serves
 // the actor. Temporary collections start empty and inherit nothing, so the partner shows the game's own models with
-// the mod's animations, and none of the player's collections changes. Brio's clone first counts
+// the mod's animations, or a copied character's files and meta under them (PartnerLook), and none of the player's
+// collections changes. A pose's partner (DressPosePartner) gets the copied look alone: Brio holds its pose. Brio's clone
+// first counts
 // as a copy of the player in Penumbra's cutscene table (the copy's parent); a copy resolves to its parent's collection
 // and Glamourer identity, so the partner is cut loose from it (parent -1) before anything is assigned. Release deletes
 // the collection, which also ends its assignment.
@@ -22,6 +24,7 @@ internal sealed partial class PenumbraPreview
     private readonly AddTemporaryMod addTemporaryMod;
     private readonly AssignTemporaryCollection assignTemporaryCollection;
     private readonly DeleteTemporaryCollection deleteTemporaryCollection;
+    private readonly GetMetaManipulations getMetaManipulations;
     private readonly GetCutsceneParentIndex getCutsceneParent;
     private readonly SetCutsceneParentIndex setCutsceneParent;
     private Guid? partnerCollection;
@@ -42,36 +45,67 @@ internal sealed partial class PenumbraPreview
             return result == PenumbraApiEc.Success;
         }, false, "detach the partner from the player");
 
+    // The files any character is served now and its collection's meta, for PartnerLook; null when Penumbra has none.
+    public (Dictionary<string, string> Files, string Meta)? CopyLook(int objectIndex)
+        => Guarded<(Dictionary<string, string>, string)?>(
+            () => getResourcePaths.Invoke((ushort)objectIndex) is [{ } served]
+                ? (PartnerLook.Redirects(served), getMetaManipulations.Invoke(objectIndex))
+                : null,
+            null, "copy a character's files");
+
     // How many animation files the partner got from the mod, or 0 when Penumbra refused or the choices give none (options
     // that change no animation, or a part of Off). choices: option group -> enabled options; others take their defaults.
-    // Redraws the partner.
-    public int DressPartner(int partnerIndex, ModChoice mod, IReadOnlyDictionary<string, string[]> choices)
+    // look: a copied character's files and meta, under the mod's animations. otherGendersPart: the partner has the actor's
+    // gender, so it gets the other gender's animations (AnimationLayout.OtherGendersPart). Redraws the partner.
+    public int DressPartner(int partnerIndex, ModChoice mod, IReadOnlyDictionary<string, string[]> choices, PartnerLook? look, bool otherGendersPart)
         => Guarded(() =>
         {
             ReleasePartner();
             var files = FilesOf(mod);
-            var redirects = FolderOf(mod.Directory) is { } folder
+            var animations = FolderOf(mod.Directory) is { } folder
                 ? files.Layout.Files(choices, files.Defaults, folder)
                 : new Dictionary<string, string>(StringComparer.Ordinal);
-            if (redirects.Count == 0)
+            if (animations.Count == 0)
             {
                 log.Warning("The partner's choices give it none of the mod's animation files.");
                 return 0;
             }
-            if (createTemporaryCollection.Invoke(PartnerIdentity, PartnerCollectionName, out var collection) != PenumbraApiEc.Success)
-                return 0;
-            partnerCollection = collection;
-            var assigned = assignTemporaryCollection.Invoke(collection, partnerIndex, forceAssignment: true);
-            var added = addTemporaryMod.Invoke(PartnerCollectionName, collection, redirects, string.Empty, 0);
-            if (assigned != PenumbraApiEc.Success || added != PenumbraApiEc.Success)
-            {
-                log.Warning("Penumbra refused the partner's collection (assign {Assigned}, files {Added}).", assigned, added);
-                ReleasePartner();
-                return 0;
-            }
-            redrawObject.Invoke(partnerIndex, RedrawType.Redraw);
-            return redirects.Count;
+            if (otherGendersPart)
+                animations = AnimationLayout.OtherGendersPart(animations);
+            return GivePartner(partnerIndex, animations, look) ? animations.Count : 0;
         }, 0, "give the partner its mod");
+
+    // A pose's partner: its own collection with a copied character's files and meta, or empty for the game's own models.
+    // False when Penumbra refused. Redraws the partner.
+    public bool DressPosePartner(int partnerIndex, PartnerLook? look)
+        => Guarded(() =>
+        {
+            ReleasePartner();
+            return GivePartner(partnerIndex, new Dictionary<string, string>(StringComparer.Ordinal), look);
+        }, false, "give the partner its own collection");
+
+    // The partner's collection with the animations over the look's files; nothing is added when both are empty.
+    private bool GivePartner(int partnerIndex, IReadOnlyDictionary<string, string> animations, PartnerLook? look)
+    {
+        var redirects = new Dictionary<string, string>(look?.Files ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
+        foreach (var (gamePath, file) in animations)
+            redirects[gamePath] = file;
+        var meta = look?.Meta ?? string.Empty;
+        if (createTemporaryCollection.Invoke(PartnerIdentity, PartnerCollectionName, out var collection) != PenumbraApiEc.Success)
+            return false;
+        partnerCollection = collection;
+        var assigned = assignTemporaryCollection.Invoke(collection, partnerIndex, forceAssignment: true);
+        var added = redirects.Count == 0 && meta.Length == 0 ? PenumbraApiEc.Success
+            : addTemporaryMod.Invoke(PartnerCollectionName, collection, redirects, meta, 0);
+        if (assigned != PenumbraApiEc.Success || added != PenumbraApiEc.Success)
+        {
+            log.Warning("Penumbra refused the partner's collection (assign {Assigned}, files {Added}).", assigned, added);
+            ReleasePartner();
+            return false;
+        }
+        redrawObject.Invoke(partnerIndex, RedrawType.Redraw);
+        return true;
+    }
 
     // Deletes the partner's collection; true when none is left.
     public bool ReleasePartner()

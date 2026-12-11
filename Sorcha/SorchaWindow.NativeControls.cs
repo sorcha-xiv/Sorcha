@@ -13,14 +13,11 @@ namespace Sorcha;
 // (SorchaWindow.GameItems.cs).
 internal sealed partial class SorchaWindow
 {
-    // The slider being dragged, and the value it shows when it previews only on release (SliderPreviewsOnRelease).
+    // The slider being dragged and the value under the pointer. While held, the slider shows that value rather than the
+    // one applied: a size past 100 lands on the nearest Glamourer step (SizeBoost.Native), which can read one or two
+    // over, and a slider shown at the applied value would move under a still pointer and preview again every frame.
     private string? draggedSlider;
     private int? heldSliderValue;
-
-    // A bust size change redraws the actor, so previewing every step of a drag would make the character blink over and
-    // over; it previews once, when the slider is let go. Butt size too: each step would replace Customize+'s
-    // profile. Height and the others change without a redraw and follow the drag.
-    private static bool SliderPreviewsOnRelease(NativeControl control) => IsBustSize(control) || IsButtSize(control);
 
     private static int NativeSliderMinimum(NativeControl control) => IsButtSize(control) ? ButtSize.Minimum : 0;
 
@@ -119,6 +116,8 @@ internal sealed partial class SorchaWindow
         ImGui.Dummy(size);
     }
 
+    // Every slider follows the drag, previewing each value it passes: Glamourer changes these without a redraw, Customize+
+    // applies a new butt profile at once, and a size past 100 changes Penumbra (and redraws) only as the drag crosses 100.
     // A drag is one undo step: its first change pushes the step and the later ones join it. Laid out like a picker row,
     // the name on the left and the value on the right. The row is one frame drawn here; the slider is only its middle,
     // from nameColumn to the value's room, with a transparent frame, so its grab never covers the name or the value.
@@ -156,23 +155,16 @@ internal sealed partial class SorchaWindow
         draw.AddText(new Vector2(start.X + size.X - padding.X - ImGui.CalcTextSize(shownValue).X, textY), ImGui.GetColorU32(Muted), shownValue);
         if (changed)
         {
-            var continuing = draggedSlider == control.Field;
+            joinUndoStep = draggedSlider == control.Field;
             draggedSlider = control.Field;
-            if (SliderPreviewsOnRelease(control))
-                heldSliderValue = IsBustSize(control) ? BustBoost.Snap(value) : value;
-            else
-            {
-                joinUndoStep = continuing;
-                PreviewNative(control, value);
-            }
+            heldSliderValue = value;
+            PreviewNative(control, value);
         }
-        if (!deactivated || draggedSlider != control.Field)
-            return;
-        var held = heldSliderValue;
-        draggedSlider = null;
-        heldSliderValue = null;
-        if (held is { } released && released != NativeSliderValue(control))
-            PreviewNative(control, released);
+        if (deactivated && draggedSlider == control.Field)
+        {
+            draggedSlider = null;
+            heldSliderValue = null;
+        }
     }
 
     // A face sculpt is made for one face preset, and a hair mod Penumbra could not tie to a hairstyle for one hairstyle.
@@ -271,8 +263,8 @@ internal sealed partial class SorchaWindow
     // A new hairstyle takes every hair mod off but keep.
     private bool PreviewNative(NativeControl control, int value, ModChoice? keep = null)
     {
-        if (IsBustSize(control))
-            return PreviewBustSize(control, value);
+        if (BoostFor(control) is { } boost)
+            return PreviewBoosted(control, boost, value);
         if (IsButtSize(control))
             return PreviewButtSize(value);
         var status = string.Empty;
@@ -289,7 +281,8 @@ internal sealed partial class SorchaWindow
                     return false;
                 }
             }
-            var applied = glamourer.Preview(control, value) && (control.Field is not ("Race" or "Gender") || KeepBustBoostBase());
+            var sizes = control.Field is "Race" or "Gender" ? BoostSizes() : null;
+            var applied = glamourer.Preview(control, value) && (sizes is null || KeepBoostSizes(sizes));
             status = glamourer.Status;
             return applied;
         }, () => status);

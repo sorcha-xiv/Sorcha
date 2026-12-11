@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using static Sorcha.StudioTheme;
@@ -10,19 +9,24 @@ namespace Sorcha;
 // the way Saved looks' Wear does (WearSavedLook), minus the studio. While the studio is open the command is refused:
 // wearing would drop the studio's unsaved changes without the question the studio asks first (ConfirmDiscard).
 //
-// Saved looks lists each look's command under the looks, with a copy icon for a macro, then /sorcha takeoff. A row holds the look's full name rather than its shortest unique
-// start, so a macro keeps working after a look starting the same way is saved. A name another look shares wears
-// neither (LookByName), so that row is in the warning color and its tooltip says to rename one.
+// Saved looks gives each look a copy icon beside its rename icon; its tooltip shows the command, which keeps the row to
+// one line. /sorcha takeoff is left out of the list to keep it clean. The command holds the look's full name rather than
+// its shortest unique start, so a macro keeps working after a look starting the same way is saved. A name another look
+// shares wears neither (LookByName), so that icon is in the warning color and its tooltip says to rename one.
 //
 // /sorcha test command checks it synchronously: a name that fits no look must change nothing, and the worn look's own
 // name in capitals must wear it again with its mods still set. It needs a look worn, so the harness's all leaves it out.
 internal sealed partial class SorchaWindow
 {
-    private const string TakeOffCommand = "/sorcha takeoff";
     // How long a copy icon shows its check after a click.
     private static readonly TimeSpan CopiedShown = TimeSpan.FromSeconds(1.5);
 
-    private sealed record WearCommandRow(string Command, bool Ambiguous);
+    private sealed record WearCommandRow(string Command, bool Ambiguous)
+    {
+        public string Tooltip { get; } = Ambiguous
+            ? $"{Command}\n\nAnother look has this name, so the command wears neither. Rename one of them."
+            : $"{Command}\n\nCopy it for chat or a game macro: it wears this look while Sorcha is closed.";
+    }
 
     // Made again only when the looks list is replaced (RecipeStore.Recipes, or the order shown during a drag or rename),
     // since the page draws every frame and finding an ambiguous name compares every look.
@@ -31,50 +35,29 @@ internal sealed partial class SorchaWindow
     private string copiedCommand = string.Empty;
     private long copiedAt;
 
-    private void DrawWearCommands(IReadOnlyList<AppearanceRecipe> looks)
+    // One row per look, in the order shown.
+    private WearCommandRow[] WearCommandRowsFor(IReadOnlyList<AppearanceRecipe> looks)
     {
         if (!ReferenceEquals(wearCommandLooks, looks))
         {
             wearCommandLooks = looks;
             wearCommandRows = [.. looks.Select(look => new WearCommandRow($"/sorcha wear {look.Name}", LookByName.Find(looks, look.Name).Look?.Id != look.Id))];
         }
-
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.Spacing();
-        ImGui.TextDisabled("Chat and macros");
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Type a command in chat or put it in a game macro to switch looks while Sorcha is closed.\nCase does not matter, and the start of a name is enough while no other look starts the same way.");
-        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(ImGui.GetStyle().ItemSpacing.X, RowGap));
-        foreach (var row in wearCommandRows)
-            DrawCommandRow(row.Command, row.Ambiguous ? "Another look has this name, so the command wears neither. Rename one of them." : null);
-        DrawCommandRow(TakeOffCommand, null);
-        ImGui.PopStyleVar();
+        return wearCommandRows;
     }
 
-    // The command, cut to fit, and a copy icon at the row's right that shows a check for a moment once copied.
-    private void DrawCommandRow(string command, string? problem)
+    // The copy icon at the cursor, which shows a check for a moment once copied. Its tooltips are made once per command
+    // (WearCommandRow), since the page draws every frame.
+    private void DrawLookCommand(WearCommandRow row)
     {
-        ImGui.PushID(command);
-        var rowHeight = HeightOf(ButtonHeight.Row);
-        var spacing = ImGui.GetStyle().ItemSpacing.X;
-        var left = ImGui.GetCursorPosX();
-        var width = MathF.Max(1f, ImGui.GetContentRegionAvail().X - rowHeight - spacing);
-        var text = FitText(command, width);
-        ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(problem is null ? ImGui.GetStyle().Colors[(int)ImGuiCol.Text] : Warning, text);
-        if (ImGui.IsItemHovered() && (problem is not null || text != command))
-            ImGui.SetTooltip(string.Join("\n", new[] { text == command ? null : command, problem }.OfType<string>()));
-
-        ImGui.SameLine(left + width + spacing);
-        var copied = copiedCommand == command && Stopwatch.GetElapsedTime(copiedAt) < CopiedShown;
-        if (IconButton(copied ? FontAwesomeIcon.Check : FontAwesomeIcon.Copy, copied ? "Copied" : "Copy for a macro", copied ? Success : null))
+        var copied = copiedCommand == row.Command && Stopwatch.GetElapsedTime(copiedAt) < CopiedShown;
+        var tooltip = copied ? "Copied" : row.Tooltip;
+        if (IconButton(copied ? FontAwesomeIcon.Check : FontAwesomeIcon.Copy, tooltip, copied ? Success : row.Ambiguous ? Warning : null))
         {
-            ImGui.SetClipboardText(command);
-            copiedCommand = command;
+            ImGui.SetClipboardText(row.Command);
+            copiedCommand = row.Command;
             copiedAt = Stopwatch.GetTimestamp();
         }
-        ImGui.PopID();
     }
 
     public void WearLookByCommand(string typed)

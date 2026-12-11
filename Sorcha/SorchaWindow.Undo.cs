@@ -5,7 +5,7 @@ namespace Sorcha;
 // Undo one step. Every change goes through RunPreview, which captures the actor's Glamourer state, the mod layers and
 // the butt size before it runs; a change that succeeds pushes that capture here, and Undo puts the newest one back. A
 // slider drag is one step (joinUndoStep). The history covers one studio start state: it is cleared when the session
-// opens, by Reset, and when a look is worn or taken off (ChangeWorn), since an older step would bring the old look back
+// opens, by Undo every change, and when a look is worn or taken off (ChangeWorn), since an older step would bring the old look back
 // over the worn one. Penumbra mods deleted since a step are left out of its layers rather than failing the whole undo.
 internal sealed partial class SorchaWindow
 {

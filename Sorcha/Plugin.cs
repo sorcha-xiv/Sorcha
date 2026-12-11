@@ -92,6 +92,8 @@ public sealed class Plugin : IDalamudPlugin
             ("patreon", window.StartPatreonTest),
             ("hosts", window.StartHostSurveyTest),
             ("files", window.StartFilesTest),
+            ("clone", window.StartCloneTest),
+            ("height", window.StartHeightTest),
             ("recolor", window.StartRecolorTest),
             ("clothes", window.StartClothesTest),
             ("clothes 2", () => window.StartClothesTest(2)),
@@ -101,6 +103,7 @@ public sealed class Plugin : IDalamudPlugin
             ("pair", window.StartPairTest),
             ("parts", window.StartPartsTest),
             ("duet", window.StartDuetTest),
+            ("couple", window.StartCoupleTest),
             ("bust", window.StartBustTest),
         ];
         PluginInterface.UiBuilder.DisableGposeUiHide = true;
@@ -187,10 +190,20 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
-    // "test" alone is the presentation test.
+    // "test" alone is the presentation test; "pair <XIV Mod Archive id>" runs the pair test on that mod, and
+    // "couple <XIV Mod Archive id> [...]" the couple test with the options CoupleTestOptions reads.
     private Action? FindTest(string name)
     {
         name = name.Length == 0 ? "presentation" : name;
+        if (ModIdAfter(name, "pair ") is { } pairModId)
+            return () => window.StartPairTest(pairModId);
+        if (name.StartsWith("couple ", StringComparison.Ordinal) && CoupleTestOptions.Parse(name["couple ".Length..]) is { } coupleOptions)
+            return () => window.StartCoupleTest(coupleOptions);
         return tests.FirstOrDefault(test => test.Name == name).Start;
     }
+
+    private static string? ModIdAfter(string name, string prefix)
+        => name.StartsWith(prefix, StringComparison.Ordinal) && name[prefix.Length..].Trim() is { Length: > 0 and <= 9 } modId && modId.All(char.IsAsciiDigit)
+            ? modId
+            : null;
 }

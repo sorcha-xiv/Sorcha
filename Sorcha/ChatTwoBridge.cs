@@ -128,6 +128,24 @@ internal sealed class ChatTwoBridge
         Status = "Retrying Chat 2 visibility...";
     }
 
+    // Hides Chat 2 while the studio's panels are hidden for screenshots, and shows it again with them, through Chat 2's own
+    // commands. Restore still gives back the visibility the player had before the session.
+    // In GPose, Chat 2's "show" only clears the player's hide: with "Hide during cutscenes" on, Chat 2 hides itself again and
+    // only a toggle overrides that (HideStateHelper, Chat 2 1.41.2.0). So the show gives EnsureVisible fresh toggle attempts
+    // (the session's first ones were spent bringing Chat 2 into GPose) and waits before the first: Chat 2 takes the show a
+    // frame or more later, and a toggle sent sooner hid it again. Without both, showing the panels put the "Chat 2 stayed
+    // hidden" card over the studio.
+    public void SetShownForCaptures(bool shown)
+    {
+        lastVisibility = null;
+        toggleAttempts = 0;
+        nextVisibilityAttempt = DateTime.UtcNow.AddMilliseconds(500);
+        if (commandManager.ProcessCommand(shown ? "/chat2 show" : "/chat2 hide"))
+            changedVisibility = true;
+        else
+            log.Warning("Chat 2 did not take its {Command} command.", shown ? "show" : "hide");
+    }
+
     // Opens or closes Chat 2's settings window; false when Chat 2 did not take the command.
     public bool ToggleSettings() => commandManager.ProcessCommand(SettingsCommand);
 

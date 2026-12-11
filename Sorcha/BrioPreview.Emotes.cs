@@ -46,7 +46,7 @@ internal sealed partial class BrioPreview
         character->Timeline.TimelineSequencer.PlayTimeline(IdleTimeline, null);
     }
 
-    private static unsafe ushort? RaceSexId(IGameObject target)
+    internal static unsafe ushort? RaceSexId(IGameObject target)
     {
         if (target.Address == 0)
             return null;

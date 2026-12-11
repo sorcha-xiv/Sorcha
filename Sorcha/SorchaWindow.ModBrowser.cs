@@ -434,7 +434,7 @@ internal sealed partial class SorchaWindow
             LookName([]) != string.Empty ||
             LookName([new("a", " Hair ", true, []), new("b", "Off", false, [])]) != "Hair" ||
             LookName([new("a", "Hair", true, []), new("b", "Tattoo", true, [])]) != "Hair + Tattoo" ||
-            LookName([new("a", "Hair", true, []), new("b", BustBoost.ModName, true, [])]) != "Hair" ||
+            LookName([new("a", "Hair", true, []), new("b", SizeBoost.Bust.ModName, true, []), new("c", SizeBoost.Height.ModName, true, [])]) != "Hair" ||
             LookName([new("a", "Hair", true, []), new("b", "Tattoo", true, []), new("c", "Ears", true, [])]) != "Hair + 2 more" ||
             CopyName("Hair + 2 more") != "Hair + 2 more copy" ||
             CopyName(new string('a', RecipeStore.MaxNameLength)) != new string('a', RecipeStore.MaxNameLength - 5) + " copy" ||
@@ -496,10 +496,16 @@ internal sealed partial class SorchaWindow
         if (layer is not null)
             foreach (var option in layer.Options)
                 selectedOptions[option.Key] = new HashSet<string>(option.Value, StringComparer.Ordinal);
-        else if (mod.EmoteIds.Length > 0)
-            foreach (var (group, options) in EmoteAudio.TurnOn(modOptionGroups.Select(group => new EmoteAudio.Group(group.Name,
-                group.Type == Penumbra.Api.Enums.GroupType.Single, group.Options, modOptionDefaults.GetValueOrDefault(group.Name) ?? []))))
-                selectedOptions[group] = new HashSet<string>(options, StringComparer.Ordinal);
+        else if ((mod.Categories & ModCategory.Emotes) != 0)
+        {
+            if (mod.EmoteIds.Length > 0)
+                foreach (var (group, options) in EmoteAudio.TurnOn(modOptionGroups.Select(group => new EmoteAudio.Group(group.Name,
+                    group.Type == Penumbra.Api.Enums.GroupType.Single, group.Options, modOptionDefaults.GetValueOrDefault(group.Name) ?? []))))
+                    selectedOptions[group] = new HashSet<string>(options, StringComparer.Ordinal);
+            // An emote mod whose defaults turn on none of its animations would preview the game's own emote.
+            foreach (var (group, options) in preview.FirstAnimationsOf(mod))
+                selectedOptions.TryAdd(group, new HashSet<string>(options, StringComparer.Ordinal));
+        }
         LoadModGear(mod);
     }
 

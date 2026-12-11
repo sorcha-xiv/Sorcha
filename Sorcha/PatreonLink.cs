@@ -8,8 +8,7 @@ namespace Sorcha;
 // source is removed.
 //
 // Forms read: https://www.patreon.com/posts/<slug>-<id> and /posts/<id>, and the same under a creator's name,
-// /<creator>/posts/<slug>-<id>, which is the address Patreon itself now gives a post (its API's url, 2026-12-09: post
-// 173996693 on /LStudioStore/posts/), also on patreon.com, any query. A creator's page names no post, so it is not
+// /<creator>/posts/<slug>-<id>, which is the address Patreon's API gives a post, also on patreon.com, any query. A creator's page names no post, so it is not
 // read. Address writes https://www.patreon.com/posts/<id>, with #media-<media id> when it names one attachment of the
 // post. Post links are public and carry no key, but the download addresses the post
 // gives are signed and are never logged or kept.

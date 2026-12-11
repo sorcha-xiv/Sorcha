@@ -2,8 +2,10 @@ using Dalamud.Interface;
 
 namespace Sorcha;
 
-// ShowsBareBody: the part is judged on the skin, so the studio hides the outfit while it is open (SorchaWindow.BareBody.cs).
-internal sealed record AppearanceCategory(string Name, ModCategory Category, CameraFrame CameraFrame, bool ShowsBareBody = false);
+// ShowsBareBody: the part is judged on the skin, so the studio hides the outfit there unless the player shows it
+// (SorchaWindow.BareBody.cs). OnlineOnly: the part lists XIV Mod Archive's cards alone, with no Installed tab, since
+// nothing it lists is a Penumbra mod.
+internal sealed record AppearanceCategory(string Name, ModCategory Category, CameraFrame CameraFrame, bool ShowsBareBody = false, bool OnlineOnly = false);
 
 // GameOptions: the section's pages hold the game's own options for their categories (Glamourer's controls, and on
 // Outfit the game's gear, dyes and glasses) and list no mods; every other section lists mods and no game options.
@@ -33,8 +35,13 @@ internal static class AppearanceNavigation
         // Bare like Tattoos, and framed on the upper body like Body: clothes hide body piercings, and the face
         // framing leaves them below the view.
         new("Piercings", FontAwesomeIcon.Ring, [new("Sets", ModCategory.Piercings, CameraFrame.UpperBody, ShowsBareBody: true)]),
-        // Animation mods that replace an emote; a previewed one plays on the character (SorchaWindow.Emotes.cs).
-        new("Emotes", FontAwesomeIcon.Music, [new("Dances and emotes", ModCategory.Emotes, CameraFrame.FullBody)]),
+        // Animation mods that replace an emote; a previewed one plays on the character (SorchaWindow.Emotes.cs). Poses are
+        // XIV Mod Archive's pose files, held on the character through Brio (SorchaWindow.Poses.cs).
+        new("Emotes", FontAwesomeIcon.Music,
+        [
+            new("Dances and emotes", ModCategory.Emotes, CameraFrame.FullBody),
+            new("Poses", ModCategory.Poses, CameraFrame.FullBody, OnlineOnly: true),
+        ]),
         // Every mod the other sections do not take (ModCatalog.ClassifyMod, Locate): skill and movement animations, weapons,
         // and mods Sorcha could not sort. Named Unsorted mods rather than Other, which does not say what it holds.
         new("Unsorted mods", FontAwesomeIcon.EllipsisH, [new("Unsorted mods", ModCategory.Other, CameraFrame.FullBody)]),

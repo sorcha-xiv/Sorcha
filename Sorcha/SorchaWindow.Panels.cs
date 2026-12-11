@@ -164,20 +164,24 @@ internal sealed partial class SorchaWindow
         return pressed;
     }
 
-    private void DrawCategoryTabs(float scale)
+    // The section's part tabs side by side.
+    private float CategoryTabsWidth()
+    {
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        var width = -spacing;
+        foreach (var category in AppearanceSections[selectedSection].Children)
+            width += FitWidth(category.Name) + spacing;
+        return width;
+    }
+
+    // The section's parts as tabs on one row, or as a dropdown of the given width when combo is set: the tabs never wrap
+    // to a second row.
+    private void DrawCategoryTabs(bool combo, float width)
     {
         var categories = AppearanceSections[selectedSection].Children;
-        if (categories.Length <= 1)
-            return;
-        // The tabs stay on one row; when they do not fit, a dropdown takes their place rather than a second row.
-        var spacing = ImGui.GetStyle().ItemSpacing.X;
-        Span<float> widths = stackalloc float[categories.Length];
-        var tabsWidth = -spacing;
-        for (var index = 0; index < categories.Length; index++)
-            tabsWidth += (widths[index] = FitWidth(categories[index].Name)) + spacing;
-        if (tabsWidth > ImGui.GetContentRegionAvail().X || ImGui.GetWindowHeight() < 600f * scale)
+        if (combo)
         {
-            ImGui.SetNextItemWidth(-1);
+            ImGui.SetNextItemWidth(width);
             if (ImGui.BeginCombo("##AppearanceCategory", CurrentCategory.Name))
             {
                 CloseOnEscape();
@@ -189,7 +193,6 @@ internal sealed partial class SorchaWindow
                     }
                 ImGui.EndCombo();
             }
-            ImGui.Spacing();
             return;
         }
         for (var index = 0; index < categories.Length; index++)
@@ -197,14 +200,13 @@ internal sealed partial class SorchaWindow
             if (index > 0)
                 ImGui.SameLine();
             ImGui.PushID(index);
-            var pressed = NavigationButton(categories[index].Name, widths[index], ButtonHeight.Row, selectedCategory == index, new Vector2(0.5f));
+            var pressed = NavigationButton(categories[index].Name, FitWidth(categories[index].Name), ButtonHeight.Row, selectedCategory == index, new Vector2(0.5f));
             ImGui.PopID();
             if (!pressed)
                 continue;
             selectedCategory = index;
             SelectCategory();
         }
-        ImGui.Spacing();
     }
 
     private void DrawInspector(Vector2 position, Vector2 size, float scale)
@@ -214,8 +216,6 @@ internal sealed partial class SorchaWindow
             DrawInspectorHeader(scale);
             ImGui.Spacing();
             ImGui.BeginDisabled(RecipeBusy || requestedAction is not null || closeRequested);
-            if (selectedSection >= 0)
-                DrawCategoryTabs(scale);
             ImGui.Separator();
             ImGui.Spacing();
             // Above the list, not inside it: a failure must be seen wherever the list is scrolled to (a mod previewed
@@ -255,38 +255,55 @@ internal sealed partial class SorchaWindow
         EndPanel();
     }
 
-    // The title, and on a part the reset-view icon at its right: the camera has no panel of its own, since the mouse
-    // moves it on the stage (SorchaWindow.Stage.cs); the icon's tooltip says how. A part that shows the body bare has
-    // the outfit icon left of it (SorchaWindow.BareBody.cs). The title is the section (Head, Body), since the selected
-    // tab and the part's first row already name the part.
+    // One row: the part's tabs when they fit beside the icons, else the section's name (as for a section of one part and
+    // Saved looks) with the tabs on their own row under it; then the view's icons at the right, the same on every page:
+    // hide the panels for screenshots (SorchaWindow.HiddenPanels.cs), the outfit (SorchaWindow.BareBody.cs), and reset the
+    // view: the camera has no panel of its own, since the mouse moves it on the stage (SorchaWindow.Stage.cs); that
+    // icon's tooltip says how. The navigation already highlights the section, so tabs in the header need no title. On a
+    // short window the tabs are a dropdown in the header row.
     private void DrawInspectorHeader(float scale)
     {
-        var title = selectedSection == LooksSection ? "Saved looks" : AppearanceSections[selectedSection].Name;
-        var fontSize = ImGui.GetFontSize() * 1.35f;
         var top = ImGui.GetCursorPos();
-        var headerHeight = MathF.Max(fontSize, ImGui.GetFrameHeight()) + StudioSpacing.Tight * scale;
-        ImGui.GetWindowDrawList().AddText(ImGui.GetFont(), fontSize, ImGui.GetCursorScreenPos(), ImGui.GetColorU32(ImGuiCol.Text), title);
-        if (selectedSection != LooksSection)
+        var size = HeightOf(ButtonHeight.Row);
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        var iconsLeft = top.X + ImGui.GetContentRegionAvail().X - 3f * size - 2f * spacing;
+        var room = iconsLeft - top.X - spacing;
+        var parts = selectedSection != LooksSection && AppearanceSections[selectedSection].Children.Length > 1;
+        var shortWindow = ImGui.GetWindowHeight() < 600f * scale;
+        var tabsWidth = parts ? CategoryTabsWidth() : 0f;
+        var tabsHere = parts && (shortWindow || tabsWidth <= room);
+        if (tabsHere)
         {
-            var size = new Vector2(ImGui.GetFrameHeight());
-            var right = top.X + ImGui.GetContentRegionAvail().X - size.X;
-            var iconTop = top.Y + (fontSize - size.Y) / 2f;
-            ImGui.BeginDisabled(!brio.IsActive || closeRequested);
-            if (CurrentCategory.ShowsBareBody)
-            {
-                ImGui.SetCursorPos(new Vector2(right - size.X - ImGui.GetStyle().ItemSpacing.X, iconTop));
-                DrawOutfitToggle();
-            }
-            ImGui.SetCursorPos(new Vector2(right, iconTop));
-            if (IconButton(FontAwesomeIcon.Undo, "Reset the view\n\nDrag the view to move the camera.\nRight-drag to turn your character.\nScroll to zoom."))
-                ResetView();
+            ImGui.BeginDisabled(RecipeBusy || requestedAction is not null || closeRequested);
+            DrawCategoryTabs(shortWindow, room);
             ImGui.EndDisabled();
-            ImGui.SetCursorPos(top);
         }
-        ImGui.Dummy(new Vector2(0, headerHeight));
+        else
+        {
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted(selectedSection == LooksSection ? "Saved looks" : AppearanceSections[selectedSection].Name);
+        }
+        ImGui.SameLine();
+        ImGui.SetCursorPos(new Vector2(iconsLeft, top.Y));
+        ImGui.BeginDisabled(!brio.IsActive || closeRequested);
+        if (IconButton(FontAwesomeIcon.Camera, "Hide the panels and chat for screenshots and videos.\nThe mouse still moves the camera. Escape shows them again."))
+            HidePanels();
+        ImGui.SameLine();
+        DrawOutfitToggle();
+        ImGui.SameLine();
+        if (IconButton(FontAwesomeIcon.Undo, "Reset the view\n\nDrag the view to move the camera.\nRight-drag to turn your character.\nScroll to zoom."))
+            ResetView();
+        ImGui.EndDisabled();
+        if (parts && !tabsHere)
+        {
+            ImGui.BeginDisabled(RecipeBusy || requestedAction is not null || closeRequested);
+            DrawCategoryTabs(tabsWidth > ImGui.GetContentRegionAvail().X, FillWidth);
+            ImGui.EndDisabled();
+        }
     }
 
-    // The part's own framing and camera height, with the character turned to face the camera again.
+    // The part's own framing and camera height (full body on Saved looks), with the character turned to face the camera
+    // again.
     private void ResetView()
     {
         if (!brio.FaceCamera())
@@ -294,7 +311,7 @@ internal sealed partial class SorchaWindow
             SetAction(brio.Status, false);
             return;
         }
-        brio.Frame(CurrentCategory.CameraFrame, level: true);
+        brio.Frame(selectedSection == LooksSection ? CameraFrame.FullBody : CurrentCategory.CameraFrame, level: true);
     }
 
     // Chat 2 hides with the game's HUD, which the studio hides. The HUD is visible while this card shows (the check put it

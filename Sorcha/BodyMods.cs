@@ -7,8 +7,8 @@ namespace Sorcha;
 // Its search takes one tag (&tags=, echoed back as searchSettings.tags) and matches it as a word of the mod's tags, so
 // "bibo" also finds "bibo+". Clothes search counts: bibo 3,975, yab 2,783, rue 2,581, gen3 1,326, lavabod 1,221 (female),
 // tbse 2,898 (male); hr3 finds only 76 and is not offered, and an unknown tag finds none. RueXB+, LaRue (LavaBod+'s Rue
-// option), Neolithe and Tre were added on 2026-12-10 at the owner's request as less common but popular bodies; their tags
-// (ruexb, larue, neolithe, tre) follow mod titles and were not counted, since /search is closed to agents. A mod tagged for several bodies
+// option), Neolithe and Tre are less common but popular bodies; their tags (ruexb, larue, neolithe, tre) follow mod
+// titles and were not counted. A mod tagged for several bodies
 // matches each; one that names its body only in its title or description is missed. Only parts whose mods are made per
 // body take the filter (AppliesTo): Body is where a body mod is chosen, so it lists every body, skins included.
 internal static class BodyMods

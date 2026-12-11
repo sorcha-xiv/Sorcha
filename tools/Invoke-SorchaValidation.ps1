@@ -31,9 +31,10 @@ function Invoke-Step([string]$Name, [scriptblock]$Command) {
     }
 }
 
-# The Release build reloads Sorcha in the running game, which would end the player's studio session.
+# The Release build reloads Sorcha in the running game, which would end the player's studio session. A failed live test
+# closes the studio in one frame (RestoreAndStop) without session.close, so the Closed view counts as closed too.
 if (Get-Process -Name ffxiv_dx11 -ErrorAction SilentlyContinue) {
-    $session = & (Join-Path $PSScriptRoot 'Get-SorchaLog.ps1') -Filter 'session\.(open|close) ' | Select-Object -Last 1
+    $session = & (Join-Path $PSScriptRoot 'Get-SorchaLog.ps1') -Filter 'session\.(open|close) |\] view PASS: Closed ' | Select-Object -Last 1
     if ($session -match 'session\.open ') {
         throw 'The studio is open in the game. Close Sorcha first.'
     }

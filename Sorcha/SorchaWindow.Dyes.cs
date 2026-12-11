@@ -40,7 +40,7 @@ internal sealed partial class SorchaWindow
     }
 
     // One swatch, which opens the dye grid. Returns the dye clicked there, 0 for none. A drop sits on every swatch
-    // (player report, 2026-12-10: in Jet Black everywhere, the swatches read as black squares, not as dye buttons), in
+    // (in a dark dye the bare swatches read as black squares, not as dye buttons), in
     // white or black by the dye's lightness so it shows on any dye; with no dye it is muted and crossed out.
     private byte? DrawDyeSwatch(byte dye, int channel, float size, float scale)
     {

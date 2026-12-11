@@ -362,8 +362,8 @@ internal static partial class ReshapedModels
                 "chara/human/c0101/animation/a0001/bt_common/emote/s_pose02_loop.pap",
                 "chara/human/c1801/animation/a0001/bt_common/emote/pose01_loop.pap"]))
             throw new InvalidOperationException("Idle pose reading failed.");
-        // The swap is the game's own file: only the three files are the partner's (AnimationLayout has its own SelfCheck).
-        if (idleFiles.Layout.Default.Count != 3)
+        // The three files and the swap are the partner's too (AnimationLayout has its own SelfCheck).
+        if (idleFiles.Layout.Default.Count != 3 || idleFiles.Layout.DefaultSwaps.Count != 1)
             throw new InvalidOperationException("The animation layout was not read with the mod's files.");
     }
 #endif

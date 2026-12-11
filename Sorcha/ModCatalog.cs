@@ -31,6 +31,8 @@ internal enum ModCategory
     Face = 1 << 21,
     // Emotes: mods that replace an emote's animation, which Penumbra identifies from its files (EmoteMotions plays them).
     Emotes = 1 << 22,
+    // Poses: XIV Mod Archive's pose files for posing tools (Brio, Anamnesis), never a Penumbra mod (SorchaWindow.Poses.cs).
+    Poses = 1 << 23,
 }
 
 internal static class ModCatalog
@@ -132,8 +134,8 @@ internal static class ModCatalog
     // animates: Penumbra lists AnimationItem for the mod.
     public static ModCategory ClassifyMod(string name, string directory, ModCategory categories, bool animates = false)
     {
-        // Sorcha's own bust size mod belongs to the bust slider (BustBoost), not to any part's list.
-        if (name.Trim().Equals(BustBoost.ModName, StringComparison.OrdinalIgnoreCase))
+        // Sorcha's own bust size and height mods belong to their sliders (SizeBoost), not to any part's list.
+        if (SizeBoost.IsModName(name))
             return ModCategory.None;
         var identity = $"{name} {directory}";
         // A mod whose files replace an emote's animation is an Emotes mod whatever else it names: the studio can play it.
@@ -238,7 +240,7 @@ internal static class ModCatalog
 
     public static string Label(ModCategory categories)
     {
-        var labels = new List<string>(23);
+        var labels = new List<string>(24);
         Add(ModCategory.Face, "Face");
         Add(ModCategory.Hair, "Hair");
         Add(ModCategory.Eyebrows, "Eyebrows");
@@ -261,6 +263,7 @@ internal static class ModCatalog
         Add(ModCategory.Tattoos, "Tattoos");
         Add(ModCategory.Piercings, "Piercings");
         Add(ModCategory.Emotes, "Emotes");
+        Add(ModCategory.Poses, "Poses");
         Add(ModCategory.Other, "Other");
         return string.Join(" + ", labels);
 
@@ -295,7 +298,8 @@ internal static class ModCatalog
             ClassifyMod("Jae Cut for Male Au Ra", "Jae Cut", ModCategory.None) != ModCategory.Hair ||
             ClassifyMod("JawSurgeryMod", "JawSurgeryMod", ModCategory.HeadDetails) != ModCategory.Chin ||
             ClassifyMod("Au ra height", "Au ra height", ModCategory.None) != ModCategory.Body ||
-            ClassifyMod(BustBoost.ModName, "Sorcha bust size", ModCategory.Body) != ModCategory.None ||
+            ClassifyMod(SizeBoost.Bust.ModName, "Sorcha bust size", ModCategory.Body) != ModCategory.None ||
+            ClassifyMod(SizeBoost.Height.ModName, "Sorcha height", ModCategory.None) != ModCategory.None ||
             ClassifyMod("Classic Paladin skill remake", "Classic Paladin skill remake", ModCategory.Clothing) != ModCategory.Other ||
             HairstyleValue("AuRa Male Hair 140", null) != 140 ||
             HairstyleValue("Customization: Au Ra Male Hair (Skeleton) 185", null) is not null ||

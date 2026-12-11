@@ -9,15 +9,26 @@ internal sealed record RecipeLayer(
     bool Enabled,
     Dictionary<string, string[]> Options);
 
+// What Penumbra served the look's character when it was saved, for the studio's partner (PartnerLook.Saved): redirects
+// (game path -> a file on disk, or another game file for a swap) and its collection's meta. The partner cannot wear a
+// look's mods through settings (its collection is temporary, PenumbraPreview.Partner.cs), so it wears these files.
+// WithBody: the files were also recorded with the outfit hidden (PartnerLook.Merge), so a partner that hides its outfit
+// shows the look's body mod; false for looks kept before that step and for copies of a character (PartnerLook.ToSaved).
+internal sealed record LookFiles(Dictionary<string, string> Files, string Meta, bool WithBody = false);
+
 // Looks saved by older builds may also hold bodyScalePercent, a removed GPose-only Body scale. Reading skips the field,
-// so those looks still load. ButtPercent (ButtSize.cs) is missing from older looks, which read as 100.
+// so those looks still load. ButtPercent (ButtSize.cs) is missing from older looks, which read as 100; Partner is missing
+// from older looks, which cannot dress the partner until saved again. A partner look (PartnerOnly) is a
+// copied character saved for the partner (often a friend's): it has no layers and is never worn on the player.
 internal sealed record AppearanceRecipe(
     int SchemaVersion,
     string Id,
     string Name,
     string GlamourerState,
     RecipeLayer[] Layers,
-    int ButtPercent = ButtSize.Default);
+    int ButtPercent = ButtSize.Default,
+    LookFiles? Partner = null,
+    bool PartnerOnly = false);
 
 // The recipe worn on the player's real character and the Penumbra collection it was worn through. The collection id
 // (not a character name) decides whether a later login is the same character, so it can be worn again.
@@ -27,6 +38,7 @@ internal sealed class RecipeStore
 {
     private const int SchemaVersion = 2;
     private const int MaximumStateLength = 4 * 1024 * 1024;
+    private const int MaximumPartnerFiles = 16384;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,
@@ -92,15 +104,15 @@ internal sealed class RecipeStore
             Status = "No saved looks.";
     }
 
-    public AppearanceRecipe Save(string name, string glamourerState, IReadOnlyList<RecipeLayer> layers, int buttPercent)
+    public AppearanceRecipe Save(string name, string glamourerState, IReadOnlyList<RecipeLayer> layers, int buttPercent, LookFiles? partner)
+        => SaveNew(new AppearanceRecipe(SchemaVersion, Guid.NewGuid().ToString("N"), CleanName(name), glamourerState, layers.ToArray(), buttPercent, partner));
+
+    // A copied character saved for the partner (Save as a look beside Partner looks like).
+    public AppearanceRecipe SavePartnerLook(string name, string glamourerState, LookFiles partner)
+        => SaveNew(new AppearanceRecipe(SchemaVersion, Guid.NewGuid().ToString("N"), CleanName(name), glamourerState, [], ButtSize.Default, partner, PartnerOnly: true));
+
+    private AppearanceRecipe SaveNew(AppearanceRecipe recipe)
     {
-        var recipe = new AppearanceRecipe(
-            SchemaVersion,
-            Guid.NewGuid().ToString("N"),
-            CleanName(name),
-            glamourerState,
-            layers.ToArray(),
-            buttPercent);
         Validate(recipe);
         WriteAtomic(RecipePath(recipe.Id), recipe);
         Reload();
@@ -140,14 +152,14 @@ internal sealed class RecipeStore
 
     // Save to <look> (SorchaWindow.Recipes.cs): the studio's look over a saved one, keeping its id, name and place, so a
     // worn look stays worn. Its picture showed the old look, so it goes; the studio writes a new one when it has a frame.
-    public AppearanceRecipe Update(string id, string glamourerState, IReadOnlyList<RecipeLayer> layers, int buttPercent)
+    public AppearanceRecipe Update(string id, string glamourerState, IReadOnlyList<RecipeLayer> layers, int buttPercent, LookFiles? partner)
     {
         var path = RecipePath(id);
         var recipe = Read<AppearanceRecipe>(path);
         Validate(recipe);
         if (!recipe.Id.Equals(id, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Recipe identifier does not match its file name.");
-        var updated = recipe with { SchemaVersion = SchemaVersion, GlamourerState = glamourerState, Layers = layers.ToArray(), ButtPercent = buttPercent };
+        var updated = recipe with { SchemaVersion = SchemaVersion, GlamourerState = glamourerState, Layers = layers.ToArray(), ButtPercent = buttPercent, Partner = partner };
         Validate(updated);
         WriteAtomic(path, updated);
         DeleteIfExists(PicturePath(id));
@@ -242,6 +254,11 @@ internal sealed class RecipeStore
             throw new InvalidDataException("Recipes may contain at most 64 mod layers.");
         if (!ButtSize.IsValid(recipe.ButtPercent))
             throw new InvalidDataException("The butt size is out of range.");
+        if (recipe.Partner is { } partner && (partner.Files.Count > MaximumPartnerFiles || partner.Meta.Length > MaximumStateLength
+            || partner.Files.Any(file => file.Key.Length is 0 or > 1024 || file.Value.Length is 0 or > 1024)))
+            throw new InvalidDataException("The look's partner files are invalid.");
+        if (recipe.PartnerOnly && (recipe.Partner is null || recipe.Layers.Length > 0))
+            throw new InvalidDataException("A partner look must hold its files and no mod layers.");
 
         foreach (var layer in recipe.Layers)
         {
@@ -299,13 +316,15 @@ internal sealed class RecipeStore
         {
             var store = new RecipeStore(temporaryRoot);
             var layer = new RecipeLayer("fixture", "Fixture", true, new Dictionary<string, string[]> { ["Color"] = ["Red"] });
-            var recipe = store.Save(" Test   Recipe ", "{\"Customize\":{}}", [layer], 140);
-            if (!store.Save("  ", "{}", [], ButtSize.Default).Name.StartsWith("Look ", StringComparison.Ordinal))
+            var files = new LookFiles(new Dictionary<string, string> { ["chara/fixture.mdl"] = Path.Combine(temporaryRoot, "fixture.mdl") }, "meta", WithBody: true);
+            var recipe = store.Save(" Test   Recipe ", "{\"Customize\":{}}", [layer], 140, files);
+            if (!store.Save("  ", "{}", [], ButtSize.Default, null).Name.StartsWith("Look ", StringComparison.Ordinal))
                 throw new InvalidOperationException("An unnamed look was not given a dated name.");
 
             var reloaded = new RecipeStore(temporaryRoot);
-            if (reloaded.Recipes.SingleOrDefault(candidate => candidate.Id == recipe.Id) is not { Name: "Test Recipe", SchemaVersion: SchemaVersion, ButtPercent: 140 } roundTrip
+            if (reloaded.Recipes.SingleOrDefault(candidate => candidate.Id == recipe.Id) is not { Name: "Test Recipe", SchemaVersion: SchemaVersion, ButtPercent: 140, PartnerOnly: false, Partner: { Meta: "meta", WithBody: true } } roundTrip
                 || roundTrip.Layers.Single().Options["Color"].Single() != "Red"
+                || roundTrip.Partner.Files["chara/fixture.mdl"] != files.Files["chara/fixture.mdl"]
                 || Directory.EnumerateFiles(temporaryRoot, "*.tmp", SearchOption.AllDirectories).Any())
                 throw new InvalidOperationException("Recipe persistence self-check failed.");
 
@@ -313,8 +332,24 @@ internal sealed class RecipeStore
             var legacy = JsonSerializer.Deserialize<AppearanceRecipe>(
                 "{\"schemaVersion\":1,\"id\":\"" + recipe.Id + "\",\"name\":\"Legacy\",\"glamourerState\":\"{}\",\"layers\":[]}", JsonOptions)!;
             Validate(legacy);
-            if (legacy.ButtPercent != ButtSize.Default)
-                throw new InvalidOperationException("A look saved before butt size must read as 100.");
+            if (legacy.ButtPercent != ButtSize.Default || legacy.Partner is not null || legacy.PartnerOnly)
+                throw new InvalidOperationException("A look saved before butt size must read as 100, without partner files.");
+            if (JsonSerializer.Deserialize<LookFiles>("{\"files\":{},\"meta\":\"\"}", JsonOptions) is not { WithBody: false })
+                throw new InvalidOperationException("Partner files kept before the body step must read as without the body.");
+
+            // A partner look keeps its files and no layers; one without files is refused.
+            var partnerLook = reloaded.SavePartnerLook("Friend", "{}", files);
+            if (new RecipeStore(temporaryRoot).Recipes.SingleOrDefault(look => look.Id == partnerLook.Id) is not { PartnerOnly: true, Layers.Length: 0, Partner: not null })
+                throw new InvalidOperationException("A partner look did not round-trip.");
+            reloaded.Delete(partnerLook.Id);
+            try
+            {
+                Validate(partnerLook with { Partner = null });
+                throw new InvalidOperationException("A partner look without files was accepted.");
+            }
+            catch (InvalidDataException)
+            {
+            }
             Validate(JsonSerializer.Deserialize<AppearanceRecipe>(
                 "{\"schemaVersion\":2,\"id\":\"" + recipe.Id + "\",\"name\":\"Scaled\",\"glamourerState\":\"{}\",\"layers\":[],\"bodyScalePercent\":139}", JsonOptions)!);
 
@@ -351,15 +386,15 @@ internal sealed class RecipeStore
                 throw new InvalidOperationException("Renaming a look changed more than its name.");
             var reversed = Enumerable.Reverse(before).ToArray();
             reloaded.Arrange(reversed);
-            var newest = reloaded.Save("Zz Newest", "{}", [], ButtSize.Default);
+            var newest = reloaded.Save("Zz Newest", "{}", [], ButtSize.Default, null);
             if (!new RecipeStore(temporaryRoot).Recipes.Select(look => look.Id).SequenceEqual(reversed.Prepend(newest.Id)))
                 throw new InvalidOperationException("The Saved looks order was not kept.");
 
             // Saving over a look keeps its id, name and place, replaces its content and drops its old picture.
             var order = reloaded.Recipes.Select(look => look.Id).ToArray();
             File.WriteAllBytes(reloaded.PicturePath(recipe.Id), [1]);
-            var edited = reloaded.Update(recipe.Id, "{\"Customize\":{\"Edited\":1}}", [layer with { Options = [] }, new("second", "Second", true, [])], 60);
-            if (edited is not { Name: "Aa Renamed", ButtPercent: 60 } || edited.Id != recipe.Id || edited.Layers.Length != 2 || edited.Layers[0].Options.Count != 0
+            var edited = reloaded.Update(recipe.Id, "{\"Customize\":{\"Edited\":1}}", [layer with { Options = [] }, new("second", "Second", true, [])], 60, null);
+            if (edited is not { Name: "Aa Renamed", ButtPercent: 60, Partner: null } || edited.Id != recipe.Id || edited.Layers.Length != 2 || edited.Layers[0].Options.Count != 0
                 || !edited.GlamourerState.Contains("Edited", StringComparison.Ordinal) || File.Exists(reloaded.PicturePath(recipe.Id))
                 || !new RecipeStore(temporaryRoot).Recipes.Select(look => look.Id).SequenceEqual(order))
                 throw new InvalidOperationException("Saving over a look changed its identity or kept its old content.");

@@ -117,7 +117,7 @@ internal sealed partial class SorchaWindow
                 }
                 // Save as new look, without a change: a copy.
                 QueueKeepLook(null);
-                if (pendingRecipeSave is null)
+                if (!RecipeBusy)
                 {
                     FailEditTest($"Save as new look did not start: {actionStatus}");
                     return;
@@ -126,7 +126,7 @@ internal sealed partial class SorchaWindow
                 break;
 
             case EditTestStep.WaitingForCopy:
-                if (pendingRecipeSave is not null)
+                if (RecipeBusy)
                     return;
                 if (isOpen && !closeRequested && actionFailed)
                 {
@@ -213,7 +213,7 @@ internal sealed partial class SorchaWindow
                 Trace("test.edit.keep-editing", true, "Keep editing kept the studio and the change; Undo brought the copy back, then the height changed by one.");
                 // Save to <copy>.
                 QueueKeepLook(EditedLook);
-                if (pendingRecipeSave is null)
+                if (!RecipeBusy)
                 {
                     FailEditTest($"Save to the copy did not start: {actionStatus}");
                     return;
@@ -222,7 +222,7 @@ internal sealed partial class SorchaWindow
                 break;
 
             case EditTestStep.WaitingForSaveTo:
-                if (pendingRecipeSave is not null)
+                if (RecipeBusy)
                     return;
                 if (isOpen && !closeRequested && actionFailed)
                 {

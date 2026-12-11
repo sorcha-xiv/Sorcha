@@ -9,13 +9,17 @@ namespace Sorcha;
 // open. Previews it from its card, which plays its emote, then presses Add partner and requires: a partner of the other
 // gender with the actor's gender unchanged, the partner on its own temporary collection with the actor still on its
 // own, both actors on the emote's loop, the partner on the actor's spot and facing, and the partner loading animation
-// files from the mod. It holds the dance 12 s for a recording (tools\Record-Sorcha.ps1 -Test pair), removes the
-// partner, exits, and deletes the mod again if the test installed it. It downloads a real mod, so it runs only by name.
+// files from the mod. It holds the dance 12 s for a recording (tools\Record-Sorcha.ps1 -Test pair), then tries the
+// copied looks of Partner looks like (SorchaWindow.PairCopyTest.cs), removes the partner, exits, and deletes the mod
+// again if the test installed it. It downloads a real mod, so it runs only by name.
 // /sorcha test parts runs the same steps on "Making out" (PartsTestModId), whose two parts are options of one group of
 // the chair-sitting pose (AnimationLayout.Parts): the actor previews the group's first option with animations, the
 // partner gets the second the way the details panel's dropdown sets it (partnerParts), and the test requires the actor
 // served its option's file and the partner loading its own option's files and none of the actor's. /sorcha test duet
 // runs them on two generated mods, a dance and a pose, the partner holding the second's pose (SorchaWindow.DuetTest.cs).
+// /sorcha test pair <XIV Mod Archive id> runs the same steps on any couple mod, as a player would try it: the partner
+// gets the other option when the mod has a part group of two animated options (as in parts), and an emote or a pose
+// both pass. The gender part check of the copies stays the waltz's.
 internal sealed partial class SorchaWindow
 {
     private enum PairTestKind
@@ -23,18 +27,21 @@ internal sealed partial class SorchaWindow
         Waltz,
         Parts,
         Duet,
+        Listed,
     }
 
     private enum PairTestStep
     {
         Idle,
         ReadingPage,
+        ReadingLink,
         Preparing,
         WaitingForStudio,
         WaitingForArrival,
         WaitingForPlay,
         WaitingForPartner,
         Dancing,
+        WaitingForCopy,
         WaitingForExit,
         WaitingForRemoval,
     }
@@ -47,12 +54,19 @@ internal sealed partial class SorchaWindow
     // The partner stands on the actor's spot: its model may be off by no more than this.
     private const float PairTestMaxMeters = 0.01f;
     private const float PairTestMaxDegrees = 1f;
+    // Scaled to the actor's height, the partner's head may be off by this share of the actor's height.
+    private const float PairTestHeightShare = 0.02f;
 
     private PairTestStep pairTestStep;
     private long pairTestStarted;
     private long pairTestWaitStarted;
     private Task<string>? pairTestPage;
+    // A mod whose file is on Mega, Drive or Patreon, read from the link on its page as the studio reads it.
+    private Task<OnlineMod?>? pairTestLinked;
     private Task<PreparedPackage>? pairTestPrepare;
+    // The entry being prepared, and whether the test already picked a version of a bundle for it.
+    private OnlineEntry? pairTestEntry;
+    private bool pairTestPickedVersion;
     private PreparedPackage? pairTestPackage;
     private string pairTestFolder = string.Empty;
     // Whether the test installed the mod, and so deletes it at the end.
@@ -63,11 +77,14 @@ internal sealed partial class SorchaWindow
     private readonly ConcurrentQueue<(string GamePath, string FullPath)> pairTestResolves = new();
     private readonly List<string> pairTestFindings = [];
     private PairTestKind pairTestKind;
+    private string pairTestModId = PairTestModId;
+    // Whether the actor and the partner were put on two options of one part group (parts, and a listed mod that has one).
+    private bool pairTestParts;
     // The parts test: the full paths of the actor's and the partner's option files.
     private HashSet<string> pairTestActorFiles = [];
     private HashSet<string> pairTestPartnerFiles = [];
 
-    private bool IsPartsTest => pairTestKind == PairTestKind.Parts;
+    private bool IsPartsTest => pairTestParts;
 
     private string PairTestLabel => PairTestLabelOf(pairTestKind);
 
@@ -76,16 +93,20 @@ internal sealed partial class SorchaWindow
 
     public void StartPairTest() => BeginPairTest(PairTestKind.Waltz);
 
+    public void StartPairTest(string modId)
+        => BeginPairTest(modId == PairTestModId ? PairTestKind.Waltz : PairTestKind.Listed, modId);
+
     public void StartPartsTest() => BeginPairTest(PairTestKind.Parts);
 
     public void StartDuetTest() => BeginPairTest(PairTestKind.Duet);
 
-    private void BeginPairTest(PairTestKind kind)
+    private void BeginPairTest(PairTestKind kind, string? listedModId = null)
     {
         // The kind is set only once the test may start: a refused start leaves a running test's label alone.
         if (!CanStartTest(PairTestLabelOf(kind), "pair"))
             return;
         pairTestKind = kind;
+        pairTestParts = false;
         pairTestActorFiles = [];
         pairTestPartnerFiles = [];
         pairTestStarted = Stopwatch.GetTimestamp();
@@ -106,13 +127,16 @@ internal sealed partial class SorchaWindow
             pairTestStep = PairTestStep.WaitingForStudio;
             return;
         }
-        var parts = kind == PairTestKind.Parts;
-        var modId = parts ? PartsTestModId : PairTestModId;
-        pairTestPage = xma.GetJsonAsync($"/modid/{modId}?json=true", CancellationToken.None);
-        Trace("test.pair.start", true, $"Reading mod {modId}'s page from XIV Mod Archive.");
-        chatGui.Print(parts
-            ? $"{PairTestLabel} Trying a two-part pose from XIV Mod Archive with the partner on the other part, then removing what the test added."
-            : $"{PairTestLabel} Trying a couple dance from XIV Mod Archive with a partner, then removing what the test added.");
+        pairTestModId = kind == PairTestKind.Parts ? PartsTestModId : listedModId ?? PairTestModId;
+        pairTestPage = xma.GetJsonAsync($"/modid/{pairTestModId}?json=true", CancellationToken.None);
+        xma.Account.EnsureChecked();
+        Trace("test.pair.start", true, $"Reading mod {pairTestModId}'s page from XIV Mod Archive.");
+        chatGui.Print(kind switch
+        {
+            PairTestKind.Parts => $"{PairTestLabel} Trying a two-part pose from XIV Mod Archive with the partner on the other part, then removing what the test added.",
+            PairTestKind.Listed => $"{PairTestLabel} Trying XIV Mod Archive mod {pairTestModId} with a partner, then removing what the test added.",
+            _ => $"{PairTestLabel} Trying a couple dance from XIV Mod Archive with a partner, then removing what the test added.",
+        });
         pairTestStep = PairTestStep.ReadingPage;
     }
 
@@ -130,33 +154,56 @@ internal sealed partial class SorchaWindow
         switch (pairTestStep)
         {
             case PairTestStep.ReadingPage:
-                if (pairTestPage is not { IsCompleted: true } page)
+                // The account's check for the session, as the studio's list starts it, decides whether NSFW mods show.
+                if (pairTestPage is not { IsCompleted: true } page || xma.Account.State is XmaSignIn.Checking or XmaSignIn.SigningIn)
                     return;
                 pairTestPage = null;
-                if (!page.IsCompletedSuccessfully || XmaSearch.ReadMod(page.Result) is not { } listed)
+                if (!page.IsCompletedSuccessfully)
                 {
-                    FailPairTest(page.IsCompletedSuccessfully
-                        ? "The mod page did not map onto a one-click mod."
-                        : $"The mod page could not be read: {page.Exception?.GetBaseException().GetType().Name}.");
+                    FailPairTest($"The mod page could not be read: {page.Exception?.GetBaseException().GetType().Name}.");
                     return;
                 }
-                // Its own id and folder, so the player's copy of the mod's file and record stay untouched.
-                var testMod = listed with { Id = $"test-{listed.Id}" };
-                var entry = new OnlineEntry(testMod, OnlineCatalog.DisplayText(testMod.Name), pairTestFolder,
-                    Path.Combine(pairTestFolder, "packages", testMod.Id, testMod.File.Name), false,
-                    new PackageReport(PackageKind.Unsupported, string.Empty, [], null, "Not downloaded yet."), null);
-                pairTestPrepare = online.PrepareAsync(entry, null, _ => { }, CancellationToken.None);
-                Trace("test.pair.page", true, $"Mod page read: {Path.GetExtension(testMod.File.Name).ToLowerInvariant()} file under {ModCatalog.Label(testMod.Parts)}.");
-                pairTestStep = PairTestStep.Preparing;
+                // As the studio's own browsing reads a page (XmaSearch.ReadModPageAsync): NSFW mods only for an account
+                // that shows them, and a file on Mega, Drive or Patreon through the page's link.
+                var nsfw = xma.Account.IncludesNsfw;
+                if (!nsfw && XmaSearch.IsNsfwPage(page.Result))
+                {
+                    FailPairTest("The mod is marked NSFW and the XIV Mod Archive account in Sorcha does not show NSFW mods, so the studio would not list it.");
+                    return;
+                }
+                if (XmaSearch.ReadMod(page.Result, nsfw) is { } listed)
+                {
+                    PreparePairTestMod(listed);
+                    return;
+                }
+                pairTestLinked = XmaSearch.ReadLinkedModAsync(page.Result, nsfw, xma.Mega, xma.Drive, xma.Patreon, CancellationToken.None);
+                pairTestStep = PairTestStep.ReadingLink;
+                break;
+
+            case PairTestStep.ReadingLink:
+                if (pairTestLinked is not { IsCompleted: true } linked)
+                    return;
+                pairTestLinked = null;
+                if (!linked.IsCompletedSuccessfully || linked.Result is not { } linkedMod)
+                {
+                    FailPairTest(linked.IsCompletedSuccessfully
+                        ? "The mod page did not map onto a one-click mod (no file on XIV Mod Archive, Heliosphere, Mega, Drive or Patreon that Sorcha installs)."
+                        : $"The mod's linked file could not be read: {linked.Exception?.GetBaseException().GetType().Name}.");
+                    return;
+                }
+                PreparePairTestMod(linkedMod);
                 break;
 
             case PairTestStep.Preparing:
                 if (pairTestPrepare is not { IsCompleted: true } prepare)
                     return;
                 pairTestPrepare = null;
+                if (!prepare.IsCompletedSuccessfully && PickPairTestVersion())
+                    return;
                 if (!prepare.IsCompletedSuccessfully)
                 {
-                    FailPairTest($"The package could not be prepared: {prepare.Exception?.GetBaseException().GetType().Name}.");
+                    // PrepareAsync's InvalidDataException carries the message the player would see (no names).
+                    FailPairTest($"The package could not be prepared: {(prepare.Exception?.GetBaseException() is InvalidDataException invalid ? invalid.Message : prepare.Exception?.GetBaseException().GetType().Name)}");
                     return;
                 }
                 pairTestPackage = prepare.Result;
@@ -192,14 +239,20 @@ internal sealed partial class SorchaWindow
                 }
                 // A pose mod plays its pose (ReplacedPose), which only the preview's redraw tells.
                 var listedEmote = emotes.For(mod);
-                if (mod.Categories != ModCategory.Emotes || listedEmote is null && !IsPartsTest)
+                if (mod.Categories != ModCategory.Emotes || listedEmote is null && pairTestKind is PairTestKind.Waltz or PairTestKind.Duet)
                 {
                     FailPairTest($"The mod was listed under {ModCatalog.Label(mod.Categories)} with emote rows [{string.Join(", ", mod.EmoteIds)}], not as an emote mod.");
                     return;
                 }
                 Trace("test.pair.listed", true, $"Listed under Emotes; Penumbra names {listedEmote?.Command ?? "no emote"} (emote rows [{string.Join(", ", mod.EmoteIds)}]).");
                 OpenModCard(mod);
-                if (IsPartsTest && !PickPartsTestOptions(mod) || pairTestKind == PairTestKind.Duet && !PickDuetTestEmote(mod))
+                if (pairTestKind is PairTestKind.Parts or PairTestKind.Listed)
+                {
+                    pairTestParts = PickPartsTestOptions(mod, pairTestKind == PairTestKind.Parts);
+                    if (!pairTestParts && pairTestKind == PairTestKind.Parts)
+                        return;
+                }
+                if (pairTestKind == PairTestKind.Duet && !PickDuetTestEmote(mod))
                     return;
                 if (!PreviewMod(mod) || !IsPreviewed(mod))
                 {
@@ -214,21 +267,20 @@ internal sealed partial class SorchaWindow
                 if (playingEmote is null)
                 {
                     if (Stopwatch.GetElapsedTime(pairTestWaitStarted) > TimeSpan.FromSeconds(6))
+                    {
+                        KeepPairTestMeta();
                         FailPairTest($"The preview did not play its emote ({DescribeStance(brio.ReadLocalActorStance())}).");
+                    }
                     return;
                 }
                 pairTestActorGender = brio.Actor is { } actor ? glamourer.ValueOf((int)actor.ObjectIndex, "Gender") : null;
-                if (!AddPartner(FindPairTestMod()!) || brio.Partner is not { } partner)
+                if (!AddPartner(FindPairTestMod()!) || brio.Partner is null)
                 {
+                    KeepPairTestMeta();
                     FailPairTest($"Add partner failed: {actionStatus}");
                     return;
                 }
-                var address = partner.Address;
-                pairTestWatch = preview.WatchResolves((gameObject, gamePath, fullPath) =>
-                {
-                    if (gameObject == address && gamePath.EndsWith(".pap", StringComparison.OrdinalIgnoreCase))
-                        pairTestResolves.Enqueue((gamePath, fullPath));
-                });
+                WatchPartnerResolves();
                 Trace("test.pair.added", true, $"Partner spawned; Penumbra's cutscene parent for it was {(preview.PartnerParentBefore == -1 ? "none" : preview.PartnerParentBefore == 0 ? "the player" : "another actor")} before Sorcha cut it loose.");
                 pairTestWaitStarted = Stopwatch.GetTimestamp();
                 pairTestStep = PairTestStep.WaitingForPartner;
@@ -260,6 +312,11 @@ internal sealed partial class SorchaWindow
                         FailPairTest($"The partner drifted off the actor's spot while dancing ({drift.Meters:F3} m, {drift.Degrees:F1} degrees).");
                     return;
                 }
+                if (CheckPartnerHeight("The partner") is { } height)
+                {
+                    FailPairTest(height);
+                    return;
+                }
                 var served = DrainPairResolves();
                 // A game file resolves to its own game path; a mod's file to a path on disk.
                 var fromMod = served.Count(resolve => !resolve.FullPath.Replace('\\', '/').Equals(resolve.GamePath, StringComparison.OrdinalIgnoreCase));
@@ -271,8 +328,8 @@ internal sealed partial class SorchaWindow
                 pairTestFindings.Add($"{fromMod} of the partner's {served.Count} animation loads came from the mod");
                 if (IsPartsTest)
                 {
-                    var own = served.Count(resolve => pairTestPartnerFiles.Contains(FullPathOf(resolve.FullPath)));
-                    var actors = served.Count(resolve => pairTestActorFiles.Contains(FullPathOf(resolve.FullPath)));
+                    var own = served.Count(resolve => ServedFrom(pairTestPartnerFiles, resolve.FullPath));
+                    var actors = served.Count(resolve => ServedFrom(pairTestActorFiles, resolve.FullPath));
                     if (own == 0 || actors > 0)
                     {
                         FailPairTest($"The partner loaded {own} file(s) of its own option and {actors} of the actor's; it needs its own only.");
@@ -286,6 +343,12 @@ internal sealed partial class SorchaWindow
                     return;
                 }
                 StopPairWatch();
+                BeginPairCopies();
+                break;
+
+            case PairTestStep.WaitingForCopy:
+                if (!AdvancePairCopies())
+                    return;
                 if (!RemovePartner() || brio.Partner is not null)
                 {
                     FailPairTest("Remove partner left the partner or its collection.");
@@ -323,6 +386,47 @@ internal sealed partial class SorchaWindow
         }
     }
 
+    // A download that holds several versions waits for the player's pick in its details: the test picks the first, once.
+    private bool PickPairTestVersion()
+    {
+        if (pairTestPickedVersion || pairTestEntry is not { } entry || !File.Exists(entry.PackagePath)
+            || ModPackage.Inspect(entry.PackagePath) is not { Kind: PackageKind.Bundle, Variants: [var first, ..] } report)
+            return false;
+        pairTestPickedVersion = true;
+        Trace("test.pair.version", true, $"The download holds {report.Variants.Count} versions; the test picks the first, \"{first.Label}\", as a player would in its details.");
+        pairTestPrepare = online.PrepareAsync(entry with { Downloaded = true, Package = report }, first, _ => { }, CancellationToken.None);
+        return true;
+    }
+
+    // The failed mod's meta.json, kept as pair-test-meta.json in the config folder to read after the test deletes the mod.
+    private void KeepPairTestMeta()
+    {
+        try
+        {
+            if (FindPairTestMod() is { } mod && preview.FolderOf(mod.Directory) is { } folder)
+                File.Copy(Path.Combine(folder, "meta.json"), Path.Combine(pluginInterface.GetPluginConfigDirectory(), "pair-test-meta.json"), true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            log.Warning("Sorcha could not keep the pair test mod's meta.json ({ErrorType}).", exception.GetType().Name);
+        }
+    }
+
+    // Downloads the mod's package the way a card click does.
+    private void PreparePairTestMod(OnlineMod listed)
+    {
+        // Its own id and folder, so the player's copy of the mod's file and record stay untouched.
+        var testMod = listed with { Id = $"test-{listed.Id}" };
+        var entry = new OnlineEntry(testMod, OnlineCatalog.DisplayText(testMod.Name), pairTestFolder,
+            Path.Combine(pairTestFolder, "packages", testMod.Id, testMod.File.Name), false,
+            new PackageReport(PackageKind.Unsupported, string.Empty, [], null, "Not downloaded yet."), null);
+        pairTestEntry = entry;
+        pairTestPickedVersion = false;
+        pairTestPrepare = online.PrepareAsync(entry, null, _ => { }, CancellationToken.None);
+        Trace("test.pair.page", true, $"Mod page read: {Path.GetExtension(testMod.File.Name).ToLowerInvariant()} file on {testMod.FileSite} under {ModCatalog.Label(testMod.Parts)}.");
+        pairTestStep = PairTestStep.Preparing;
+    }
+
     // What Add partner must have done, or why not.
     private string? CheckPairTestPartner()
     {
@@ -347,7 +451,7 @@ internal sealed partial class SorchaWindow
         if (brio.PartnerOffset() is not { } offset || offset.Meters > PairTestMaxMeters || offset.Degrees > PairTestMaxDegrees)
             return $"The partner is not on the actor's spot ({(brio.PartnerOffset() is { } gap ? $"{gap.Meters:F3} m, {gap.Degrees:F1} degrees" : "unreadable")}).";
         if (IsPartsTest && (brio.ActorRaceSexId() is not { } race || emotes.LoopFile(emote, race) is not { } loop
-            || preview.ServedToPreviewActor(loop) is not { } actorServed || !pairTestActorFiles.Contains(FullPathOf(actorServed))))
+            || preview.ServedToPreviewActor(loop) is not { } actorServed || !ServedFrom(pairTestActorFiles, actorServed)))
             return $"The actor is not served its own option's file for {emote.Name}.";
         pairTestFindings.Add(partnerEmote == emote
             ? $"actor model c{brio.ActorRaceSexId():D4}, partner c{brio.PartnerRaceSexId():D4}, both on {emote.Command}"
@@ -355,32 +459,56 @@ internal sealed partial class SorchaWindow
         return null;
     }
 
+    // Partner height's default: the partner's head at the actor's height once Brio's scale took effect (it runs after a
+    // hold, since the render skeleton takes the scale a frame after Brio sets it).
+    private string? CheckPartnerHeight(string label)
+    {
+        if (brio.Actor is not { } actor || brio.Partner is not { } partner
+            || CharacterHeight.Read(actor.Address) is not { } mine || CharacterHeight.Read(partner.Address) is not { } theirs)
+            return $"{label}'s height or the actor's could not be read.";
+        if (MathF.Abs(theirs.Meters - mine.Meters) > mine.Meters * PairTestHeightShare)
+            return $"{label}'s head is at {theirs.Meters:F2} m with model scale {theirs.ModelScale:F3}; the actor's at {mine.Meters:F2} m.";
+        pairTestFindings.Add($"{label.ToLowerInvariant()} scaled by {theirs.ModelScale:F2} to the actor's height");
+        return null;
+    }
+
     // The parts test's options: the actor on the first option of the mod's part group that has animations, the partner
-    // on the second, set as the details panel's dropdowns set them.
-    private bool PickPartsTestOptions(ModChoice mod)
+    // on the second, set as the details panel's dropdowns set them. Without such a group, or with parts that share
+    // files, a required pick fails the test and an optional one leaves the options alone.
+    private bool PickPartsTestOptions(ModChoice mod, bool required)
     {
         if (preview.PartsOf(mod) is not [var group, ..]
-            || group.Options.Where(option => option.Animations.Count > 0).Take(2).ToArray() is not [var actorPart, var partnerPart]
+            || group.Options.Where(option => option.HasAnimations).Take(2).ToArray() is not [var actorPart, var partnerPart]
             || preview.FolderOf(mod.Directory) is not { } folder)
         {
-            FailPairTest("The mod has no option group with two parts.");
+            if (required)
+                FailPairTest("The mod has no option group with two parts.");
             return false;
         }
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar;
+        // A part's files by full path, and the game files it swaps in by game path (ServedFrom compares both).
+        HashSet<string> Files(AnimationOption option)
+            => new(option.Animations.Values.Select(relative => AnimationLayout.FileIn(root, relative)).OfType<string>().Concat(option.Swaps.Values),
+                StringComparer.OrdinalIgnoreCase);
+        var actorFiles = Files(actorPart);
+        var partnerFiles = Files(partnerPart);
+        if (actorFiles.Overlaps(partnerFiles))
+        {
+            if (required)
+                FailPairTest("The mod's two parts share files, so the test cannot tell them apart.");
+            return false;
+        }
+        pairTestActorFiles = actorFiles;
+        pairTestPartnerFiles = partnerFiles;
         selectedOptions[group.Name] = new HashSet<string>([actorPart.Name], StringComparer.Ordinal);
         partnerParts[mod.Directory] = new Dictionary<string, string>(StringComparer.Ordinal) { [group.Name] = partnerPart.Name };
-        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar;
-        HashSet<string> Files(AnimationOption option)
-            => new(option.Animations.Values.Select(relative => AnimationLayout.FileIn(root, relative)).OfType<string>(), StringComparer.OrdinalIgnoreCase);
-        pairTestActorFiles = Files(actorPart);
-        pairTestPartnerFiles = Files(partnerPart);
-        if (pairTestActorFiles.Overlaps(pairTestPartnerFiles))
-        {
-            FailPairTest("The mod's two parts share files, so the test cannot tell them apart.");
-            return false;
-        }
         Trace("test.pair.parts", true, $"The actor previews \"{actorPart.Name}\" and the partner gets \"{partnerPart.Name}\" of \"{group.Name}\".");
         return true;
     }
+
+    // Whether Penumbra served a file of the set: a mod file by its full path, a swapped-in game file by its game path.
+    private static bool ServedFrom(HashSet<string> files, string served)
+        => files.Contains(FullPathOf(served)) || files.Contains(served.Replace('\\', '/'));
 
     private static string FullPathOf(string path)
     {
@@ -452,7 +580,10 @@ internal sealed partial class SorchaWindow
     {
         pairTestStep = PairTestStep.Idle;
         pairTestPage = null;
+        pairTestLinked = null;
+        pairTestEntry = null;
         pairTestPrepare = null;
+        DeletePairTestLook();
         try
         {
             if (Directory.Exists(pairTestFolder))

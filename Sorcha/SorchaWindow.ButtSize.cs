@@ -1,8 +1,8 @@
 namespace Sorcha;
 
 // The Butt size row of Character > Body (ButtSize.cs, CustomizePlusButt.cs), under Bust size. It shows while Customize+ is
-// ready and the GPose actor's skeleton has a body mod's butt bones, or while a size other than 100 is on. Like bust size
-// it previews on release, through RunPreview, so a change is one undo step, and Reset, Exit, saved looks and wearing
+// ready and the GPose actor's skeleton has a body mod's butt bones, or while a size other than 100 is on. Like every
+// slider it follows the drag, through RunPreview, so a drag is one undo step, and Undo every change, Exit, saved looks and wearing
 // carry it (RunPreview, RestorePreview, RestoreAppearance, QueueLookSave, RecipeWear).
 internal sealed partial class SorchaWindow
 {

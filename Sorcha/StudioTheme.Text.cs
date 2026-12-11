@@ -29,8 +29,8 @@ internal static partial class StudioTheme
     }
 
     // Draws the icon with its drawn shape centered on center. A glyph's text box (CalcTextSize: advance width by line
-    // height) is not where FontAwesome draws its shape, so centering the box left a row's remove X visibly off-center
-    // (owner's report, 2026-12-09); the glyph's own bounds are offsets from the text position at the font's size.
+    // height) is not where FontAwesome draws its shape, so centering the box left a row's remove X visibly off-center;
+    // the glyph's own bounds are offsets from the text position at the font's size.
     internal static unsafe void DrawIconCentered(ImDrawListPtr draw, FontAwesomeIcon icon, Vector2 center, uint color)
     {
         ImGui.PushFont(UiBuilder.IconFont);

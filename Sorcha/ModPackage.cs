@@ -22,6 +22,11 @@ internal enum PackageKind
     // texture is a variant. Only reported for a mod listed as a tattoo (Inspect's looseTextures): Sorcha lays the
     // chosen one over the character's body skin texture and builds the Penumbra modpack itself (TattooBuilder).
     Textures,
+    // Pose files for posing tools (.pose, as Brio and Anamnesis save them, or CMTool's older .cmp), alone or in a .zip,
+    // .7z or .rar; each file is a variant, and a .cmp beside a .pose of the same name is left out as its older copy.
+    // Only reported for a mod listed as a pose (Inspect's poses). Never installed: Brio loads one onto a character
+    // (PosePack, SorchaWindow.Poses.cs).
+    Poses,
     // Anything Penumbra cannot install: loose files, old .ttmp, password-protected or damaged files.
     Unsupported,
 }
@@ -55,6 +60,9 @@ internal static class ModPackage
     private const int MaxVariants = 64;
     // A loose texture: a 4096 x 4096 picture is 64 MB uncompressed, and a .png or compressed texture far smaller.
     public const long MaxTextureBytes = 128L << 20;
+    // A pose file is a few hundred KB of JSON; pose collections hold a hundred or more.
+    public const long MaxPoseBytes = 4L << 20;
+    private const int MaxPoses = 256;
     // A package's declared mod name names its Penumbra folder and every label Sorcha draws for it; a saved look refuses
     // longer names too (RecipeStore), so a mod over it could be tried but never kept.
     public const int MaxModNameLength = 256;
@@ -76,14 +84,17 @@ internal static class ModPackage
 
     public static bool IsImageName(string fileName) => HasExtension(fileName, ImageExtensions);
 
+    public static bool IsPoseName(string fileName) => Path.GetExtension(fileName).ToLowerInvariant() is ".pose" or ".cmp";
+
     // looseTextures: the mod is listed as a tattoo, so loose textures are reported as PackageKind.Textures instead
     // of refused. Loose files of any other mod (a hairstyle's, a piece of gear's) are not something to lay on the skin.
-    public static PackageReport Inspect(string path, bool looseTextures = false)
+    // poses: the mod is listed as a pose, so pose files are reported as PackageKind.Poses.
+    public static PackageReport Inspect(string path, bool looseTextures = false, bool poses = false)
     {
         try
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            return Inspect(stream, Path.GetFileName(path), looseTextures);
+            return Inspect(stream, Path.GetFileName(path), looseTextures, poses);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -91,11 +102,17 @@ internal static class ModPackage
         }
     }
 
-    public static PackageReport Inspect(Stream stream, string fileName, bool looseTextures = false)
+    public static PackageReport Inspect(Stream stream, string fileName, bool looseTextures = false, bool poses = false)
     {
         var extension = Path.GetExtension(fileName).ToLowerInvariant();
         if (extension == ".ttmp")
             return Unsupported("This is an old TexTools package. Open it on the site and install it with Penumbra or TexTools.");
+        if (poses && IsPoseName(fileName))
+        {
+            return stream.Length is > 0 and <= MaxPoseBytes
+                ? new PackageReport(PackageKind.Poses, string.Empty, [new PackageVariant(string.Empty, Path.GetFileNameWithoutExtension(fileName), stream.Length)], null, string.Empty)
+                : Unsupported("The pose file is empty or larger than 4 MB.");
+        }
         // A texture on its own: its one variant has no archive entry.
         if (looseTextures && IsTextureName(fileName))
         {
@@ -183,7 +200,14 @@ internal static class ModPackage
                     : new PackageReport(PackageKind.Textures, string.Empty, textures, null, string.Empty);
             }
 
-            return Unsupported("The archive holds loose files, not a Penumbra or TexTools package.");
+            if (poses && extension is ".zip" or ".7z" or ".rar" && Variants(archive, PoseFiles(archive)) is { Count: > 0 } poseFiles)
+            {
+                return poseFiles.Count > MaxPoses
+                    ? Unsupported($"The archive holds more than {MaxPoses} poses.")
+                    : new PackageReport(PackageKind.Poses, string.Empty, poseFiles, FirstImage(archive), string.Empty);
+            }
+
+            return Unsupported(poses ? "The archive holds no .pose or .cmp files." : "The archive holds loose files, not a Penumbra or TexTools package.");
         }
     }
 
@@ -228,6 +252,21 @@ internal static class ModPackage
         return null;
     }
 
+    // The archive's pose files, without a .cmp that has a .pose of the same path: the same pose saved again by Brio.
+    private static Func<PackageArchiveEntry, bool> PoseFiles(PackageArchive archive)
+    {
+        var saved = archive.Entries
+            .Where(entry => IsPoseFile(entry) && !IsCmToolName(entry.Name))
+            .Select(entry => Path.ChangeExtension(entry.Name, null))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return entry => IsPoseFile(entry) && !(IsCmToolName(entry.Name) && saved.Contains(Path.ChangeExtension(entry.Name, null)));
+    }
+
+    private static bool IsPoseFile(PackageArchiveEntry entry)
+        => entry.Length is > 0 and <= MaxPoseBytes && IsPoseName(entry.Name);
+
+    private static bool IsCmToolName(string fileName) => Path.GetExtension(fileName).Equals(".cmp", StringComparison.OrdinalIgnoreCase);
+
     private static bool IsModpack(PackageArchiveEntry entry)
         => entry.Length > 0 && Path.GetExtension(entry.Name).ToLowerInvariant() is ".pmp" or ".ttmp2";
 
@@ -241,7 +280,7 @@ internal static class ModPackage
             && !OtherMapWords.Any(word => name.Contains(word, StringComparison.Ordinal));
     }
 
-    // The archive's modpacks or textures as variants, in name order.
+    // The archive's modpacks, textures or poses as variants, in name order.
     private static List<PackageVariant> Variants(PackageArchive archive, Func<PackageArchiveEntry, bool> wanted)
     {
         var packages = archive.Entries
@@ -319,6 +358,20 @@ internal static class ModPackage
             || Check("Tat.zip", Zip(("Tat/TBSE/Overlay.png", "a"))).Kind != PackageKind.Unsupported
             || Check("Tat.zip", Zip(("Tat/Overlay.png", "a"), ("Tat/Tat.pmp", "b")), looseTextures: true).Kind != PackageKind.Bundle)
             throw new InvalidOperationException("Loose textures are a package only for a tattoo, and a modpack beside them comes first.");
+        // Pose files count only for a mod listed as a pose; a CMTool .cmp counts unless a .pose of its name repeats it.
+        var poses = Check("Duo.zip", Zip(("Duo/Him.pose", "{}"), ("Duo/Her.pose", "{}"), ("Duo/Her.cmp", "x"), ("Duo/Old.cmp", "x"), ("Duo/preview.png", "p")), poses: true);
+        if (poses is not { Kind: PackageKind.Poses, CanInstall: false, ImageEntry: "Duo/preview.png" }
+            || !poses.Variants.Select(variant => variant.Entry).SequenceEqual(["Duo/Her.pose", "Duo/Him.pose", "Duo/Old.cmp"]))
+            throw new InvalidOperationException("A pose's archive must list its .pose and .cmp files, without a .cmp a .pose repeats.");
+        if (Check("Wall.zip", Zip(("Wall - f.cmp", "x"), ("Wall - m.cmp", "x")), poses: true) is not { Kind: PackageKind.Poses, Variants: [{ Label: "Wall - f" }, { Label: "Wall - m" }] }
+            || Check("Wall.cmp", [1], poses: true) is not { Kind: PackageKind.Poses, Variants: [{ Entry: "", Label: "Wall" }] })
+            throw new InvalidOperationException("CMTool's .cmp files are poses, alone or in an archive.");
+        if (Check("Duo.pose", [1, 2], poses: true) is not { Kind: PackageKind.Poses, Variants: [{ Entry: "", Label: "Duo", Bytes: 2 }] }
+            || Check("Duo.pose", [1, 2]).Kind != PackageKind.Unsupported
+            || Check("Duo.pose", [], poses: true).Kind != PackageKind.Unsupported
+            || Check("Duo.zip", Zip(("Duo/Him.pose", "{}"))).Kind != PackageKind.Unsupported
+            || Check("Duo.zip", Zip(("Duo/readme.txt", "x")), poses: true).Kind != PackageKind.Unsupported)
+            throw new InvalidOperationException("Pose files are a package only for a pose.");
         if (Check("Loose.zip", ("chara/human/c0101/obj/hair/h0001/texture/a.tex", "x")).Kind != PackageKind.Unsupported
             || Check("Old.ttmp").Kind != PackageKind.Unsupported
             || Check("Mod.pmp", ("../escape.json", "x"), ("meta.json", "{\"Name\":\"A\"}")).Kind != PackageKind.Unsupported)
@@ -388,10 +441,10 @@ internal static class ModPackage
     private static PackageReport Check(string fileName, params (string Name, string Content)[] entries)
         => Check(fileName, Zip(entries));
 
-    private static PackageReport Check(string fileName, byte[] archive, bool looseTextures = false)
+    private static PackageReport Check(string fileName, byte[] archive, bool looseTextures = false, bool poses = false)
     {
         using var stream = new MemoryStream(archive);
-        return Inspect(stream, fileName, looseTextures);
+        return Inspect(stream, fileName, looseTextures, poses);
     }
 
     private static byte[] SevenZip(params (string Name, byte[] Content)[] entries)

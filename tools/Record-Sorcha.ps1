@@ -18,19 +18,27 @@ Writes .tmp\captures\<time>\ containing:
   changes\*.png   one frame per visible change (a flash of even one frame shows up here), named by video time;
   sheets\*.png    every frame in order, 8 x 6 per sheet (0.8 s at 60 fps), for drift and timing.
 tools\Export-CaptureFrames.ps1 then pulls every frame of any time window from the timeline.
+Delete a capture once its findings are read (each is about 0.3 to 1 GB); every run also deletes captures older than a day.
 The game must be running and not minimized; the studio must be closed, outside GPose, like the live tests.
 
 .EXAMPLE
 .\tools\Record-Sorcha.ps1
 .\tools\Record-Sorcha.ps1 -Test pose
 .\tools\Record-Sorcha.ps1 -Test toggle -HoldSeconds 3
+.\tools\Record-Sorcha.ps1 -Test couple -ModId 16704
+.\tools\Record-Sorcha.ps1 -Test couple -ModId 16704 -Options '3 2 place 0 0 0.45 180 1 view 90'
 #>
 #Requires -Version 7.0
 param(
-    [ValidateSet('open', 'presentation', 'recipe', 'pose', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'tattoo', 'recolor', 'wear', 'edit', 'emote', 'animation', 'idle', 'pair', 'parts', 'duet', 'bust', 'toggle')]
+    [ValidateSet('open', 'presentation', 'recipe', 'pose', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'tattoo', 'recolor', 'wear', 'edit', 'emote', 'animation', 'idle', 'pair', 'parts', 'duet', 'couple', 'bust', 'toggle')]
     [string]$Test = 'open',
     [ValidateRange(1, 30)]
     [int]$HoldSeconds = 3,
+    # With -Test pair or couple, the XIV Mod Archive mod to try (Invoke-SorchaHarness.ps1's -ModId).
+    [ValidatePattern('^\d+$')]
+    [string]$ModId,
+    # With -Test couple and -ModId, what to try (Invoke-SorchaHarness.ps1's -Options).
+    [string]$Options,
     # Scene-change score (0-1) above which a frame counts as a visible change.
     [ValidateRange(0.001, 1)]
     [double]$ChangeThreshold = 0.01,
@@ -55,7 +63,12 @@ if (-not (Get-Process -Name ffxiv_dx11 -ErrorAction SilentlyContinue)) {
     throw 'FFXIV is not running.'
 }
 
-$output = Join-Path $root ".tmp\captures\$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+$captures = Join-Path $root '.tmp\captures'
+# A day leaves another session time to read its own recent capture.
+Get-ChildItem -LiteralPath $captures -Directory -ErrorAction SilentlyContinue |
+    Where-Object LastWriteTime -lt (Get-Date).AddDays(-1) |
+    Remove-Item -Recurse -Force
+$output = Join-Path $captures (Get-Date -Format 'yyyyMMdd-HHmmss')
 $changes = Join-Path $output 'changes'
 $sheets = Join-Path $output 'sheets'
 $null = New-Item -ItemType Directory -Path $changes, $sheets -Force
@@ -102,6 +115,12 @@ try {
             & $harness -Test toggle
             Start-Sleep -Seconds $HoldSeconds
             & $harness -Test toggle
+        }
+        elseif ($Options) {
+            & $harness -Test $Test -ModId $ModId -Options $Options
+        }
+        elseif ($ModId) {
+            & $harness -Test $Test -ModId $ModId
         }
         else {
             & $harness -Test $Test

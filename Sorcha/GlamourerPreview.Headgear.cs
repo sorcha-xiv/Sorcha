@@ -6,7 +6,7 @@ namespace Sorcha;
 
 // The look's headgear visibility (Glamourer's Equipment.Hat.Show). A look that hides it shows nothing of a hat mod
 // previewed on it; PreviewCheck says so and the details panel shows it again through SetHeadgearShown, a look change like
-// any other (Undo, Reset, Keep this look). Glamourer's SetMetaState changes it; applying the state with Hat.Show set
+// any other (Undo, Undo every change, Keep this look). Glamourer's SetMetaState changes it; applying the state with Hat.Show set
 // does not.
 internal sealed partial class GlamourerPreview
 {

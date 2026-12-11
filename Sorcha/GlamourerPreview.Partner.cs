@@ -8,34 +8,66 @@ namespace Sorcha;
 // Brio actor with its own Glamourer identity, so nothing here reaches the player's look, and Revert puts the clone back
 // before Brio deletes it: Glamourer keeps states by identity, and Brio names its actors by slot, so a later Brio actor in
 // that slot would otherwise inherit the partner's look.
+// A copied look (PartnerLook) is put on as it is instead. Sync plugins built on Mare Synchronos, Lightless among them, lock
+// the state they apply to a pair with the key below, which they share in source; a copy reads a locked state with that key
+// and never unlocks, changes or reverts it.
 internal sealed partial class GlamourerPreview
 {
-    // The partner's gender (0 male, 1 female), or null when Glamourer refused.
-    public int? DressPartner(int partnerIndex, int actorIndex)
+    private const uint SyncLockKey = 0x6D617265;
+
+    // Any character's state for a copy, or null when Glamourer has none or keeps it locked from both keys. A copy of the
+    // studio actor holds the look's gear where the outfit is hidden for viewing (WithLookGear), never the invisible gear.
+    public JObject? CopyState(int objectIndex)
     {
         try
         {
-            var (result, state) = getState.Invoke(actorIndex, Key);
-            if (result != GlamourerApiEc.Success || state?["Customize"]?["Gender"]?["Value"]?.Value<int>() is not { } gender)
-            {
-                log.Warning("Glamourer gave no state for the studio actor ({Result}).", result);
-                return null;
-            }
-            var other = 1 - gender;
-            if (!ApplyIdentityPreset(state, "Gender", other))
-            {
-                log.Warning("The game has no creator row for the partner's gender.");
-                return null;
-            }
-            var applied = applyState.Invoke(state, partnerIndex, Key, RestoreFlags);
-            if (applied == GlamourerApiEc.Success)
-                return other;
-            log.Warning("Glamourer refused the partner's look ({Result}).", applied);
+            var (result, state) = getState.Invoke(objectIndex, Key);
+            if (result == GlamourerApiEc.InvalidKey)
+                (result, state) = getState.Invoke(objectIndex, SyncLockKey);
+            if (result == GlamourerApiEc.Success && state is not null)
+                return objectIndex == activeObjectIndex ? WithLookGear(state) : state;
+            log.Warning("Glamourer gave no state to copy ({Result}).", result);
             return null;
         }
         catch (Exception exception)
         {
+            log.Warning("Sorcha could not read a look through Glamourer ({ErrorType}).", exception.GetType().Name);
+            return null;
+        }
+    }
+
+    public bool WearOnPartner(int partnerIndex, JObject state)
+    {
+        try
+        {
+            var applied = applyState.Invoke((JObject)state.DeepClone(), partnerIndex, Key, RestoreFlags);
+            if (applied == GlamourerApiEc.Success)
+                return true;
+            log.Warning("Glamourer refused the partner's copied look ({Result}).", applied);
+            return false;
+        }
+        catch (Exception exception)
+        {
             log.Warning("Sorcha could not dress the partner through Glamourer ({ErrorType}).", exception.GetType().Name);
+            return false;
+        }
+    }
+
+    // The studio actor's look as the other gender of its race, for WearOnPartner; null when Glamourer refused.
+    public JObject? OtherGenderOf(int actorIndex)
+    {
+        if (CopyState(actorIndex) is not { } state || state["Customize"]?["Gender"]?["Value"]?.Value<int>() is not { } gender)
+            return null;
+        try
+        {
+            if (ApplyIdentityPreset(state, "Gender", 1 - gender))
+                return state;
+            log.Warning("The game has no creator row for the partner's gender.");
+            return null;
+        }
+        catch (Exception exception)
+        {
+            log.Warning("Sorcha could not build the partner's look ({ErrorType}).", exception.GetType().Name);
             return null;
         }
     }

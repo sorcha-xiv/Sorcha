@@ -102,6 +102,7 @@ internal sealed partial class SorchaWindow
         emoteTestStep != EmoteTestStep.Idle ||
         animationTestStep != AnimationTestStep.Idle ||
         pairTestStep != PairTestStep.Idle ||
+        coupleTestStep != CoupleTestStep.Idle ||
         bustTestStep != BustTestStep.Idle ||
         earsTestStep != EarsTestStep.Idle ||
         outfitTestStep != OutfitTestStep.Idle;

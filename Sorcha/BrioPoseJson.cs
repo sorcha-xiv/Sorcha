@@ -4,8 +4,9 @@ using System.Text.Json.Nodes;
 
 namespace Sorcha;
 
-// Reads and edits bone rotations in Brio's pose export ("Bones": { "j_kao": { "Rotation": "x, y, z, w" } }).
-// Only the pose live test uses it: to give the player's actor a recognizable pose and to check it is kept.
+// Reads and edits bone rotations in Brio's pose export ("Bones": { "j_kao": { "Rotation": "x, y, z, w" } }). The pose
+// live test uses it to give the player's actor a recognizable pose and to check it is kept; PosePack reads a pose file's
+// vectors with Values.
 internal static class BrioPoseJson
 {
     public const string HeadBone = "j_kao";
@@ -13,6 +14,11 @@ internal static class BrioPoseJson
     public static Quaternion? BoneRotation(string poseJson, string bone)
         => JsonNode.Parse(poseJson)?["Bones"]?[bone]?["Rotation"]?.GetValue<string>() is { } text && TryParse(text, out var rotation)
             ? rotation
+            : null;
+
+    public static Vector3? BoneScale(string poseJson, string bone)
+        => JsonNode.Parse(poseJson)?["Bones"]?[bone]?["Scale"]?.GetValue<string>() is { } text && Values(text, 3) is { } values
+            ? new Vector3(values[0], values[1], values[2])
             : null;
 
     public static string WithBoneRotation(string poseJson, string bone, Quaternion rotation)
@@ -30,15 +36,24 @@ internal static class BrioPoseJson
     private static bool TryParse(string text, out Quaternion rotation)
     {
         rotation = default;
-        var parts = text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        var values = new float[4];
-        if (parts.Length != 4)
+        if (Values(text, 4) is not { } values)
             return false;
-        for (var index = 0; index < 4; index++)
-            if (!float.TryParse(parts[index], NumberStyles.Float, CultureInfo.InvariantCulture, out values[index]) || !float.IsFinite(values[index]))
-                return false;
         rotation = new Quaternion(values[0], values[1], values[2], values[3]);
         return rotation.LengthSquared() > 0.0001f;
+    }
+
+    // A vector as Brio and Anamnesis write one ("x, y, z" or "x, y, z, w", invariant culture) with exactly count finite
+    // values, else null.
+    public static float[]? Values(string text, int count)
+    {
+        var parts = text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length != count)
+            return null;
+        var values = new float[count];
+        for (var index = 0; index < count; index++)
+            if (!float.TryParse(parts[index], NumberStyles.Float, CultureInfo.InvariantCulture, out values[index]) || !float.IsFinite(values[index]))
+                return null;
+        return values;
     }
 
 #if DEBUG
@@ -51,7 +66,8 @@ internal static class BrioPoseJson
             || BoneRotation(edited, HeadBone) is not { } readBack || RotationDistance(readBack, turned) > 0.000001f
             || RotationDistance(turned, -turned) > 0.000001f || RotationDistance(turned, Quaternion.Identity) < 0.01f
             || BoneRotation(edited, "missing") is not null || !edited.Contains("\"Position\":\"0, 1, 0\"", StringComparison.Ordinal)
-            || BoneRotation("{\"Bones\":{\"j_kao\":{\"Rotation\":\"0, 0, 0\"}}}", HeadBone) is not null)
+            || BoneRotation("{\"Bones\":{\"j_kao\":{\"Rotation\":\"0, 0, 0\"}}}", HeadBone) is not null
+            || BoneScale("{\"Bones\":{\"j_kao\":{\"Scale\":\"1, 0.5, 2\"}}}", HeadBone) != new Vector3(1, 0.5f, 2) || BoneScale(pose, HeadBone) is not null)
             throw new InvalidOperationException("Brio pose JSON self-check failed.");
     }
 #endif

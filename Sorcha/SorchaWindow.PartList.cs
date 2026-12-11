@@ -10,7 +10,8 @@ namespace Sorcha;
 // starts at the same height on every part: two tabs over one search and one paged card grid. XIV Mod Archive's
 // listings come first, and installed mods are not mixed into them:
 // - XIV Mod Archive, the default at each studio open: pages of XmaSearch.ListPageSize one-click mods laid out over XMA's
-//   search pages (XmaSearch), with the body, race and order filters; before them, any listing on disk for the part (only
+//   search pages (XmaSearch), with the body, race and order filters behind the filter icon at the search field's right
+//   (DrawOnlineFilters); before them, any listing on disk for the part (only
 //   /sorcha test tryout lists one). A mod tried from XMA keeps its card here, with a preview icon. The pager shows a
 //   page count only once XMA's last search page was read.
 // - Installed: the part's Penumbra mods, CardsPerPage to a page. On Tattoos, only those that fit the body on screen, the
@@ -83,14 +84,14 @@ internal sealed partial class SorchaWindow
         public PartCard[] Page(int page) => Mods.Skip(page * CardsPerPage).Take(CardsPerPage).ToArray();
     }
 
-    // The tab on screen: the player's, unless the part has no online mods.
-    private PartTab ShownPartTab => HasOnlineForPart() ? partTab : PartTab.Installed;
+    // The tab on screen: the player's, unless the part has no online mods or nothing but them (OnlineOnly).
+    private PartTab ShownPartTab => !HasOnlineForPart() ? PartTab.Installed : CurrentCategory.OnlineOnly ? PartTab.Online : partTab;
 
     // What the header worked out this frame for the cards under it.
     private readonly record struct PartListPage(PartCards Cards, int XmaPage, XmaSearch.PageView? XmaView);
 
     // The tabs, search, filters and pager, drawn above the scrolling cards (DrawInspector) so they never scroll out of
-    // sight (player feedback 2026-12-10: on smaller screens every page change needed a scroll back up to the pager).
+    // sight (on smaller screens every page change would need a scroll back up to the pager).
     // Null on a Character page, whose rows all scroll.
     private PartListPage? DrawPartListHeader(float scale)
     {
@@ -99,9 +100,10 @@ internal sealed partial class SorchaWindow
 
         ImGui.BeginDisabled(!CanEdit);
         var tab = ShownPartTab;
-        if (HasOnlineForPart())
-            DrawPartTabs(tab, scale);
-        ImGui.SetNextItemWidth(FillWidth);
+        if (HasOnlineForPart() && !CurrentCategory.OnlineOnly)
+            DrawPartTabs(tab);
+        var filters = tab == PartTab.Online;
+        ImGui.SetNextItemWidth(filters ? ImGui.GetContentRegionAvail().X - HeightOf(ButtonHeight.Row) - ImGui.GetStyle().ItemSpacing.X : FillWidth);
         if (ImGui.InputTextWithHint("##SorchaPartSearch", "Search", ref partSearch, 100))
         {
             partPage = otherTabPage = 0;
@@ -110,10 +112,14 @@ internal sealed partial class SorchaWindow
         }
         if (siteSearch != partSearch && (partSearch.Length == 0 || System.Diagnostics.Stopwatch.GetElapsedTime(partSearchEdited) >= SiteSearchPause))
             siteSearch = partSearch;
-        if (tab == PartTab.Online && DrawOnlineFilters())
+        if (filters)
         {
-            partPage = 0;
-            resetOptionsScroll = true;
+            ImGui.SameLine();
+            if (DrawOnlineFilters(scale))
+            {
+                partPage = 0;
+                resetOptionsScroll = true;
+            }
         }
 
         var cards = CurrentPartCards();
@@ -184,24 +190,21 @@ internal sealed partial class SorchaWindow
         (partPage, otherTabPage) = (otherTabPage, partPage);
     }
 
-    // The list's two sources, sharing the row; the shown one is underlined.
-    private void DrawPartTabs(PartTab tab, float scale)
+    // The list's two sources, sharing the row; the shown one keeps the selection background, like the part tabs.
+    private void DrawPartTabs(PartTab tab)
     {
-        DrawPartTab(PartTab.Online, "XIV Mod Archive", tab, ShareWidth(0.5f), scale);
+        DrawPartTab(PartTab.Online, "XIV Mod Archive", tab, ShareWidth(0.5f));
         ImGui.SameLine();
-        DrawPartTab(PartTab.Installed, "Installed", tab, FillWidth, scale);
+        DrawPartTab(PartTab.Installed, "Installed", tab, FillWidth);
     }
 
-    private void DrawPartTab(PartTab value, string label, PartTab shown, float width, float scale)
+    private void DrawPartTab(PartTab value, string label, PartTab shown, float width)
     {
         if (NavigationButton($"{label}##PartTab{value}", width, ButtonHeight.Row, shown == value, new Vector2(0.5f)) && partTab != value)
         {
             ShowPartTab(value);
             resetOptionsScroll = true;
         }
-        if (shown == value)
-            ImGui.GetWindowDrawList().AddLine(new Vector2(ImGui.GetItemRectMin().X, ImGui.GetItemRectMax().Y),
-                ImGui.GetItemRectMax(), ImGui.GetColorU32(AccentGold), 2f * scale);
     }
 
     private void DrawPartCards(IReadOnlyList<PartCard> cards, float scale)

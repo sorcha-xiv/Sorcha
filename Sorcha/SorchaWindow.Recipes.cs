@@ -1,6 +1,7 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
+using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Interface.Utility;
 using static Sorcha.StudioTheme;
 
@@ -15,31 +16,93 @@ internal sealed partial class SorchaWindow
 {
     // How many frames a rename's text field may take to get the keyboard before the rename is dropped.
     private const int RenameFocusFrames = 10;
+    // About 5 s: a keep whose actor never settles (Glamourer refused to show the outfit, the model stays hidden) saves
+    // what is loaded then, with no picture.
+    private const ulong KeepLookLimitFrames = 300;
 
-    private bool RecipeBusy => pendingRecipeSave is not null || pendingRecipeIo is not null;
+    // A Keep this look click waiting for the actor to settle (AdvanceKeepLook): Over is the look to save over, or null for
+    // a new look; Since is when its current step began. Clothed holds the files recorded with the outfit shown, and the
+    // picture taken then, once the keep moves on to the outfit hidden.
+    private sealed record PendingKeep(AppearanceRecipe? Over, ulong Since, LookFiles? Clothed = null, Task<IDalamudTextureWrap>? Capture = null);
 
-    // The look's picture is taken at the click, with the screen as the player sees it (SorchaWindow.LookPictures.cs).
-    // over: the saved look to save over (Save to <look>), or null for a new look.
+    private PendingKeep? pendingKeep;
+
+    private bool RecipeBusy => pendingKeep is not null || pendingRecipeSave is not null || pendingRecipeIo is not null;
+
+    // over: the saved look to save over (Save to <look>), or null for a new look. The files a look keeps for the studio's
+    // partner are the ones Penumbra serves the actor, and only what is loaded is served: right after a change the look's
+    // mods may not be loaded yet, with the outfit hidden its gear mods load none, and with it shown the body under it
+    // loads none (a body mod's models). So the keep waits until the actor has settled with its outfit shown
+    // (WantsBareBody is false meanwhile), records those files and takes the look's picture
+    // (SorchaWindow.LookPictures.cs), then hides the outfit, waits again and adds the bare body's files, so a partner in
+    // the look is right either way. The look itself always keeps its outfit (GlamourerPreview.WithLookGear).
     private void QueueKeepLook(AppearanceRecipe? over)
     {
-        var capture = CaptureLookFrame();
-        if (QueueLookSave(KeepSavedLook, over))
+        if (RecipeBusy)
+        {
+            SetAction("Wait for the current save to finish.", false);
+            return;
+        }
+        pendingKeep = new PendingKeep(over, pluginInterface.UiBuilder.FrameCount);
+    }
+
+    // Each studio frame: moves a waiting keep on once the actor has settled, or at KeepLookLimitFrames for each step.
+    private void AdvanceKeepLook()
+    {
+        if (pendingKeep is not { } keep)
+            return;
+        var frame = pluginInterface.UiBuilder.FrameCount;
+        if (keep.Clothed is null)
+        {
+            if (!LookFrameSettled && frame < keep.Since + KeepLookLimitFrames)
+                return;
+            var capture = CaptureLookFrame();
+            if (CopyActorFiles() is { } clothed && glamourer.CanBare)
+            {
+                pendingKeep = keep with { Since = frame, Clothed = clothed, Capture = capture };
+                return;
+            }
+            pendingKeep = null;
+            SaveKeptLook(keep.Over, null, capture);
+            return;
+        }
+        if (!(glamourer.IsBare && ActorSettled) && frame < keep.Since + KeepLookLimitFrames)
+            return;
+        pendingKeep = null;
+        SaveKeptLook(keep.Over, PartnerLook.Merge(keep.Clothed, glamourer.IsBare ? CopyActorFiles() : null), keep.Capture);
+    }
+
+    private void DropPendingKeep()
+    {
+        DropCapture(pendingKeep?.Capture);
+        pendingKeep = null;
+    }
+
+    private void SaveKeptLook(AppearanceRecipe? over, LookFiles? partner, Task<IDalamudTextureWrap>? capture)
+    {
+        if (QueueLookSave(KeepSavedLook, over, partner))
             keptLookCapture = capture;
         else
             DropCapture(capture);
     }
 
+    // What Penumbra serves the actor now, so the look can also dress the studio's partner (PartnerLook.Saved).
+    private LookFiles? CopyActorFiles()
+        => brio.Actor is { } actor && preview.CopyLook(actor.ObjectIndex) is { } copied ? new LookFiles(copied.Files, copied.Meta) : null;
+
     // Captures the studio's look and saves it in the background, as a new look or over the given one; AdvanceRecipeIo
     // hands the saved recipe to afterSave. Keep this look wears it; the recipe test only checks it, so it never shows on
-    // the real character. A new look needs a change, except while a look is edited, where it copies that look.
-    private bool QueueLookSave(Action<AppearanceRecipe> afterSave, AppearanceRecipe? over = null)
+    // the real character. A new look needs a change, except while a look is edited, where it copies that look; saving over
+    // a look needs one too, unless it lacks the partner's body (PartnerLook.LacksBody). partner: the files the look keeps
+    // for the partner, or null for what the actor is served now.
+    private bool QueueLookSave(Action<AppearanceRecipe> afterSave, AppearanceRecipe? over = null, LookFiles? partner = null)
     {
         if (RecipeBusy)
         {
             SetAction("Wait for the current save to finish.", false);
             return false;
         }
-        if (!HasLookToKeep && (over is not null || EditedLook is null))
+        if (!HasLookToKeep && (over is null ? EditedLook is null : !PartnerLook.LacksBody(over)))
         {
             SetAction("Preview a change before keeping a look.", false);
             return false;
@@ -53,10 +116,11 @@ internal sealed partial class SorchaWindow
         var layers = preview.ActiveLayers.ToArray();
         var buttPercent = butt.Shown;
         var name = over is null && EditedLook is { } edited ? CopyName(edited.Name) : LookName(layers);
+        partner ??= CopyActorFiles();
         afterRecipeSave = afterSave;
         pendingRecipeSave = over is { Id: var id }
-            ? Task.Run(() => recipeStore.Update(id, state, layers, buttPercent))
-            : Task.Run(() => recipeStore.Save(name, state, layers, buttPercent));
+            ? Task.Run(() => recipeStore.Update(id, state, layers, buttPercent, partner))
+            : Task.Run(() => recipeStore.Save(name, state, layers, buttPercent, partner));
         return true;
     }
 
@@ -80,10 +144,10 @@ internal sealed partial class SorchaWindow
     }
 
     // Named after its top mods, so the Saved looks list says what each look is; RecipeStore dates an unnamed one. The
-    // bust size mod is a slider's value, not a mod the player picked, so it names nothing.
+    // bust size and height mods are a slider's value, not a mod the player picked, so they name nothing.
     internal static string LookName(IReadOnlyList<RecipeLayer> layers)
     {
-        var names = layers.Where(layer => layer.Enabled && !BustBoost.IsLayer(layer)).Select(layer => layer.ModName.Trim()).Where(name => name.Length > 0).ToArray();
+        var names = layers.Where(layer => layer.Enabled && !SizeBoost.IsAnyLayer(layer)).Select(layer => layer.ModName.Trim()).Where(name => name.Length > 0).ToArray();
         return names.Length switch
         {
             0 => string.Empty,
@@ -163,9 +227,10 @@ internal sealed partial class SorchaWindow
     }
 
     // One row per look: its picture, a grip and its name, which the player drags to reorder the list (LookOrder), then
-    // Wear or Take off, a rename icon that turns the name into a text field, and a delete icon that asks once more before
-    // deleting. A row is as tall as its picture and the rest is centered in it. A look with missing mods shows in the
-    // warning color; its tooltip names what is missing. Each look's chat command follows the list (DrawWearCommands).
+    // Edit, Wear or Take off, a rename icon that turns the name into a text field, the copy icon for the look's chat
+    // command (DrawLookCommand), and a delete icon that asks once more before deleting. A row is as tall as its picture
+    // and that line is centered in it; a partner look says so under its name instead of the copy icon. A look with
+    // missing mods shows in the warning color; its tooltip names what is missing.
     private void DrawSavedLooks()
     {
         if (!RecipeBusy && draggedLookId is null)
@@ -181,13 +246,14 @@ internal sealed partial class SorchaWindow
 
         var spacing = ImGui.GetStyle().ItemSpacing.X;
         var rowHeight = HeightOf(ButtonHeight.Row);
-        // Four rows tall, so a picture shows whose look it is at a glance; at two rows races are hard to tell apart.
-        // About half the saved picture's 256 px.
-        var lookHeight = 4f * rowHeight + 3f * RowGap;
+        // Three rows tall, so a picture still shows whose look it is at a glance; at two rows races are hard to tell apart.
+        var lookHeight = 3f * rowHeight + 2f * RowGap;
         var picture = new Vector2(lookHeight * LookPicture.Width / LookPicture.Height, lookHeight);
         var lift = (lookHeight - rowHeight) / 2f;
+        var textLeft = LookTextLeft(picture.X);
         var wearWidth = FitWidth("Take off", "Wear");
         var editWidth = FitWidth("Edit");
+        var commands = WearCommandRowsFor(looks);
         var top = ImGui.GetCursorScreenPos().Y;
         int? dragged = null;
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(spacing, RowGap));
@@ -199,7 +265,7 @@ internal sealed partial class SorchaWindow
             var problems = recipeProblems.GetValueOrDefault(recipe.Id) ?? [];
             var rowStart = ImGui.GetCursorPos();
             // ImGui asserts on a zero-size button.
-            var nameWidth = MathF.Max(1f, ImGui.GetContentRegionAvail().X - editWidth - wearWidth - 2f * rowHeight - 4f * spacing);
+            var nameWidth = MathF.Max(1f, ImGui.GetContentRegionAvail().X - editWidth - wearWidth - 3f * rowHeight - 5f * spacing);
             var renaming = renamingLookId == recipe.Id;
             if (renaming)
             {
@@ -207,11 +273,12 @@ internal sealed partial class SorchaWindow
                 ImGui.SetCursorPos(rowStart + new Vector2(picture.X + spacing, lift));
                 DrawLookRename(recipe, MathF.Max(1f, nameWidth - picture.X - spacing));
             }
-            else if (DrawLookHandle(recipe, new Vector2(nameWidth, lookHeight), picture, worn, problems))
+            else if (DrawLookHandle(recipe, new Vector2(nameWidth, lookHeight), picture, lift + (rowHeight - ImGui.GetFontSize()) / 2f, worn, problems))
                 dragged = index;
 
             ImGui.SetCursorPos(rowStart + new Vector2(nameWidth + spacing, lift));
-            ImGui.BeginDisabled(problems.Length > 0);
+            // A partner look is a copied character, often a friend's: it is never worn on the player (RecipeWear.Wear).
+            ImGui.BeginDisabled(problems.Length > 0 || recipe.PartnerOnly);
             if (SecondaryButton("Edit", ButtonHeight.Row, editWidth))
                 EditLookClicked(recipe);
             ImGui.EndDisabled();
@@ -225,7 +292,7 @@ internal sealed partial class SorchaWindow
             }
             else
             {
-                ImGui.BeginDisabled(problems.Length > 0);
+                ImGui.BeginDisabled(problems.Length > 0 || recipe.PartnerOnly);
                 if (SecondaryButton("Wear", ButtonHeight.Row, wearWidth))
                     ConfirmDiscard(() => requestedAction = () => WearSavedLook(recipe));
                 ImGui.EndDisabled();
@@ -241,6 +308,12 @@ internal sealed partial class SorchaWindow
                 StartLookRename(recipe);
 
             ImGui.SameLine(0, spacing);
+            // A partner look has no command: it is never worn on the player.
+            if (recipe.PartnerOnly)
+                ImGui.Dummy(new Vector2(rowHeight));
+            else
+                DrawLookCommand(commands[index]);
+            ImGui.SameLine(0, spacing);
             ImGui.BeginDisabled(worn);
             if (deleteRecipeId == recipe.Id)
             {
@@ -255,6 +328,8 @@ internal sealed partial class SorchaWindow
                 deleteRecipeId = recipe.Id;
             }
             ImGui.EndDisabled();
+            if (recipe.PartnerOnly)
+                DrawLookNote("For a partner", rowStart + new Vector2(textLeft, lift + rowHeight));
             // The row's full height, so the next row starts below the picture whatever was drawn last.
             ImGui.SetCursorPos(rowStart);
             ImGui.Dummy(new Vector2(1f, lookHeight));
@@ -266,11 +341,28 @@ internal sealed partial class SorchaWindow
             DragLook(looks, from, top, lookHeight + RowGap);
         else if (draggedLookId is not null)
             DropLook();
-        DrawWearCommands(looks);
+    }
+
+    // Muted text in place of a look's command, drawn like it over the drag handle. at is relative to the window.
+    private void DrawLookNote(string note, Vector2 at)
+    {
+        ImGui.SetCursorPos(at);
+        var screen = ImGui.GetCursorScreenPos() + new Vector2(0f, (HeightOf(ButtonHeight.Row) - ImGui.GetFontSize()) / 2f);
+        ImGui.GetWindowDrawList().AddText(screen, ImGui.GetColorU32(Muted), note);
+    }
+
+    // Where a look's name starts, after its picture and grip, so its command lines up under it.
+    private static float LookTextLeft(float pictureWidth)
+    {
+        ImGui.PushFont(UiBuilder.IconFont);
+        var gripWidth = ImGui.CalcTextSize(IconText(FontAwesomeIcon.GripVertical)).X;
+        ImGui.PopFont();
+        return pictureWidth + 2f * StudioSpacing.Inset * ImGuiHelpers.GlobalScale + gripWidth;
     }
 
     // The grip and the name: one invisible button the player drags to move the row. Returns whether it is held.
-    private bool DrawLookHandle(AppearanceRecipe recipe, Vector2 size, Vector2 picture, bool worn, string[] problems)
+    // nameTop is the name's text top within the row.
+    private bool DrawLookHandle(AppearanceRecipe recipe, Vector2 size, Vector2 picture, float nameTop, bool worn, string[] problems)
     {
         var scale = ImGuiHelpers.GlobalScale;
         var start = ImGui.GetCursorScreenPos();
@@ -286,14 +378,11 @@ internal sealed partial class SorchaWindow
         DrawLookPicture(recipe.Id, start, picture);
 
         var inset = StudioSpacing.Inset * scale;
-        var y = start.Y + (size.Y - ImGui.GetFontSize()) / 2f;
+        var y = start.Y + nameTop;
         ImGui.PushFont(UiBuilder.IconFont);
-        var grip = IconText(FontAwesomeIcon.GripVertical);
-        var gripWidth = ImGui.CalcTextSize(grip).X;
-        var gripX = start.X + picture.X + inset;
-        draw.AddText(new Vector2(gripX, y), ImGui.GetColorU32(Muted), grip);
+        draw.AddText(new Vector2(start.X + picture.X + inset, y), ImGui.GetColorU32(Muted), IconText(FontAwesomeIcon.GripVertical));
         ImGui.PopFont();
-        var textX = gripX + inset + gripWidth;
+        var textX = start.X + LookTextLeft(picture.X);
         var name = FitText(recipe.Name, start.X + size.X - inset - textX);
         var color = problems.Length > 0 ? ImGui.GetColorU32(Warning) : worn ? ImGui.GetColorU32(Success) : ImGui.GetColorU32(ImGuiCol.Text);
         draw.AddText(new Vector2(textX, y), color, name);
@@ -304,6 +393,7 @@ internal sealed partial class SorchaWindow
             {
                 name == recipe.Name ? null : recipe.Name,
                 worn ? "Worn on your character." : null,
+                recipe.PartnerOnly ? "A partner look: pick it under Partner looks like in a couple emote's details." : null,
                 problems.Length > 0 ? $"Missing: {string.Join("; ", problems)}" : null,
             }.OfType<string>());
             // ImGui draws an empty tooltip as a bare box over the row.

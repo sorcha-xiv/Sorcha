@@ -16,9 +16,9 @@ internal sealed record StudioLayout(StudioPanel Navigation, StudioPanel Chat, St
 {
     // Unscaled. The room between panels, and between a panel and a hover preview opened beside it.
     public const float Gap = StudioSpacing.Gap;
-    // Unscaled. The footer's height: one Action row and one Row with ItemSpacing between them, inside the panel padding
-    // (StudioSpacing.Panel above and below).
-    private const float ActionHeight = 124f;
+    // Unscaled. The footer's height: one Action row inside the panel padding (StudioSpacing.Panel above and below). An
+    // Action row is the font plus 22 (FramePadding and ActionPadding), so 42 fits Dalamud's font sizes up to 20 px.
+    private const float ActionHeight = 2f * StudioSpacing.Panel + 42f;
 
     public static StudioLayout Calculate(Vector2 origin, Vector2 size, float scale)
     {

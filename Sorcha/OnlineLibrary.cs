@@ -114,6 +114,9 @@ internal sealed class OnlineLibrary
     // A mod listed as a tattoo may come as loose textures, which Sorcha builds into a modpack (TattooBuilder).
     public static bool TakesLooseTextures(OnlineMod mod) => (mod.Parts & ModCategory.Tattoos) != 0;
 
+    // A mod listed as a pose comes as pose files, which Brio loads and Penumbra never sees (PosePack).
+    public static bool TakesPoses(OnlineMod mod) => (mod.Parts & ModCategory.Poses) != 0;
+
     public static string UnpackedFolder(OnlineEntry entry)
         => Path.Combine(entry.Folder, "cache", "unpacked", $"{entry.Mod.Id}-{entry.Mod.File.Identity[..12]}");
 
@@ -252,7 +255,7 @@ internal sealed class OnlineLibrary
                 if (!entry.Mod.File.IsDownload)
                     throw new InvalidDataException("This mod is not downloaded yet.");
                 await DownloadPackageAsync(entry, value => progress(value * share), cancellation).ConfigureAwait(false);
-                report = ModPackage.Inspect(entry.PackagePath, TakesLooseTextures(entry.Mod));
+                report = ModPackage.Inspect(entry.PackagePath, TakesLooseTextures(entry.Mod), TakesPoses(entry.Mod));
                 // The card shows what the downloaded file holds (versions, a problem) from now on.
                 Reload();
             }
@@ -313,6 +316,24 @@ internal sealed class OnlineLibrary
                 variantNames[VariantKey(entry, variant)] = package.ModName;
             progress(1);
             return new PreparedPackage(path, package.ModName, new FileInfo(path).Length);
+        }, cancellation);
+
+    // A pose card's poses: its file downloaded first when it is not on disk, then read (PosePack). Progress runs from 0
+    // to 1. Throws InvalidDataException with a message for the player.
+    public Task<PosePack> ReadPosesAsync(OnlineEntry entry, Action<double> progress, CancellationToken cancellation)
+        => Task.Run(async () =>
+        {
+            if (!entry.Downloaded)
+            {
+                if (!entry.Mod.File.IsDownload)
+                    throw new InvalidDataException("This mod is not downloaded yet.");
+                await DownloadPackageAsync(entry, value => progress(value * 0.9), cancellation).ConfigureAwait(false);
+                // The card shows what the downloaded file holds from now on.
+                Reload();
+            }
+            var pack = PosePack.Read(entry.PackagePath);
+            progress(1);
+            return pack;
         }, cancellation);
 
     // Takes one modpack out of a bundle (or one texture out of an archive of them), with words for the player when the
@@ -443,7 +464,7 @@ internal sealed class OnlineLibrary
                 new PackageReport(PackageKind.Unsupported, string.Empty, [], null, string.Empty), SitePicture(folder, mod));
         var path = Path.Combine(folder, "packages", mod.Id, mod.File.Name);
         var downloaded = File.Exists(path);
-        var package = downloaded ? ModPackage.Inspect(path, TakesLooseTextures(mod)) : new PackageReport(PackageKind.Unsupported, string.Empty, [], null, "Not downloaded yet.");
+        var package = downloaded ? ModPackage.Inspect(path, TakesLooseTextures(mod), TakesPoses(mod)) : new PackageReport(PackageKind.Unsupported, string.Empty, [], null, "Not downloaded yet.");
         var thumbnail = SitePicture(folder, mod) ?? (downloaded ? PackageThumbnail(folder, mod, path, package) : null);
         var entry = new OnlineEntry(mod, OnlineCatalog.DisplayText(mod.Name), folder, path, downloaded, package, thumbnail);
         RememberUnpackedNames(entry);

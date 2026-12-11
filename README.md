@@ -46,7 +46,8 @@ it is usually missing, and that tab then says so while your installed mods keep 
   hidden while the studio is open and come back when you exit. The first time, Sorcha shows the notice under
   Disclaimer below and opens once you accept it.
 - Choose a section on the left and a part above the list. Each part lists mods in two tabs: XIV Mod Archive's mods for
-  that part, with gender, race and order filters, and your installed mods. The parts follow what XIV Mod Archive tells
+  that part, with gender, race and order filters under the filter icon beside the search (gold while a filter
+  narrows the list), and your installed mods. The parts follow what XIV Mod Archive tells
   apart: Face (sculpts, eyes, makeup and every other face mod), Hair and Body (body mods, scaling and skins).
 - Character, under the mod sections, holds the game's own options, as in the character creator: Face (face, jaw,
   nose, facial features), Eyes, Mouth, Hair, Paint (face paint), Body (race, clan, gender, height, bust size, skin) and Outfit (one row per
@@ -57,9 +58,10 @@ it is usually missing, and that tab then says so while your installed mods keep 
   Archive, so a mod that names its body only in its title or description doesn't show under that filter. Rest the pointer on a card to see its picture larger (only while no details are open). Click a card to open its
   details beside the list (pictures, description, settings, similar mods); the icon on the card downloads, installs and previews it,
   or previews and takes off an installed one.
-- Bust size goes up to 300, past the character creator's 100. Past 100 it uses a small mod that Sorcha adds to
-  Penumbra the first time you open the studio, filed under "Sorcha" as "Sorcha bust size"; leave it off in your
-  collections, Sorcha turns it on for your character when needed. The game changes bust size on female bodies only.
+- Bust size goes up to 300 and height up to 200, past the character creator's 100; height 125 is a quarter taller
+  than your clan's tallest. Past 100 each uses a small mod that Sorcha adds to Penumbra the first time you open the
+  studio, filed under "Sorcha" as "Sorcha bust size" and "Sorcha height"; leave them off in your collections, Sorcha
+  turns them on for your character when needed. The game changes bust size on female bodies only.
 - Butt size (50 to 200, 100 is the body as made) shows under Bust size when [Customize+](https://github.com/Aether-Tools/CustomizePlus)
   is installed and your body mod has separate butt bones (IVCS-rigged bodies such as Bibo+, YAB, RUE+ or TBSE). The
   game has no butt value, so Sorcha scales those bones through a temporary Customize+ profile that adds to your own
@@ -89,20 +91,39 @@ it is usually missing, and that tab then says so while your installed mods keep 
 - Character > Body has Clan beside Race; changing clan keeps every choice the new clan also offers, such as your
   hairstyle.
 - Body, Tattoos, Piercings and Character > Body show your character without clothes, so body shape, skin,
-  tattoos and piercings are easy to see; the shirt icon beside the panel's title shows your outfit again, and Sorcha remembers that choice. Only the
+  tattoos and piercings are easy to see; every other part shows your clothes. The shirt icon at the top right of the list is gold while your
+  clothes are on; clicking it shows or hides them on that part, and Sorcha remembers each part's choice. Only the
   view changes: a look you keep keeps your clothes, so a kept tattoo shows only where your outfit leaves skin bare.
 - Tattoos' Installed tab lists the tattoos that fit the body on screen, so a tattoo made for another race or body mod
   stays out of the way. A button under the list shows those too. A tattoo that changes more than textures is always
   listed, since Sorcha can't tell which body it's for.
 - Emotes lists mods that replace an emote's animation, such as dances. Previewing one plays that emote on your
   character as soon as the mod is on, and its details name the emote (for example `/harvestdance`) and offer Play again.
-  For dances made for two, Add partner puts a character of the other gender on the same spot, dancing with yours.
+  For dances made for two, Add partner puts a second character on the same spot, dancing with yours.
   A mod's audio options start turned on. Taking the mod off or leaving Emotes brings back the standing pose. Idle pose
   mods are listed there too: previewing one plays the pose it replaces for your character's race, which its details
   name (for example `/cpose (standing pose 1)`). A mod with no file for your race plays nothing. Movement mods are not
   covered.
-- Drag the view to move the camera, right-drag to turn your character, and scroll to zoom. The icon beside the panel's
-  title resets the view. Your character stands in the middle of the space between the panels, and moves aside when a
+- Poses, beside Dances and emotes, lists XIV Mod Archive's poses: the `.pose` files Brio and Anamnesis save, and older
+  CMTool `.cmp` files. A card's icon downloads it and poses your character with the file named for your gender and race
+  (else the first); its details list the others. For a couple pose, Add partner puts a second character on the file
+  named for it (else the next), where its creator placed that character beside yours (a `.cmp` does not say, so the
+  partner stands beside you), and the icon on each pose's row gives that pose to the partner. Partner placement, under
+  Partner options, moves the partner: Beside, Facing you, or Side, Forward, Up, Turn and Height to drag (double-click
+  one to type a number). Sorcha keeps the placement for that mod, and As the files say goes back to where the files put
+  the partner. Poses are made on particular characters, so hands may not meet on yours until the partner is moved or
+  resized. Nothing is installed, and leaving Poses brings back the standing pose. A pose you froze in GPose before
+  opening Sorcha is kept, so Sorcha does not pose your character then.
+- Partner options, a fold in the details of an emote or pose with a partner, choose who the partner is. Partner looks
+  like offers your character as the other gender, a copy of you with your mods, a copy of the player you targeted
+  before opening Sorcha (their synced mods included), or one of your saved looks. The save icon beside a target's copy keeps it as a partner look, so you can
+  pose with a friend who is offline; Saved looks marks it "For a partner", and it cannot be worn. A dancing partner is
+  scaled to your height unless Partner height says "Their own height"; a posed partner's height is part of its
+  placement. The partner shows or hides its clothes with yours (the shirt icon). A look kept with an older Sorcha may
+  ask to be saved again before it can dress a partner with the body under its outfit.
+- Drag the view to move the camera, right-drag to turn your character, and scroll to zoom. The arrow at the top right
+  of the list resets the view, and the camera icon there hides the panels and chat for screenshots and
+  videos until you press Escape. Your character stands in the middle of the space between the panels, and moves aside when a
   mod's details open.
 - Current appearance, on the left under the sections, lists the mods you are previewing, newest on top. The higher one
   wins where two mods change the same thing; take a mod off and preview it again to put it back on top. Click one to
@@ -125,14 +146,15 @@ it is usually missing, and that tab then says so while your installed mods keep 
   NSFW mods with the others, in the order you picked; its menu signs you out. NSFL mods are never shown.
 - Keep this look saves the look and wears it on your character, where other players using a sync plugin can see it.
   Saved looks lists your looks, each with its picture (taken when you keep it, or the first time you open Saved looks
-  while wearing it), Edit, Wear, Take off, Rename and Delete. Drag a look by its name to reorder the list; a newly kept look starts at the top. `/sorcha takeoff` also takes a worn look off, and `/sorcha wear <look name>` wears a saved look without opening Sorcha, so you can put it in a game macro on your hotbar (case doesn't matter, and the start of a name is enough when only one look starts that way).
+  while wearing it), Edit, Wear, Take off, Rename and Delete. Drag a look by its name to reorder the list; a newly kept look starts at the top. `/sorcha takeoff` also takes a worn look off, and `/sorcha wear <look name>` wears a saved look without opening Sorcha, so you can put it in a game macro on your hotbar; each look's copy icon copies its command (case doesn't matter, and the start of a name is enough when only one look starts that way).
 - Opening the studio while you wear a look edits that look. Current appearance shows "Editing" and its name, its mods
   are listed like any preview (take one off with its icon, click one to change its options), and a gold dot means
   changes you haven't saved. Save to [look] saves over it and keeps its name and place; Save as new look keeps it as it
-  was and saves a new one named "[look] copy", which also copies a look. Reset and Ctrl+Z go back to the look as saved. Your character keeps
+  was and saves a new one named "[look] copy", which also copies a look. Ctrl+Z and the undo icons go back to the look as saved. Your character keeps
   the look as saved until you save, so Exit, Escape, or wearing or taking off a look asks before it drops your changes.
   Edit on a saved look wears it and opens the studio's parts.
-- Ctrl+Z, or the arrow left of Exit, undoes your last change. Reset undoes every preview. Exit, Escape or `/sorcha` again closes the studio and restores everything; with a
+- Ctrl+Z, or the arrow at the left of the bottom row, undoes your last change; the clock icon beside it undoes every
+  change. Exit, Escape or `/sorcha` again closes the studio and restores everything; with a
   dropdown or a mod's details open, Escape closes that first.
 - `/sorcha doctor` checks that the plugins Sorcha needs are loaded.
 

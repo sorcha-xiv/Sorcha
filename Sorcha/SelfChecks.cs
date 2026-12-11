@@ -12,7 +12,7 @@ internal static class SelfChecks
         LookOrder.SelfCheck();
         LookByName.SelfCheck();
         EmoteAudio.SelfCheck();
-        BustBoost.SelfCheck();
+        SizeBoost.SelfCheck();
         ButtSize.SelfCheck();
         LookPicture.SelfCheck();
         ModelTransformGap.SelfCheck();
@@ -27,6 +27,11 @@ internal static class SelfChecks
         NativePalette.SelfCheck();
         PenumbraPreview.SelfCheck();
         BrioPoseJson.SelfCheck();
+        PosePack.SelfCheck();
+        CmToolPose.SelfCheck();
+        PosePlacements.SelfCheck();
+        PoseNames.SelfCheck();
+        CoupleTestOptions.SelfCheck();
         ModPackage.SelfCheck();
         TattooBuilder.SelfCheck();
         PenumbraTextureCodec.SelfCheck();
@@ -54,6 +59,8 @@ internal static class SelfChecks
         GearCover.SelfCheck();
         PreviewCheck.SelfCheck();
         AnimationLayout.SelfCheck();
+        PartnerLook.SelfCheck();
+        CharacterHeight.SelfCheck();
         ModRequirements.SelfCheck();
         SiteText.SelfCheck();
         PictureSize.SelfCheck();

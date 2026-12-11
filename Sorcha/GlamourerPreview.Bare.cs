@@ -173,6 +173,25 @@ internal sealed partial class GlamourerPreview
 
     private JObject WithLookGear(JObject actorState) => WithGear(actorState, workingState, bareSlots);
 
+    // A copy of a state with the invisible gear in the chest, hand, leg and foot slots, so the partner hides its outfit
+    // with the actor (SorchaWindow.Partner.cs). The state is copied as it is while the invisible gear is not found yet.
+    public JObject Unclothed(JObject state)
+        => WithInvisibleGear(state, bareItems is { IsCompletedSuccessfully: true } loaded ? loaded.Result : new Dictionary<ApiEquipSlot, ulong>());
+
+    private static JObject WithInvisibleGear(JObject state, IReadOnlyDictionary<ApiEquipSlot, ulong> items)
+    {
+        var bare = (JObject)state.DeepClone();
+        if (bare["Equipment"] is not JObject equipment)
+            return bare;
+        foreach (var (slot, id) in items)
+            if (equipment[slot.ToString()] is JObject gear)
+            {
+                gear["ItemId"] = id;
+                gear["Apply"] = true;
+            }
+        return bare;
+    }
+
     // The actor's state with the look's gear in the given slots.
     private static JObject WithGear(JObject actorState, JObject? look, IEnumerable<ApiEquipSlot> slots)
     {
@@ -218,6 +237,13 @@ internal sealed partial class GlamourerPreview
             || kept["Customize"]?["Hairstyle"]?["Value"]?.Value<int>() != 2
             || actor["Equipment"]?["Body"]?["ItemId"]?.Value<ulong>() != 900)
             throw new InvalidOperationException("A state read while the outfit is hidden must keep the look's gear in the hidden slots only, and take the rest from the actor.");
+        var unclothed = WithInvisibleGear(look, new Dictionary<ApiEquipSlot, ulong> { [ApiEquipSlot.Body] = 900, [ApiEquipSlot.Feet] = 903 });
+        if (unclothed["Equipment"]?["Body"]?["ItemId"]?.Value<ulong>() != 900
+            || unclothed["Equipment"]?["Body"]?["Apply"]?.Value<bool>() != true
+            || unclothed["Equipment"]?["Hands"]?["ItemId"]?.Value<ulong>() != 11
+            || unclothed["Equipment"]?["Feet"] is not null
+            || look["Equipment"]?["Body"]?["ItemId"]?.Value<ulong>() != 10)
+            throw new InvalidOperationException("An unclothed copy must put the invisible gear in the slots the state has, and leave the rest and the original alone.");
     }
 #endif
 }

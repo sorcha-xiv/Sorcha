@@ -6,7 +6,7 @@ using static Sorcha.StudioTheme;
 namespace Sorcha;
 
 // Editing a saved look. Opening the studio while a look is worn edits that look: its mods are the studio's own layers
-// (PenumbraPreview.ActiveLayers), Reset and Undo go back to it as saved, and the footer offers Save to <look>, which
+// (PenumbraPreview.ActiveLayers), Undo and Undo every change go back to it as saved, and the footer offers Save to <look>, which
 // saves over it (RecipeStore.Update), beside Save as new look. Saved looks' Edit wears a look and opens the parts.
 // The worn look on the character stays as saved until a save, so Exit, wearing another look or taking it off with
 // unsaved changes asks first, in the footer (DrawDiscardPrompt); Escape and /sorcha go through the same question.
@@ -68,64 +68,84 @@ internal sealed partial class SorchaWindow
         SelectCategory();
     }
 
-    private void DrawFooter(Vector2 position, Vector2 size, float scale)
+    private void DrawFooter(Vector2 position, Vector2 size)
     {
         if (BeginPanel("Sorcha Actions##Sorcha", position, size))
         {
             if (discardThen is not null)
                 DrawDiscardPrompt();
             else
-                DrawFooterActions(scale);
+                DrawFooterActions();
         }
         EndPanel();
     }
 
-    // Keep this look and Reset, then Undo and Exit. While a look is edited the first button saves over it, and Save as
-    // new look joins the second row; it also works without a change, which copies the look.
-    private void DrawFooterActions(float scale)
+    // One row, so the footer takes one button's height (StudioLayout): Undo and Undo every change, Keep this look, Save as
+    // new look while a look is edited, then Exit. While a look is edited the main button saves over it; Save as new look
+    // also works without a change, which copies the look, and so does Save to <look> for a look a partner wears without
+    // its body (PartnerLook.LacksBody), which records it.
+    private void DrawFooterActions()
     {
-        var compact = ImGui.GetContentRegionAvail().X < 340f * scale;
         var edited = EditedLook;
         var changed = HasLookToKeep;
+        var refresh = !changed && edited is not null && PartnerLook.LacksBody(edited);
         var busy = RecipeBusy || requestedAction is not null || closeRequested || !CanEdit;
-        ImGui.BeginDisabled(busy || !changed);
-        var keepWidth = ShareWidth(0.6f);
-        var keepLabel = RecipeBusy ? "Saving..."
-            : edited is not null ? FitText($"Save to {edited.Name}", keepWidth - 2f * ImGui.GetStyle().FramePadding.X)
-            : compact ? "Keep" : "Keep this look";
-        if (PrimaryButton($"{keepLabel}###Keep", ButtonHeight.Action, keepWidth))
-            QueueKeepLook(edited);
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip(edited is null
-                ? changed ? "Save this look and wear it on your character, where sync pairs see it.\nThe studio then closes." : "Preview a change first."
-                : changed ? $"Save your changes to {edited.Name} and wear it.\nThe studio then closes." : $"Change something to save it to {edited.Name}.");
-        ImGui.SameLine();
-        if (SecondaryButton("Reset", ButtonHeight.Action))
-        {
-            var restored = RestorePreview();
-            SetAction(restored ? "Original appearance restored." : "Restoration failed. Retry Exit.", restored);
-        }
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip(edited is null ? "Undo every preview." : $"Go back to {edited.Name} as it was saved.");
-        ImGui.EndDisabled();
-
+        var rowTop = ImGui.GetCursorPosY();
+        // The icons are one Row high, centered on the row's Action buttons. SameLine puts the next item at the line's
+        // first item's height, the icons' here, so every button after them is moved back up to rowTop.
+        ImGui.SetCursorPosY(rowTop + (HeightOf(ButtonHeight.Action) - HeightOf(ButtonHeight.Row)) / 2f);
         ImGui.BeginDisabled(!CanUndo);
         if (IconButton(FontAwesomeIcon.Reply, "Undo the last change (Ctrl+Z)"))
             UndoLastStep();
         ImGui.EndDisabled();
+        ImGui.SameLine();
+        ImGui.BeginDisabled(busy || !changed);
+        if (IconButton(FontAwesomeIcon.History, "Undo every change\n\nBack to your character as it looks outside the studio."))
+        {
+            var restored = RestorePreview();
+            SetAction(restored ? "Original appearance restored." : "Restoration failed. Retry Exit.", restored);
+        }
+        ImGui.EndDisabled();
+
+        ImGui.SameLine();
+        ImGui.SetCursorPosY(rowTop);
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        var keepWidth = ImGui.GetContentRegionAvail().X - FitWidth("Exit", "Restoring...") - spacing;
+        var newLabel = "Save as new look";
+        if (edited is not null)
+        {
+            // The long label only while the main button keeps its whole label beside it.
+            if (keepWidth - FitWidth(newLabel) - spacing < FitWidth($"Save to {edited.Name}"))
+                newLabel = "Save as new";
+            keepWidth -= FitWidth(newLabel) + spacing;
+        }
+        ImGui.BeginDisabled(busy || !changed && !refresh);
+        var keepLabel = RecipeBusy ? "Saving..."
+            : FitText(edited is not null ? $"Save to {edited.Name}" : "Keep this look", keepWidth - 2f * ImGui.GetStyle().FramePadding.X);
+        if (PrimaryButton($"{keepLabel}###Keep", ButtonHeight.Action, keepWidth))
+            QueueKeepLook(edited);
+        ImGui.EndDisabled();
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(edited is null
+                ? changed ? "Save this look and wear it on your character, where sync pairs see it.\nThe studio then closes." : "Preview a change first."
+                : changed ? $"Save your changes to {edited.Name} and wear it.\nThe studio then closes."
+                : refresh ? $"Save {edited.Name} again so a partner in it shows your body mod under its outfit.\nThe studio then closes."
+                : $"Change something to save it to {edited.Name}.");
         if (edited is not null)
         {
             ImGui.SameLine();
+            ImGui.SetCursorPosY(rowTop);
             ImGui.BeginDisabled(busy);
-            if (SecondaryButton(compact ? "Save as new" : "Save as new look", ButtonHeight.Row, ShareWidth(0.6f)))
+            if (SecondaryButton(newLabel, ButtonHeight.Action, FitWidth(newLabel)))
                 QueueKeepLook(null);
             ImGui.EndDisabled();
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
                 ImGui.SetTooltip($"Save this as a new look and wear it; {edited.Name} stays as it was saved.\nThe studio then closes.");
         }
         ImGui.SameLine();
+        ImGui.SetCursorPosY(rowTop);
         ImGui.BeginDisabled(closeRequested);
-        if (SecondaryButton(closeRequested ? "Restoring..." : "Exit", ButtonHeight.Row))
+        if (SecondaryButton(closeRequested ? "Restoring..." : "Exit", ButtonHeight.Action))
             RequestExit();
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered())
@@ -134,18 +154,25 @@ internal sealed partial class SorchaWindow
                 : $"Leave the studio. {edited.Name} stays as it was saved.");
     }
 
-    // In place of the footer's buttons, so nothing else can be clicked in between: Escape answers Keep editing.
+    // In place of the footer's buttons, on the same single row, so nothing else can be clicked in between: Escape
+    // answers Keep editing.
     private void DrawDiscardPrompt()
     {
         var top = ImGui.GetCursorPosY();
-        var rowHeight = HeightOf(ButtonHeight.Action);
-        ImGui.SetCursorPosY(top + (rowHeight - ImGui.GetTextLineHeight()) / 2f);
-        ImGui.TextUnformatted(FitText($"Discard your changes to {EditedLook?.Name ?? "this look"}?", ImGui.GetContentRegionAvail().X));
-        ImGui.SetCursorPosY(top + rowHeight + ImGui.GetStyle().ItemSpacing.Y);
-        if (SecondaryButton("Discard", ButtonHeight.Row, ShareWidth(0.5f)))
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        var discardWidth = FitWidth("Discard");
+        var keepWidth = FitWidth("Keep editing");
+        var buttonsX = ImGui.GetContentRegionMax().X - discardWidth - spacing - keepWidth;
+        ImGui.SetCursorPosY(top + (HeightOf(ButtonHeight.Action) - ImGui.GetTextLineHeight()) / 2f);
+        ImGui.TextUnformatted(FitText($"Discard changes to {EditedLook?.Name ?? "this look"}?", buttonsX - ImGui.GetCursorPosX() - spacing));
+        ImGui.SameLine();
+        ImGui.SetCursorPos(new Vector2(buttonsX, top));
+        if (SecondaryButton("Discard", ButtonHeight.Action, discardWidth))
             AnswerDiscard(true);
         ImGui.SameLine();
-        if (PrimaryButton("Keep editing", ButtonHeight.Row))
+        // SameLine would put it at the question's height, the line's first item.
+        ImGui.SetCursorPosY(top);
+        if (PrimaryButton("Keep editing", ButtonHeight.Action, keepWidth))
             AnswerDiscard(false);
     }
 }

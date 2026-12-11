@@ -16,8 +16,7 @@ namespace Sorcha;
 // shown has a warning icon instead of the eye (SorchaWindow.StaleTattoos.cs). A hidden recolor's tooltip says it needs
 // the mod it recolors (SorchaWindow.Requirements.cs). Resting the pointer on a row shows its mod's card preview
 // (HoverLayer), and its remove icon shows only then, so names keep the row's width in long looks. Parts are folded
-// headers until the player opens one with a click (owner's request, 2026-12-09, for looks of 15 mods and more: folded
-// by default so the panel reads simply at first glance); a folded part shows how many mods it holds. A part opens on
+// headers until the player opens one with a click, so a look of many mods reads simply at first glance; a folded part shows how many mods it holds. A part opens on
 // its own when the stack gains a mod in it, so a new preview never lands out of sight. Every part folds again when a
 // session opens and when a look is worn or taken off in the studio (FoldAllParts). Headers and rows share the sections'
 // grid (StudioTheme.IconColumns): a part's icon and a row's warning icon in the same column, part and mod names
@@ -64,7 +63,7 @@ internal sealed partial class SorchaWindow
             groups,
             [.. groups.Select(group => group.Layers.Length.ToString(System.Globalization.CultureInfo.InvariantCulture))],
             [.. layers.Select(LayerName)],
-            [.. layers.Select((layer, index) => !BustBoost.IsLayer(layer) && sections[index] != EmotesSection)]);
+            [.. layers.Select((layer, index) => !SizeBoost.IsAnyLayer(layer) && sections[index] != EmotesSection)]);
     }
 
     // A folded part opens when the stack gains a mod in it, so the mod the player just previewed shows. The first stack
@@ -87,15 +86,15 @@ internal sealed partial class SorchaWindow
         currentStack = null;
     }
 
-    // The part whose card the layer's mod has (OpenModCard), Body for the bust size mod, which has no card, and Other
-    // for a mod Penumbra no longer lists.
+    // The part whose card the layer's mod has (OpenModCard), Body for the bust size and height mods, which have no card,
+    // and Other for a mod Penumbra no longer lists.
     private static int LayerSection(RecipeLayer layer, IReadOnlyList<ModChoice> mods)
-        => BustBoost.IsLayer(layer)
+        => SizeBoost.IsAnyLayer(layer)
             ? BodySection
             : AppearanceNavigation.Locate(mods.FirstOrDefault(mod => IsSelectedMod(mod.Directory, layer.ModDirectory))?.Categories ?? ModCategory.None).Section;
 
     private static string LayerName(RecipeLayer layer)
-        => BustBoost.Percent(layer) is { } percent ? $"Bust size {percent}%" : layer.ModName;
+        => SizeBoost.LayerName(layer) ?? layer.ModName;
 
     // Draws the stack and returns the window-local bottom its content needs, so the panel can fit it. The rows scroll
     // when they would pass maxBottom.
@@ -287,14 +286,14 @@ internal sealed partial class SorchaWindow
     }
 
     // Like a card in the list, a row previews its mod's picture, name and what it changes, then the row's notes,
-    // once the pointer rests on it; the preview opens right of the navigation panel, level with the row. The bust size
-    // layer and a mod Penumbra no longer lists have no card, so they keep a text tooltip, shown only when it says more
+    // once the pointer rests on it; the preview opens right of the navigation panel, level with the row. A bust size or
+    // height layer and a mod Penumbra no longer lists have no card, so they keep a text tooltip, shown only when it says more
     // than the row: the name the row cut, or the notes.
     private void HoverLayer(CurrentStack stack, int index, string notes, bool nameCut, float rowTop, float scale)
     {
         var layer = stack.Layers[index];
         var name = stack.Names[index];
-        var mod = BustBoost.IsLayer(layer) ? null : stack.Mods.FirstOrDefault(candidate => IsSelectedMod(candidate.Directory, layer.ModDirectory));
+        var mod = SizeBoost.IsAnyLayer(layer) ? null : stack.Mods.FirstOrDefault(candidate => IsSelectedMod(candidate.Directory, layer.ModDirectory));
         if (mod is null)
         {
             var text = string.Join("\n", new[] { nameCut ? name : null, notes.Length > 0 ? notes : null }.OfType<string>());
@@ -315,9 +314,9 @@ internal sealed partial class SorchaWindow
     // Deferred to Update, like every action that changes the part being drawn.
     private void OpenLayer(RecipeLayer layer)
     {
-        if (BustBoost.IsLayer(layer))
+        if (SizeBoost.IsAnyLayer(layer))
         {
-            requestedAction = OpenBustPage;
+            requestedAction = OpenBodyPage;
             return;
         }
         var directory = layer.ModDirectory;
