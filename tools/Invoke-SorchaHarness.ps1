@@ -33,6 +33,8 @@ poses the actor with its first file and a partner with its second where the file
 seconds and checks that leaving Poses brings the standing idle back; it downloads a real mod, so all leaves it out.
 bust shows bust sizes 100 and 300, then heights 150, 100 and 200, on a female preset of the character, outfit hidden,
 for about 30 seconds, for recordings.
+demo previews a hair mod and a clothing mod from their cards at a readable pace, then leaves through Exit (about 20
+seconds), for the README's recording; it refuses to start while a saved look is worn.
 xma loads XIV Mod Archive mod pages and downloads a real mod through Sorcha's browser, so all leaves it out and it
 gets at least 300 seconds (it may first wait for the browser and Cloudflare's check). heliosphere reads an XMA mod page
 that links to Heliosphere and builds that mod's package from Heliosphere in Sorcha's browser, so all leaves it out too.
@@ -78,7 +80,7 @@ A dalamud.log length captured before a Release build. The harness first waits un
 finished reloading Sorcha after that point, so the checks run against the new build.
 #>
 param(
-    [ValidateSet('doctor', 'presentation', 'recipe', 'pose', 'open', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'dawntrail', 'ears', 'outfit', 'tattoo', 'xma', 'heliosphere', 'mega', 'drive', 'patreon', 'hosts', 'files', 'clone', 'height', 'recolor', 'wear', 'edit', 'command', 'clothes', 'clothes2', 'emote', 'animation', 'idle', 'pair', 'parts', 'duet', 'couple', 'bust', 'toggle', 'all')]
+    [ValidateSet('doctor', 'presentation', 'recipe', 'pose', 'open', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'dawntrail', 'ears', 'outfit', 'tattoo', 'xma', 'heliosphere', 'mega', 'drive', 'patreon', 'hosts', 'files', 'clone', 'height', 'recolor', 'wear', 'edit', 'command', 'clothes', 'clothes2', 'emote', 'animation', 'idle', 'pair', 'parts', 'duet', 'couple', 'bust', 'demo', 'toggle', 'all')]
     [string]$Test = 'doctor',
     [ValidateRange(10, 600)]
     [int]$TimeoutSeconds = 120,
@@ -145,6 +147,7 @@ $commands = [ordered]@{
     couple       = @{ Command = '/sorcha test couple'; Steps = 'test.couple.'; Finish = 'test.couple.finish'; MinimumTimeout = 300 }
     # Holds each bust size and height for a few seconds so a recording shows it; the female preset reaches the real character's state.
     bust         = @{ Command = '/sorcha test bust'; Steps = 'test.bust.'; Finish = 'test.bust.finish' }
+    demo         = @{ Command = '/sorcha test demo'; Steps = 'test.demo.'; Finish = 'test.demo.finish' }
     wear         = @{ Command = '/sorcha test wear'; Steps = 'test.wear.'; Finish = 'test.wear.finish'; Observe = 'Pushing character data'; ObserveLabel = 'Lightless pushed character data' }
     # Wears a copy of the worn look on the real character for about a minute, so it runs only by name.
     edit         = @{ Command = '/sorcha test edit'; Steps = 'test.edit.'; Finish = 'test.edit.finish' }

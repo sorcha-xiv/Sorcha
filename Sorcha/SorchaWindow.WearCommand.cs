@@ -100,7 +100,7 @@ internal sealed partial class SorchaWindow
 
         var succeeded = ChangeWorn(() => wear.Wear(look));
         // A look refused because the character shares its collection can be fixed with one button, which is in the studio.
-        var message = !succeeded && wear.CollectionOffer is { } own
+        var message = !succeeded && wear.SharedCollectionRefusal is { Offer: { } own }
             ? $"{wear.Status} Open Sorcha and wear the look from Saved looks to use {own.Name} for your character."
             : wear.Status;
         return (succeeded, message);

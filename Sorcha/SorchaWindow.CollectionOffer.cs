@@ -3,13 +3,14 @@ using static Sorcha.StudioTheme;
 
 namespace Sorcha;
 
-// A look refused because the character shares its Penumbra collection with other players and NPCs: when one of the
-// player's collections could be the character's own, the failure line gets one button that assigns it to Your
-// Character and wears the look (PenumbraPreview.Collections.cs). The offer belongs to that failure line, so the next
+// A look refused because the character shares its Penumbra collection with other players and NPCs gets one button
+// under the failure line (PenumbraPreview.Collections.cs): when one of the player's collections could be the
+// character's own, it assigns that collection to Your Character and wears the look; otherwise it opens Penumbra on its
+// Collections tab, where the steps in the failure line are done. The offer belongs to that failure line, so the next
 // action (SetAction) clears it.
 internal sealed partial class SorchaWindow
 {
-    private sealed record CollectionOffer(Guid CollectionId, string CollectionName, AppearanceRecipe Look, bool LeavesStudio);
+    private sealed record CollectionOffer((Guid Id, string Name)? Collection, AppearanceRecipe Look, bool LeavesStudio);
 
     private CollectionOffer? collectionOffer;
 
@@ -24,7 +25,7 @@ internal sealed partial class SorchaWindow
 
     // After a failed wear's SetAction, which cleared any earlier offer.
     private void OfferCollection(AppearanceRecipe recipe, bool leavesStudio)
-        => collectionOffer = wear.CollectionOffer is { } own ? new CollectionOffer(own.Id, own.Name, recipe, leavesStudio) : null;
+        => collectionOffer = wear.SharedCollectionRefusal is { } refusal ? new CollectionOffer(refusal.Offer, recipe, leavesStudio) : null;
 
     // Under the failure line (DrawInspector).
     private void DrawCollectionOffer()
@@ -32,16 +33,33 @@ internal sealed partial class SorchaWindow
         if (collectionOffer is not { } offer)
             return;
         ImGui.Spacing();
-        var label = FitText($"Use {offer.CollectionName} for your character", ImGui.GetContentRegionAvail().X - 2f * ImGui.GetStyle().FramePadding.X);
-        if (PrimaryButton(label, ButtonHeight.Row))
-            requestedAction = () => UseOfferedCollection(offer);
+        var width = ImGui.GetContentRegionAvail().X - 2f * ImGui.GetStyle().FramePadding.X;
+        if (offer.Collection is not { } own)
+        {
+            if (PrimaryButton(FitText("Open Penumbra's Collections tab", width), ButtonHeight.Row))
+                requestedAction = OpenPenumbraCollections;
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Opens Penumbra where your character can get its own collection.\nWear the look again once it has one.");
+            return;
+        }
+        if (PrimaryButton(FitText($"Use {own.Name} for your character", width), ButtonHeight.Row))
+            requestedAction = () => UseOfferedCollection(own.Id, offer);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip($"Sets {offer.CollectionName} for Your Character in Penumbra, then wears the look.\nOthers keep the shared collection.");
+            ImGui.SetTooltip($"Sets {own.Name} for Your Character in Penumbra, then wears the look.\nOthers keep the shared collection.");
     }
 
-    private void UseOfferedCollection(CollectionOffer offer)
+    // Keeps the failure line and its steps on screen, since the player follows them in Penumbra's window.
+    private void OpenPenumbraCollections()
     {
-        if (!preview.UseForYourCharacter(offer.CollectionId))
+        if (preview.OpenCollectionsTab())
+            Trace("look.collection-tab", true, "Opened Penumbra's Collections tab at the player's click.");
+        else
+            SetAction(preview.Status, false);
+    }
+
+    private void UseOfferedCollection(Guid collectionId, CollectionOffer offer)
+    {
+        if (!preview.UseForYourCharacter(collectionId))
         {
             SetAction(preview.Status, false);
             return;

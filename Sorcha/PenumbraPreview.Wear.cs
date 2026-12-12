@@ -33,7 +33,7 @@ internal sealed partial class PenumbraPreview
     // with a way out (PenumbraPreview.Collections.cs).
     public Guid? PlayerCollection()
     {
-        OwnCollectionOffer = null;
+        SharedCollectionRefusal = null;
         try
         {
             if (!HasSupportedApi())

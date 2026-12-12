@@ -104,6 +104,7 @@ internal sealed partial class SorchaWindow
         pairTestStep != PairTestStep.Idle ||
         coupleTestStep != CoupleTestStep.Idle ||
         bustTestStep != BustTestStep.Idle ||
+        demoTestStep != DemoTestStep.Idle ||
         earsTestStep != EarsTestStep.Idle ||
         outfitTestStep != OutfitTestStep.Idle;
 

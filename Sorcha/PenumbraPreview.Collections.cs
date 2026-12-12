@@ -8,20 +8,25 @@ namespace Sorcha;
 // collection could be the character's own, offers it: the studio shows one button (SorchaWindow.CollectionOffer.cs),
 // and only that click changes Penumbra's saved setup, by assigning the collection to Your Character. Sorcha never
 // picks among several collections and never creates one: Penumbra's API creates only temporary collections, which
-// start empty (the character would lose its other mods) and vanish at a restart.
+// start empty (the character would lose its other mods) and vanish at a restart. With none or several, the studio's
+// button opens Penumbra on its Collections tab instead, where the player follows the steps in Status.
 // Collection names can hold character names, so they are drawn on the button only, never put in Status or the log.
 internal sealed partial class PenumbraPreview
 {
     private readonly GetCollections getCollections;
     private readonly SetCollection setCollection;
+    private readonly OpenMainWindow openMainWindow;
 
-    // The collection to offer after the last PlayerCollection call refused a shared one; null otherwise.
-    public (Guid Id, string Name)? OwnCollectionOffer { get; private set; }
+    // Offer is the one collection that could be the character's own, or null when there are none or several.
+    internal sealed record CollectionRefusal((Guid Id, string Name)? Offer);
+
+    // Set when the last PlayerCollection call refused a shared collection; null otherwise.
+    public CollectionRefusal? SharedCollectionRefusal { get; private set; }
 
     private const string SharedCollection =
         "Your character uses a Penumbra collection shared with other players and NPCs, so a look worn there would dress them too.";
 
-    // Sets Status to the refusal and OwnCollectionOffer to the one collection that could be the character's own.
+    // Sets Status and SharedCollectionRefusal.
     private void RefuseSharedCollection()
     {
         (Guid Id, string Name)[] free;
@@ -34,7 +39,7 @@ internal sealed partial class PenumbraPreview
             log.Warning("Sorcha could not list Penumbra's collections ({ErrorType}).", exception.GetType().Name);
             free = [];
         }
-        OwnCollectionOffer = free.Length == 1 ? free[0] : null;
+        SharedCollectionRefusal = new(free.Length == 1 ? free[0] : null);
         Status = free.Length switch
         {
             0 => $"{SharedCollection} In Penumbra's Collections tab:\n1. Create a collection.\n2. Have it inherit the one your character uses now, so your mods stay.\n3. Assign it to Your Character.\nThen wear the look again.",
@@ -67,7 +72,7 @@ internal sealed partial class PenumbraPreview
     // elsewhere the change is undone and the player is sent to Penumbra.
     public bool UseForYourCharacter(Guid collectionId)
     {
-        OwnCollectionOffer = null;
+        SharedCollectionRefusal = null;
         try
         {
             if (!HasSupportedApi())
@@ -101,6 +106,25 @@ internal sealed partial class PenumbraPreview
         {
             Status = "Penumbra is unavailable. Confirm that it is installed and enabled.";
             log.Warning("Sorcha could not assign a collection to Your Character ({ErrorType}).", exception.GetType().Name);
+            return false;
+        }
+    }
+
+    // The player's click when there is no single collection to offer. Only opens Penumbra's window.
+    public bool OpenCollectionsTab()
+    {
+        try
+        {
+            var result = openMainWindow.Invoke(TabType.Collections);
+            if (result == PenumbraApiEc.Success)
+                return true;
+            Status = $"Penumbra did not open its Collections tab: {result}.";
+            return false;
+        }
+        catch (Exception exception)
+        {
+            Status = "Penumbra is unavailable. Confirm that it is installed and enabled.";
+            log.Warning("Sorcha could not open Penumbra's Collections tab ({ErrorType}).", exception.GetType().Name);
             return false;
         }
     }

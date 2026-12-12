@@ -105,6 +105,7 @@ public sealed class Plugin : IDalamudPlugin
             ("duet", window.StartDuetTest),
             ("couple", window.StartCoupleTest),
             ("bust", window.StartBustTest),
+            ("demo", window.StartDemoTest),
         ];
         PluginInterface.UiBuilder.DisableGposeUiHide = true;
         PluginInterface.UiBuilder.DisableUserUiHide = true;

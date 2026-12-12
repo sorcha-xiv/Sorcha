@@ -10,6 +10,7 @@ Sorcha through tools\Invoke-SorchaHarness.ps1:
                 (arrival opens an installed card's details panel; tryout installs and previews a generated mod from an
                 XIV Mod Archive card; texture and tattoo build a tattoo's loose texture onto the character's skin, a
                 generated one and a real one from XIV Mod Archive; wear shows a test tattoo to nearby sync pairs);
+  -Test demo    previews hairstyles, outfits and emotes at a readable pace, for the README's recording;
   -Test toggle  sends a plain /sorcha, waits -HoldSeconds, sends /sorcha again; works with any loaded build.
 Writes .tmp\captures\<time>\ containing:
   capture.mkv     the full recording at up to 60 fps (Motion JPEG, intra-only, so every frame is kept as captured);
@@ -30,7 +31,7 @@ The game must be running and not minimized; the studio must be closed, outside G
 #>
 #Requires -Version 7.0
 param(
-    [ValidateSet('open', 'presentation', 'recipe', 'pose', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'tattoo', 'recolor', 'wear', 'edit', 'emote', 'animation', 'idle', 'pair', 'parts', 'duet', 'couple', 'bust', 'toggle')]
+    [ValidateSet('open', 'presentation', 'recipe', 'pose', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'tattoo', 'recolor', 'wear', 'edit', 'emote', 'animation', 'idle', 'pair', 'parts', 'duet', 'couple', 'bust', 'demo', 'toggle')]
     [string]$Test = 'open',
     [ValidateRange(1, 30)]
     [int]$HoldSeconds = 3,

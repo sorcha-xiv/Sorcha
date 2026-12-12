@@ -85,6 +85,7 @@ internal sealed partial class PenumbraPreview
         getCollection = new GetCollection(pluginInterface);
         getCollections = new GetCollections(pluginInterface);
         setCollection = new SetCollection(pluginInterface);
+        openMainWindow = new OpenMainWindow(pluginInterface);
         setCollectionModSettings = new SetTemporaryModSettings(pluginInterface);
         queryCollectionModSettings = new QueryTemporaryModSettings(pluginInterface);
         installMod = new InstallMod(pluginInterface);

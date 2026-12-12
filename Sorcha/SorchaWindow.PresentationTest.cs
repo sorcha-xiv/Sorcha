@@ -481,13 +481,8 @@ internal sealed partial class SorchaWindow
 
                 Trace("test.presentation.hair-rollback", true, "Hair fixture and native hairstyle restored.");
 
-                // Taking a clothing mod off puts back the actor's own piece. Any installed clothing mod whose gear the
-                // actor is not wearing will do; the first by folder keeps the pick stable for one library. Recolors are
-                // skipped, their gear is their base's.
-                presentationGearMod = preview.Mods
-                    .Where(mod => (mod.Categories & ModCategory.Clothing) != 0 && !IsPreviewed(mod) && RequirementOf(mod).ShownBase is null)
-                    .OrderBy(mod => mod.Directory, StringComparer.OrdinalIgnoreCase)
-                    .FirstOrDefault(SwitchesGear);
+                // Taking a clothing mod off puts back the actor's own piece.
+                presentationGearMod = FirstGearSwitchingMod();
                 if (presentationGearMod is null)
                 {
                     FailPresentationTest("No installed clothing mod puts on a piece the actor is not already wearing.");
@@ -627,6 +622,14 @@ internal sealed partial class SorchaWindow
                 break;
         }
     }
+
+    // Any installed clothing mod whose gear the actor is not wearing; the first by folder keeps the pick stable for one
+    // library. Recolors are skipped, their gear is their base's. Shared with the demo test.
+    private ModChoice? FirstGearSwitchingMod()
+        => preview.Mods
+            .Where(mod => (mod.Categories & ModCategory.Clothing) != 0 && !IsPreviewed(mod) && RequirementOf(mod).ShownBase is null)
+            .OrderBy(mod => mod.Directory, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault(SwitchesGear);
 
     // Whether the mod's preview would put on a piece the actor is not wearing. Selects the mod, as a card click does, so
     // selectedEquipment holds the gear its preview will use.

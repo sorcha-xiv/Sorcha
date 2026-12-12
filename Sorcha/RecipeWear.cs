@@ -68,13 +68,13 @@ internal sealed class RecipeWear
     // state, so the studio compares it before and after to know when to adopt it (SorchaWindow.ChangeWorn).
     public int NativeChanges { get; private set; }
 
-    // Set when the last Wear was refused because the character shares its collection and one collection of the
-    // player's could be its own (PenumbraPreview.OwnCollectionOffer); the studio offers it with one button.
-    public (Guid Id, string Name)? CollectionOffer { get; private set; }
+    // Set when the last Wear was refused because the character shares its collection
+    // (PenumbraPreview.SharedCollectionRefusal); the studio shows one button for it.
+    public PenumbraPreview.CollectionRefusal? SharedCollectionRefusal { get; private set; }
 
     public bool Wear(AppearanceRecipe recipe)
     {
-        CollectionOffer = null;
+        SharedCollectionRefusal = null;
         // A copied character saved for the studio's partner, often a friend's: never put on the player.
         if (recipe.PartnerOnly)
         {
@@ -105,7 +105,7 @@ internal sealed class RecipeWear
         if (preview.PlayerCollection() is not { } collection)
         {
             Status = preview.Status;
-            CollectionOffer = preview.OwnCollectionOffer;
+            SharedCollectionRefusal = preview.SharedCollectionRefusal;
             return false;
         }
 

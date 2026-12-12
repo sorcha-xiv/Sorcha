@@ -387,6 +387,7 @@ internal sealed partial class SorchaWindow
         AdvancePairTest();
         AdvanceCoupleTest();
         AdvanceBustTest();
+        AdvanceDemoTest();
         AdvanceEarsTest();
         AdvanceOutfitTest();
 

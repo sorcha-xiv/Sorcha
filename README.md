@@ -4,6 +4,12 @@ Sorcha is a Dalamud plugin for Final Fantasy XIV that lets you try appearance mo
 keep them. Pick a body part, browse your installed Penumbra mods or XIV Mod Archive, and preview any of them on your
 character in GPose with one click. Keep the result as a saved look, or exit and everything goes back.
 
+![Sorcha previewing hairstyles, outfits and emotes on the player's own character in GPose](Sorcha/images/demo.gif)
+
+Shown: the Jae Cut by Bld, Ronin by Bwahamut and Sampo by Oricalcon hairstyles; the FF7 Remake Cloud and Yuito
+outfits by heiwa.astralis and Raykie's Dad Vibes by Cesar; the Hips Don't Lie by Yuki, Magic Reading by yllisne and
+Kirby theme trumpet by unga bunga emotes.
+
 ## Requirements
 
 - [Penumbra](https://github.com/xivdev/Penumbra), [Glamourer](https://github.com/Ottermandias/Glamourer) and
