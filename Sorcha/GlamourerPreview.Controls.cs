@@ -25,26 +25,27 @@ internal sealed partial class GlamourerPreview
             .Where(row => row.Race.RowId > 0 && row.Tribe.RowId > 0 && row.Gender is 0 or 1)
             .ToArray();
         var raceSheet = dataManager.GetExcelSheet<Race>();
+        // Pickers list their choices by name: the sheets' row order means nothing to a player.
         var raceChoices = makeRows
             .Select(row => row.Race.RowId)
             .Distinct()
-            .Order()
             .Select(rowId => new NativeChoice(RaceName(rowId), (int)rowId))
+            .OrderBy(choice => choice.Name, StringComparer.OrdinalIgnoreCase)
             .ToArray();
         var genderChoices = makeRows
             .Where(row => row.Race.RowId == race)
             .Select(row => (int)row.Gender)
             .Distinct()
-            .Order()
             .Select(value => new NativeChoice(value == 1 ? "Female" : "Male", value))
+            .OrderBy(choice => choice.Name, StringComparer.OrdinalIgnoreCase)
             .ToArray();
         var tribeSheet = dataManager.GetExcelSheet<Tribe>();
         var clanChoices = makeRows
             .Where(row => row.Race.RowId == race && row.Gender == gender)
             .Select(row => row.Tribe.RowId)
             .Distinct()
-            .Order()
             .Select(rowId => new NativeChoice(TribeName(rowId), (int)rowId))
+            .OrderBy(choice => choice.Name, StringComparer.OrdinalIgnoreCase)
             .ToArray();
         var isHrothgar = race == 7;
         var hasEarOptions = race is 2 or 3 or 8;
@@ -267,6 +268,8 @@ internal sealed partial class GlamourerPreview
         => dataManager.GetExcelSheet<HairMakeType>().Cast<HairMakeType?>()
             .FirstOrDefault(row => row!.Value.Race.RowId == race && row.Value.Tribe.RowId == clan && row.Value.Gender == gender);
 
+    // An icon menu's choices by number, which is their name order ("Hairstyle 9" before "Hairstyle 10"). The game lists
+    // them in the creator's order instead, with unlockable hairstyles and face paints mixed among the base ones.
     private IReadOnlyList<NativeChoice> MenuChoices(string name, MenuData menu)
     {
         var options = dataManager.GetExcelSheet<CharaMakeCustomize>();
@@ -275,7 +278,7 @@ internal sealed partial class GlamourerPreview
             if (options.GetRowOrDefault(parameter) is { } option)
                 return new NativeChoice($"{name} {option.FeatureID}", option.FeatureID, option.Icon);
             return new NativeChoice($"{name} {index + 1}", index + 1, parameter);
-        }).Where(choice => choice.IconId is > 0 and < uint.MaxValue).DistinctBy(choice => choice.Value).ToArray();
+        }).Where(choice => choice.IconId is > 0 and < uint.MaxValue).DistinctBy(choice => choice.Value).OrderBy(choice => choice.Value).ToArray();
     }
 
     private static NativeChoice[] NumberedChoices(string name, int count, int firstValue)

@@ -6,9 +6,11 @@ namespace Sorcha;
 // Removing a tried mod the player no longer wants: "Remove from Penumbra" under the mod's detail, then a second click
 // to confirm, deletes it and its files through Penumbra's DeleteMod. Sorcha deletes only a mod it installed itself,
 // so the button exists only for mods in the TryoutLedger, and the delete also requires that the mod is
-// still in the "Sorcha tryouts" folder (a mod the player moved out is one they chose to keep) and not part of the
-// worn recipe. Both are checked on the first click and again right before deleting. Saved recipes that use the mod
-// are named in the confirmation; they then show it as missing (degraded), as for any mod deleted in Penumbra.
+// still in the "Sorcha tryouts" folder (a mod the player moved out is one they chose to keep), checked on the first
+// click and again right before deleting. The confirmation swaps the button for Delete and Keep it in place, so nothing
+// below moves; Delete's tooltip counts the saved looks that use the mod. The delete takes it
+// out of them (the worn look included), so none is left degraded. A mod deleted in Penumbra itself leaves the looks
+// as saved and shows as missing there, since a reinstall would bring it back.
 internal sealed partial class SorchaWindow
 {
     private readonly TryoutLedger tryoutLedger;
@@ -71,15 +73,18 @@ internal sealed partial class SorchaWindow
             return;
         }
 
-        var uses = RecipesUsing(mod).Count;
-        WrappedText(Warning, uses == 0
-            ? "Delete this mod and its files from Penumbra?"
-            : $"Delete this mod and its files from Penumbra? {uses} saved look{(uses == 1 ? " uses" : "s use")} it and will show it as missing.");
         // Short labels: the two share one row of the details panel, where "Delete from Penumbra" was cut off.
         if (SecondaryButton("Delete##RemoveTryout", ButtonHeight.Row, ShareWidth(0.5f)))
         {
             var directory = mod.Directory;
             requestedAction = () => RemoveTryout(directory);
+        }
+        if (ImGui.IsItemHovered())
+        {
+            var uses = RecipesUsing(mod).Count;
+            ImGui.SetTooltip(uses == 0
+                ? "Deletes this mod and its files from Penumbra."
+                : $"Deletes this mod and its files from Penumbra.\nIt also comes out of {(uses == 1 ? "the saved look that uses" : $"the {uses} saved looks that use")} it.");
         }
         ImGui.SameLine();
         if (SecondaryButton("Keep it##RemoveTryout", ButtonHeight.Row))
@@ -132,6 +137,17 @@ internal sealed partial class SorchaWindow
             log.Warning("Sorcha could not update its record of installed tryouts: {Problem}", tryoutLedger.Problem);
         if (IsSelectedMod(selectedModDirectory, mod.Directory))
             ClearSelectedMod();
+        preview.ForgetWornMod(mod.Directory);
+        try
+        {
+            recipeStore.RemoveMod(mod.Directory);
+        }
+        catch (Exception exception)
+        {
+            SetAction($"{mod.Name} was deleted from Penumbra, but Sorcha could not take it out of your saved looks.", false);
+            log.Warning("Sorcha could not take a deleted tryout out of the saved looks ({ErrorType}).", exception.GetType().Name);
+            return false;
+        }
         SetAction($"{mod.Name} was deleted from Penumbra.", true);
         Trace("tryout.remove", true, "A tryout was deleted from Penumbra.");
         return true;
@@ -144,12 +160,6 @@ internal sealed partial class SorchaWindow
             return ("not installed by Sorcha", $"Sorcha did not install {mod.Name}, so only Penumbra can delete it.");
         if (preview.LibraryPath(mod) is not { } place || !place.StartsWith(TryoutFolder + "/", StringComparison.Ordinal))
             return ("outside the tryouts folder", $"{mod.Name} is no longer in Penumbra's \"{TryoutFolder}\" folder, so Sorcha keeps it. Delete it in Penumbra if you want it gone.");
-        // The worn look on the character keeps the mod until the studio's changes are saved to it, even once the mod is
-        // taken off here.
-        if (wear.WornRecipeId is { } worn && RecipesUsing(mod).FirstOrDefault(recipe => recipe.Id == worn) is { } look)
-            return ("used by the worn recipe", IsPreviewed(mod)
-                ? $"{look.Name}, the look you're wearing, uses {mod.Name}. Take it off here and press Save to {look.Name}, then you can delete it."
-                : $"You took {mod.Name} off here, but {look.Name} is still saved with it. Press Save to {look.Name} first, then you can delete it.");
         return null;
     }
 

@@ -6,7 +6,7 @@ using static Sorcha.StudioTheme;
 
 namespace Sorcha;
 
-// Draws the studio panels: onboarding, navigation, inspector frame and footer actions.
+// Draws the studio panels: onboarding, navigation, and the inspector's frame with its footer row.
 internal sealed partial class SorchaWindow
 {
     // The navigation panel's content height on the previous frame; 0 until it has been drawn once.
@@ -104,9 +104,8 @@ internal sealed partial class SorchaWindow
             ImGui.SetCursorPos(new Vector2(ImGui.GetContentRegionMax().X - iconSize, titleTop.Y + (ImGui.GetTextLineHeight() - iconSize) / 2f));
             DrawXmaAccount(scale);
             ImGui.SetCursorPos(afterTitle);
-            ImGui.Spacing();
+            // A divider is the separator's pixel with one ItemSpacing on each side, here and in the inspector.
             ImGui.Separator();
-            ImGui.Spacing();
             for (var index = 0; index < AppearanceSections.Length; index++)
             {
                 var section = AppearanceSections[index];
@@ -206,15 +205,19 @@ internal sealed partial class SorchaWindow
         }
     }
 
+    // The footer row's height under the list: a divider (one ItemSpacing on each side of the separator's pixel), then one
+    // Action button.
+    private static float FooterHeight => 2f * ImGui.GetStyle().ItemSpacing.Y + 1f + HeightOf(ButtonHeight.Action);
+
+    // The header, the list, then the footer row (SorchaWindow.LookEditing.cs) at the panel's bottom under a divider, in
+    // one panel so no panel padding or gap separates the list from its actions.
     private void DrawInspector(Vector2 position, Vector2 size, float scale)
     {
         if (BeginPanel("Sorcha Inspector##Sorcha", position, size))
         {
             DrawInspectorHeader(scale);
-            ImGui.Spacing();
             ImGui.BeginDisabled(RecipeBusy || requestedAction is not null || closeRequested);
             ImGui.Separator();
-            ImGui.Spacing();
             // Above the list, not inside it: a failure must be seen wherever the list is scrolled to (a mod previewed
             // from the second row of a long page failed out of sight). Busy states show on the footer buttons
             // ("Saving...", "Restoring..."), not here.
@@ -228,7 +231,7 @@ internal sealed partial class SorchaWindow
             // whole height. A part's tabs, search, filters and pager stay above the scrolling list.
             var partList = selectedSection == LooksSection ? null : DrawPartListHeader(scale);
             // Its cards' pictures follow its width, so its scrollbar is decided by optionsScroll (StableScroll).
-            if (optionsScroll.Begin("SorchaOptions"))
+            if (optionsScroll.Begin("SorchaOptions", FooterHeight))
             {
                 if (resetOptionsScroll)
                 {
@@ -248,6 +251,8 @@ internal sealed partial class SorchaWindow
             }
             optionsScroll.End();
             ImGui.EndDisabled();
+            ImGui.Separator();
+            DrawFooter();
         }
         EndPanel();
     }
@@ -266,7 +271,8 @@ internal sealed partial class SorchaWindow
         var iconsLeft = top.X + ImGui.GetContentRegionAvail().X - 3f * size - 2f * spacing;
         var room = iconsLeft - top.X - spacing;
         var parts = selectedSection != LooksSection && AppearanceSections[selectedSection].Children.Length > 1;
-        var shortWindow = ImGui.GetWindowHeight() < 600f * scale;
+        // About a 720 px tall screen at this UI scale.
+        var shortWindow = ImGui.GetWindowHeight() < 700f * scale;
         var tabsWidth = parts ? CategoryTabsWidth() : 0f;
         var tabsHere = parts && (shortWindow || tabsWidth <= room);
         if (tabsHere)
@@ -366,14 +372,31 @@ internal sealed partial class SorchaWindow
             page--;
         ImGui.EndDisabled();
         ImGui.SameLine();
-        ImGui.TextDisabled(countKnown ? $"{page + 1} / {pageCount}" : $"Page {page + 1}");
+        var label = PagerLabel(page, pageCount, countKnown);
+        var left = ImGui.GetCursorPosX();
+        var box = PagerLabelWidth(label);
+        ImGui.SetCursorPosX(left + (box - ImGui.CalcTextSize(label).X) / 2f);
+        ImGui.TextDisabled(label);
         ImGui.SameLine();
+        ImGui.SetCursorPosX(left + box + ImGui.GetStyle().ItemSpacing.X);
         ImGui.BeginDisabled(page + 1 >= pageCount);
         if (IconButton(FontAwesomeIcon.ChevronRight, "Next page"))
             page++;
         ImGui.EndDisabled();
         ImGui.PopID();
     }
+
+    private static string PagerLabel(int page, int pageCount, bool countKnown)
+        => countKnown ? $"{page + 1} / {pageCount}" : $"Page {page + 1}";
+
+    // The label sits centered in a box at least as wide as two-digit pages, so paging does not move what sits beside
+    // the pager.
+    private static float PagerLabelWidth(string label)
+        => MathF.Max(ImGui.CalcTextSize(label).X, MathF.Max(ImGui.CalcTextSize("00 / 00").X, ImGui.CalcTextSize("Page 00").X));
+
+    // The whole pager: its two arrows and its label's box, with the spacing between them.
+    private static float PagerWidth(string label)
+        => 2f * HeightOf(ButtonHeight.Row) + 2f * ImGui.GetStyle().ItemSpacing.X + PagerLabelWidth(label);
 
     // At least one page, so an empty list still shows its pager's "1 / 1".
     private static int PageCount(int itemCount, int perPage = CardsPerPage)

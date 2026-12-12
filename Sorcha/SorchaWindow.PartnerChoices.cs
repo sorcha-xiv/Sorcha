@@ -1,7 +1,6 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
-using Newtonsoft.Json;
 using static Sorcha.StudioTheme;
 
 namespace Sorcha;
@@ -11,8 +10,8 @@ namespace Sorcha;
 // Every known couple mod is one of these choices on the same path (Add partner, DressPartner with the chosen mod and
 // options, both motions started in one frame): the mod, the motion and the options.
 // - Partner looks like: the other gender, the actor with its mods, the player's target when the studio opened, or a saved
-//   look that kept its files; a pick brings a new partner. The target's copy can be saved as a partner look from there,
-//   so a friend can be the partner while offline.
+//   look that kept its files; a pick brings a new partner. The target's copy is saved as a partner look from Saved looks
+//   (SorchaWindow.PartnerLookSave.cs), so a friend can be the partner while offline.
 // - Partner height: the actor's or its own (SorchaWindow.PartnerHeight.cs); a pick rescales the partner on stage.
 // - Partner placement, while the partner dances: on the actor's spot or moved, saved for the mod
 //   (SorchaWindow.PartnerPlacement.cs).
@@ -190,8 +189,7 @@ internal sealed partial class SorchaWindow
             _ => "You, as the other gender",
         };
         (PartnerLookChoice Choice, string? LookId)? picked = null;
-        var canSave = partnerLookChoice == PartnerLookChoice.Target && targetLook is not null;
-        ImGui.SetNextItemWidth(canSave ? -(HeightOf(ButtonHeight.Row) + ImGui.GetStyle().ItemSpacing.X) : -1);
+        ImGui.SetNextItemWidth(-1);
         if (ImGui.BeginCombo("##SorchaPartnerLook", Label(partnerLookChoice)))
         {
             CloseOnEscape();
@@ -211,15 +209,7 @@ internal sealed partial class SorchaWindow
             ImGui.EndCombo();
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("To copy someone, target them before opening the studio.\nYour saved looks are here once kept or saved again.");
-        if (canSave)
-        {
-            ImGui.SameLine(0, ImGui.GetStyle().ItemSpacing.X);
-            if (IconButton(FontAwesomeIcon.Save, "Save this look for when they are offline. It keeps the paths to their files, so it lasts as long as those files stay on your PC.")
-                && targetLook is { } target
-                && QueueRecipeIo(() => recipeStore.SavePartnerLook(target.Name, target.State.ToString(Formatting.None), target.ToSaved())))
-                Trace("partner.look.saved", true, $"A copied look was saved for the partner with {target.Files.Count} files.");
-        }
+            ImGui.SetTooltip("To copy someone, target them before opening the studio; Saved looks can keep them for when they are offline.\nYour saved looks are here once kept or saved again.");
         if (picked is not { } pick)
             return;
         partnerLookChoice = pick.Choice;

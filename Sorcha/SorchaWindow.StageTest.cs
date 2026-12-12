@@ -46,7 +46,7 @@ internal sealed partial class SorchaWindow
     private const ulong StageTestQuietFrames = 30;
     // The studio's panel windows (SorchaWindow.Panels.cs); a renamed panel fails the test as not found.
     private static readonly string[] StagePanelNames =
-        ["Sorcha Categories##Sorcha", "Sorcha Inspector##Sorcha", "Sorcha Actions##Sorcha"];
+        ["Sorcha Categories##Sorcha", "Sorcha Inspector##Sorcha"];
     private const float StageTestAngleTolerance = 0.01f;
     // The camera elevations (above the horizon, seen from the look-at point) at which the full body is framed; a right
     // angle is past the pitch limit, so StageInput.Orbit stops the camera there. Below about -0.25 a full-body zoom

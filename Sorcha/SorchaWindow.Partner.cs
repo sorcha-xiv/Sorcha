@@ -90,6 +90,7 @@ internal sealed partial class SorchaWindow
         partnerLook = null;
         partnerState = null;
         targetLook = null;
+        targetSavedLookId = null;
         ResetPartnerChoices();
     }
 
@@ -100,7 +101,7 @@ internal sealed partial class SorchaWindow
             : null;
 
     private PartnerLook? CopyLook(IGameObject character, string name)
-        => glamourer.CopyState(character.ObjectIndex) is { } state && preview.CopyLook(character.ObjectIndex) is { } copied
+        => glamourer.CopyState(character.ObjectIndex) is { } state && preview.CopyCharacter(character.ObjectIndex) is { } copied
             ? new PartnerLook(name, state, copied.Files, copied.Meta)
             : null;
 

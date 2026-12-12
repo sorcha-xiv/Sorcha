@@ -25,11 +25,13 @@ internal sealed class StableScroll
     // has one frame without it instead, its cards laid out the same (Begin).
     public void Forget() => Shown = false;
 
-    // ImGui.BeginChild filling the remaining room, with the scrollbar decided here; call End either way.
-    public bool Begin(string id)
+    // ImGui.BeginChild filling the remaining room, less below at its bottom (for a row drawn under it), with the
+    // scrollbar decided here; call End either way.
+    public bool Begin(string id, float below = 0f)
     {
         var width = ImGui.GetContentRegionAvail().X - (Shown ? 0f : ImGui.GetStyle().ScrollbarSize);
-        return ImGui.BeginChild(id, new System.Numerics.Vector2(MathF.Max(1f, width), 0f), false,
+        // ImGui's convention: a negative height fills the rest of the window less that much; 0 fills it all.
+        return ImGui.BeginChild(id, new System.Numerics.Vector2(MathF.Max(1f, width), below > 0f ? -below : 0f), false,
             Shown ? ImGuiWindowFlags.AlwaysVerticalScrollbar : ImGuiWindowFlags.NoScrollbar);
     }
 

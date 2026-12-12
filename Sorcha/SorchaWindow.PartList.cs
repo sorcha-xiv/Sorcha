@@ -7,7 +7,8 @@ namespace Sorcha;
 // One list per part. A Character page (AppearanceSection.GameOptions) holds the game's own options only, as compact
 // rows (NativeControls.cs; on Outfit the game's equipment as one row per slot with the worn item's dyes beside it,
 // GameItems.cs and Dyes.cs, then Glasses, Glasses.cs). Every other part lists mods only, with nothing above them, so the list
-// starts at the same height on every part: two tabs over one search and one paged card grid. XIV Mod Archive's
+// starts at the same height on every part: two tabs with the pager at their right, over one search and one paged card
+// grid (on a part without tabs, the pager sits at the search's right). XIV Mod Archive's
 // listings come first, and installed mods are not mixed into them:
 // - XIV Mod Archive, the default at each studio open: pages of XmaSearch.ListPageSize one-click mods laid out over XMA's
 //   search pages (XmaSearch), with the body, race and order filters behind the filter icon at the search field's right
@@ -99,11 +100,19 @@ internal sealed partial class SorchaWindow
             return null;
 
         ImGui.BeginDisabled(!CanEdit);
-        var tab = ShownPartTab;
-        if (HasOnlineForPart() && !CurrentCategory.OnlineOnly)
-            DrawPartTabs(tab);
-        var filters = tab == PartTab.Online;
-        ImGui.SetNextItemWidth(filters ? ImGui.GetContentRegionAvail().X - HeightOf(ButtonHeight.Row) - ImGui.GetStyle().ItemSpacing.X : FillWidth);
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        // The pager shares the first row, so it takes no row of its own: the tabs' row, else the search's.
+        var before = CurrentPartCards();
+        var pagerRoom = PagerWidth(PagerLabel(Math.Clamp(partPage, 0, before.PageCount - 1), before.PageCount, before.CountKnown)) + spacing;
+        var tabs = HasOnlineForPart() && !CurrentCategory.OnlineOnly;
+        if (tabs)
+        {
+            DrawPartTabs(ShownPartTab, ImGui.GetContentRegionAvail().X - pagerRoom);
+            ImGui.SameLine();
+            DrawPartPager();
+        }
+        var filters = ShownPartTab == PartTab.Online;
+        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - (filters ? HeightOf(ButtonHeight.Row) + spacing : 0f) - (tabs ? 0f : pagerRoom));
         if (ImGui.InputTextWithHint("##SorchaPartSearch", "Search", ref partSearch, 100))
         {
             partPage = otherTabPage = 0;
@@ -122,19 +131,16 @@ internal sealed partial class SorchaWindow
             }
         }
 
-        var cards = CurrentPartCards();
-        var pages = cards.PageCount;
-        partPage = Math.Clamp(partPage, 0, pages - 1);
-        if (cards.Mods.Count > 0 || cards.XmaPages > 0)
+        if (!tabs)
         {
-            var shown = partPage;
-            DrawPagination(ref partPage, pages, "PartPages", cards.Xma is not null, countKnown: cards.CountKnown);
-            // Nothing above the cards moves, so a new page can start at its first row.
-            if (partPage != shown)
-                resetOptionsScroll = true;
+            ImGui.SameLine();
+            DrawPartPager();
         }
         ImGui.EndDisabled();
 
+        // Again, since a tab, the search or a filter may have changed the list this frame.
+        var cards = CurrentPartCards();
+        partPage = Math.Clamp(partPage, 0, cards.PageCount - 1);
         var xmaPage = cards.XmaPage(partPage);
         // The XMA page on screen, or page 1 while local mods are shown, so its page count is known before the player
         // pages there.
@@ -190,17 +196,36 @@ internal sealed partial class SorchaWindow
         (partPage, otherTabPage) = (otherTabPage, partPage);
     }
 
-    // The list's two sources, sharing the row; the shown one keeps the selection background, like the part tabs.
-    private void DrawPartTabs(PartTab tab)
+    // Always drawn, "1 / 1" on an empty list, so the tabs or the search beside it keep their width. It reads the list
+    // itself, after the tabs on its row, so a tab chosen this frame pages the new tab's list.
+    private void DrawPartPager()
     {
-        DrawPartTab(PartTab.Online, "XIV Mod Archive", tab, ShareWidth(0.5f));
+        var cards = CurrentPartCards();
+        partPage = Math.Clamp(partPage, 0, cards.PageCount - 1);
+        var shown = partPage;
+        DrawPagination(ref partPage, cards.PageCount, "PartPages", always: true, countKnown: cards.CountKnown);
+        // Nothing above the cards moves, so a new page can start at its first row.
+        if (partPage != shown)
+            resetOptionsScroll = true;
+    }
+
+    // The list's two sources, sharing width; the shown one keeps the selection background, like the part tabs. Where
+    // XIV Mod Archive's whole name does not fit its half, the tab reads XMA, with the name in its tooltip.
+    private void DrawPartTabs(PartTab tab, float width)
+    {
+        var half = (width - ImGui.GetStyle().ItemSpacing.X) / 2f;
+        var whole = half >= FitWidth("XIV Mod Archive");
+        DrawPartTab(PartTab.Online, whole ? "XIV Mod Archive" : "XMA", tab, half);
+        if (!whole && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip("XIV Mod Archive");
         ImGui.SameLine();
-        DrawPartTab(PartTab.Installed, "Installed", tab, FillWidth);
+        DrawPartTab(PartTab.Installed, "Installed", tab, half);
     }
 
     private void DrawPartTab(PartTab value, string label, PartTab shown, float width)
     {
-        if (NavigationButton($"{label}##PartTab{value}", width, ButtonHeight.Row, shown == value, new Vector2(0.5f)) && partTab != value)
+        // ### keeps the id when the label is shortened.
+        if (NavigationButton($"{label}###PartTab{value}", width, ButtonHeight.Row, shown == value, new Vector2(0.5f)) && partTab != value)
         {
             ShowPartTab(value);
             resetOptionsScroll = true;

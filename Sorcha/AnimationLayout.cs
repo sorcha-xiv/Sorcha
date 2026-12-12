@@ -49,27 +49,11 @@ internal sealed record AnimationLayout(IReadOnlyDictionary<string, string> Defau
 
     // The choices that play a mod whose defaults turn on none of its animations (Glimpse of us, XMA 66098: each emote's
     // animations are options of a checkbox group with nothing checked, so its preview played the game's own emote and its
-    // partner got no file): the first option with animations in each group that has one, a checkbox group keeping its
-    // defaults. Empty when the defaults already play an animation.
+    // partner got no file): FirstOptions with animations as the kind.
     public Dictionary<string, string[]> FirstAnimations(IReadOnlyDictionary<string, string[]> defaults)
-    {
-        var choices = new Dictionary<string, string[]>(StringComparer.Ordinal);
-        if (Default.Count > 0 || DefaultSwaps.Count > 0)
-            return choices;
-        foreach (var group in Groups)
-        {
-            var enabled = defaults.GetValueOrDefault(group.Name) ?? [];
-            var on = group.Options.Where(option => enabled.Contains(option.Name, StringComparer.Ordinal));
-            if ((group.Single ? on.Take(1) : on).Any(option => option.HasAnimations))
-            {
-                choices.Clear();
-                return choices;
-            }
-            if (group.Options.FirstOrDefault(option => option.HasAnimations) is { } first)
-                choices[group.Name] = group.Single ? [first.Name] : [.. enabled.Intersect(group.Options.Select(option => option.Name)), first.Name];
-        }
-        return choices;
-    }
+        => FirstOptions.Of(Default.Count > 0 || DefaultSwaps.Count > 0,
+            Groups.Select(group => new FirstOptions.Group(group.Name, group.Single, [.. group.Options.Select(option => (option.Name, option.HasAnimations))])),
+            defaults);
 
     // For a partner of the actor's gender: each animation the files give the other gender of a race also served to that
     // race's own gender in its place, so the partner plays the other half of a couple emote instead of the actor's half on

@@ -107,7 +107,7 @@ internal sealed class RecipeStore
     public AppearanceRecipe Save(string name, string glamourerState, IReadOnlyList<RecipeLayer> layers, int buttPercent, LookFiles? partner)
         => SaveNew(new AppearanceRecipe(SchemaVersion, Guid.NewGuid().ToString("N"), CleanName(name), glamourerState, layers.ToArray(), buttPercent, partner));
 
-    // A copied character saved for the partner (Save as a look beside Partner looks like).
+    // A copied character saved for the partner (Saved looks' Save <name> as a partner look, SorchaWindow.PartnerLookSave.cs).
     public AppearanceRecipe SavePartnerLook(string name, string glamourerState, LookFiles partner)
         => SaveNew(new AppearanceRecipe(SchemaVersion, Guid.NewGuid().ToString("N"), CleanName(name), glamourerState, [], ButtSize.Default, partner, PartnerOnly: true));
 
@@ -166,6 +166,31 @@ internal sealed class RecipeStore
         Reload();
         Status = $"Saved {updated.Name}.";
         return updated;
+    }
+
+    // Remove from Penumbra (SorchaWindow.TryoutRemoval.cs): the deleted mod leaves every look that used it, so none is
+    // left degraded by it. Each look keeps its id, name, place and picture. Returns how many looks changed.
+    public int RemoveMod(string modDirectory)
+    {
+        var changed = 0;
+        try
+        {
+            foreach (var recipe in Recipes)
+            {
+                var layers = recipe.Layers.Where(layer => !layer.ModDirectory.Equals(modDirectory, StringComparison.OrdinalIgnoreCase)).ToArray();
+                if (layers.Length == recipe.Layers.Length)
+                    continue;
+                var updated = recipe with { Layers = layers };
+                Validate(updated);
+                WriteAtomic(RecipePath(recipe.Id), updated);
+                changed++;
+            }
+        }
+        finally
+        {
+            Reload();
+        }
+        return changed;
     }
 
     public void Arrange(IReadOnlyList<string> ids)
@@ -398,6 +423,17 @@ internal sealed class RecipeStore
                 || !edited.GlamourerState.Contains("Edited", StringComparison.Ordinal) || File.Exists(reloaded.PicturePath(recipe.Id))
                 || !new RecipeStore(temporaryRoot).Recipes.Select(look => look.Id).SequenceEqual(order))
                 throw new InvalidOperationException("Saving over a look changed its identity or kept its old content.");
+
+            // Removing a mod takes it out of every look that used it and leaves the rest of each look and its picture.
+            File.WriteAllBytes(reloaded.PicturePath(recipe.Id), [1]);
+            var untouched = reloaded.Save("Untouched", "{}", [new("second", "Second", true, [])], ButtSize.Default, null);
+            if (reloaded.RemoveMod("FIXTURE") != 1
+                || new RecipeStore(temporaryRoot).Recipes.SingleOrDefault(look => look.Id == recipe.Id) is not { Name: "Aa Renamed", ButtPercent: 60 } stripped
+                || stripped.Layers.Single().ModDirectory != "second" || !File.Exists(reloaded.PicturePath(recipe.Id))
+                || reloaded.Recipes.Single(look => look.Id == untouched.Id).Layers.Length != 1
+                || !reloaded.Recipes.Where(look => look.Id != untouched.Id).Select(look => look.Id).SequenceEqual(order))
+                throw new InvalidOperationException("Removing a mod from the saved looks changed more than its layers.");
+            reloaded.Delete(untouched.Id);
 
             reloaded.Delete(recipe.Id);
             reloaded.Delete(recipe.Id);

@@ -3,8 +3,9 @@ using System.Diagnostics;
 namespace Sorcha;
 
 // The pair tests' copied partners (Partner looks like, SorchaWindow.Partner.cs), once the other-gender partner passed:
-// the actor's copy, the actor's copy saved as a partner look and picked from the saved looks (deleted at the test's end),
-// then the copy of the player's target when the studio opened with one. Each is added the way the
+// the actor's copy, the actor's copy saved as a partner look the way Saved looks saves the target (QueuePartnerLookSave)
+// and picked from the saved looks (deleted at the test's end), then the copy of the player's target when the studio
+// opened with one. Each is added the way the
 // dropdown adds it and held PairCopyHold while it dances. It must have its look's gender, load every mod file its look
 // was copied with (animations aside), still play the emote's loop at the end, stand at the actor's height, and, with the
 // actor's gender in the waltz (whose two dancers are one per gender), be served other animation files than the actor:
@@ -37,8 +38,30 @@ internal sealed partial class SorchaWindow
                 FailPairTest("The actor's look could not be copied to save it as a partner look.");
                 return;
             }
-            pairTestLookId = partnerSavedLookId = recipeStore.SavePartnerLook(copy.Name, copy.State.ToString(Newtonsoft.Json.Formatting.None), copy.ToSaved()).Id;
+            if (!QueuePartnerLookSave(copy, recipe =>
+                {
+                    pairTestLookId = partnerSavedLookId = recipe.Id;
+                    AddPairCopyPartner();
+                }))
+            {
+                FailPairTest($"The actor's copy could not be saved as a partner look: {actionStatus}");
+                return;
+            }
+            pairTestStep = PairTestStep.SavingCopy;
+            return;
         }
+        AddPairCopyPartner();
+    }
+
+    // Each frame of SavingCopy: the save's afterSave moves the test on, so a save that ended without it failed.
+    private void AdvancePairCopySave()
+    {
+        if (!RecipeBusy)
+            FailPairTest($"Saving the actor's copy as a partner look failed: {actionStatus}");
+    }
+
+    private void AddPairCopyPartner()
+    {
         pairCopyDancing = false;
         pairTestWaitStarted = Stopwatch.GetTimestamp();
         pairTestStep = PairTestStep.WaitingForCopy;
@@ -98,10 +121,16 @@ internal sealed partial class SorchaWindow
             return $"{label} has gender {partnerGender}; its look has {look.Gender}.";
         if (preview.CopyLook(partner.ObjectIndex) is not { } partnerServed)
             return $"Penumbra has no files for {label.ToLowerInvariant()}.";
-        var modFiles = look.Files.Where(file => Path.IsPathRooted(file.Value)).Select(file => file.Key).ToArray();
-        var missing = modFiles.Count(gamePath => !partnerServed.Files.TryGetValue(gamePath, out var file) || !Path.IsPathRooted(file));
-        if (missing > 0)
-            return $"{label} loads {modFiles.Length - missing} of its look's {modFiles.Length} mod files.";
+        // A clothed partner does not load the body models a copy adds for under its gear (PartnerLook.BodyModelsUnder). The
+        // target is copied dressed in the world, so with the outfit hidden its partner cannot load that gear, and it must
+        // load the body under it instead.
+        var targetBare = partnerBare && partnerLookChoice == PartnerLookChoice.Target;
+        var modFiles = look.Files.Where(file => Path.IsPathRooted(file.Value)).Select(file => file.Key)
+            .Where(gamePath => partnerBare ? !targetBare || !gamePath.StartsWith("chara/equipment/", StringComparison.OrdinalIgnoreCase) : !PartnerLook.IsBodyModel(gamePath))
+            .ToArray();
+        var missing = modFiles.Where(gamePath => !partnerServed.Files.TryGetValue(gamePath, out var file) || !Path.IsPathRooted(file)).ToArray();
+        if (missing.Length > 0)
+            return $"{label} loads {modFiles.Length - missing.Length} of its look's {modFiles.Length} mod files; missing: {PartnerLook.DescribeKinds(missing)}.";
         var loop = PartnerMotion(play.ModDirectory, play.Emote).Loop;
         if (brio.ReadPartnerStance() is not { } stance || stance.BaseOverride != loop)
             return $"{label} left the emote's loop within {PairCopyHold.TotalSeconds:F0} s ({DescribeStance(brio.ReadPartnerStance())}).";
@@ -112,7 +141,7 @@ internal sealed partial class SorchaWindow
             return $"{label} has the actor's gender but was served the actor's own animation files ({served.Count} loads).";
         if (CheckPartnerHeight(label) is { } height)
             return height;
-        pairTestFindings.Add($"{label.ToLowerInvariant()}: model c{brio.PartnerRaceSexId():D4}, all {modFiles.Length} of its mod files, "
+        pairTestFindings.Add($"{label.ToLowerInvariant()}: model c{brio.PartnerRaceSexId():D4}, all {modFiles.Length} of its mod files{(partnerBare ? " with the outfit hidden" : string.Empty)}, "
             + $"still on the loop after {PairCopyHold.TotalSeconds:F0} s{(sameGender ? ", dancing the other gender's part" : string.Empty)}");
         return null;
     }

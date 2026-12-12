@@ -492,14 +492,21 @@ internal sealed partial class SorchaWindow
         if (layer is not null)
             foreach (var option in layer.Options)
                 selectedOptions[option.Key] = new HashSet<string>(option.Value, StringComparer.Ordinal);
-        else if ((mod.Categories & ModCategory.Emotes) != 0)
+        else
         {
-            if (mod.EmoteIds.Length > 0)
-                foreach (var (group, options) in EmoteAudio.TurnOn(modOptionGroups.Select(group => new EmoteAudio.Group(group.Name,
-                    group.Type == Penumbra.Api.Enums.GroupType.Single, group.Options, modOptionDefaults.GetValueOrDefault(group.Name) ?? []))))
-                    selectedOptions[group] = new HashSet<string>(options, StringComparer.Ordinal);
-            // An emote mod whose defaults turn on none of its animations would preview the game's own emote.
-            foreach (var (group, options) in preview.FirstAnimationsOf(mod))
+            if ((mod.Categories & ModCategory.Emotes) != 0)
+            {
+                if (mod.EmoteIds.Length > 0)
+                    foreach (var (group, options) in EmoteAudio.TurnOn(modOptionGroups.Select(group => new EmoteAudio.Group(group.Name,
+                        group.Type == Penumbra.Api.Enums.GroupType.Single, group.Options, modOptionDefaults.GetValueOrDefault(group.Name) ?? []))))
+                        selectedOptions[group] = new HashSet<string>(options, StringComparer.Ordinal);
+                // An emote mod whose defaults turn on none of its animations would preview the game's own emote.
+                foreach (var (group, options) in preview.FirstAnimationsOf(mod))
+                    selectedOptions.TryAdd(group, new HashSet<string>(options, StringComparer.Ordinal));
+            }
+            // Likewise a gear mod whose defaults turn on none of its models (each body's model an option of a group that
+            // starts on None) would preview the game's own gear.
+            foreach (var (group, options) in preview.FirstModelsOf(mod))
                 selectedOptions.TryAdd(group, new HashSet<string>(options, StringComparer.Ordinal));
         }
         LoadModGear(mod);

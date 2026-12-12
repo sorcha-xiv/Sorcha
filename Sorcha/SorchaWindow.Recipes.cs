@@ -35,7 +35,8 @@ internal sealed partial class SorchaWindow
     // loads none (a body mod's models). So the keep waits until the actor has settled with its outfit shown
     // (WantsBareBody is false meanwhile), records those files and takes the look's picture
     // (SorchaWindow.LookPictures.cs), then hides the outfit, waits again and adds the bare body's files, so a partner in
-    // the look is right either way. The look itself always keeps its outfit (GlamourerPreview.WithLookGear).
+    // the look is right either way. The look itself always keeps its outfit (GlamourerPreview.WithLookGear). All of it
+    // happens behind the black cover (keepCoverFrame), which stays on through the close.
     private void QueueKeepLook(AppearanceRecipe? over, string? name = null)
     {
         if (RecipeBusy)
@@ -44,6 +45,7 @@ internal sealed partial class SorchaWindow
             return;
         }
         pendingKeep = new PendingKeep(over, name, pluginInterface.UiBuilder.FrameCount);
+        keepCoverFrame = pendingKeep.Since;
     }
 
     // Each studio frame: moves a waiting keep on once the actor has settled, or at KeepLookLimitFrames for each step.
@@ -83,7 +85,10 @@ internal sealed partial class SorchaWindow
         if (QueueLookSave(KeepSavedLook, keep.Over, partner, keep.Name))
             keptLookCapture = capture;
         else
+        {
             DropCapture(capture);
+            keepCoverFrame = 0;
+        }
     }
 
     // What Penumbra serves the actor now, so the look can also dress the studio's partner (PartnerLook.Saved).
@@ -137,6 +142,7 @@ internal sealed partial class SorchaWindow
             // The save itself succeeded; without this the player keeps clicking Keep this look and saves it again.
             SetAction($"{wear.Status} Your look is saved: wear it from Saved looks.", false);
             OfferCollection(recipe, leavesStudio: true);
+            keepCoverFrame = 0;
             return;
         }
         Trace("look.keep", true, "Look saved and worn on the character; leaving the studio.");
@@ -189,6 +195,7 @@ internal sealed partial class SorchaWindow
             {
                 DropCapture(keptLookCapture);
                 keptLookCapture = null;
+                keepCoverFrame = 0;
                 SetAction("Sorcha could not save the look.", false);
                 log.Warning("Sorcha recipe save failed ({ErrorType}).", exception.GetType().Name);
             }
@@ -234,9 +241,11 @@ internal sealed partial class SorchaWindow
     // Edit, Wear or Take off, a rename icon that turns the name into a text field, the copy icon for the look's chat
     // command (DrawLookCommand), and a delete icon that asks once more before deleting. A row is as tall as its picture
     // and that line is centered in it; a partner look says so under its name instead of the copy icon. A look with
-    // missing mods shows in the warning color; its tooltip names what is missing.
+    // missing mods shows in the warning color; its tooltip names what is missing. The player's target can be saved as a
+    // partner look above the list (DrawSaveTargetLook).
     private void DrawSavedLooks()
     {
+        DrawSaveTargetLook();
         if (!RecipeBusy && draggedLookId is null)
             shownLooks = null;
         var looks = shownLooks ?? recipeStore.Recipes;

@@ -16,10 +16,11 @@ namespace Sorcha;
 // and .mtrl game paths it replaces, from which ModRequirements finds a model-only mod and the mods holding its
 // materials. Originals are the Heliosphere mods its description links to, apart from its own page (Website), which is
 // where a model-only mod names the mod it needs. ChestFlags are the chest pieces' game flags it sets (Eqp manipulations of
-// the Body slot, by model set, in any option; GearCover reads which other slots they let draw).
+// the Body slot, by model set, in any option; GearCover reads which other slots they let draw). FirstModels are the
+// choices that turn on its first gear models when its defaults turn on none (FirstOptions; null reads as none).
 internal sealed record ModFiles(string[] Reshaped, string[] OnlyTextures, IReadOnlyDictionary<string, string[]> Defaults, string[] PoseLoops,
     string[] Materials, AnimationLayout Layout, string[] GearModels, string[] GearMaterials, HeliosphereLink[] Originals,
-    IReadOnlyDictionary<int, ulong>? ChestFlags = null)
+    IReadOnlyDictionary<int, ulong>? ChestFlags = null, IReadOnlyDictionary<string, string[]>? FirstModels = null)
 {
     public static readonly ModFiles None = new([], [], new Dictionary<string, string[]>(), [], [], AnimationLayout.None, [], [], []);
 }
@@ -119,9 +120,53 @@ internal static partial class ReshapedModels
         var chestFlags = new Dictionary<int, ulong>();
         var onlyTextures = true;
         Collect(root, new Found(folders, paths, poseLoops, materials, gearModels, gearMaterials, chestFlags), ref onlyTextures);
-        return new([.. folders], onlyTextures ? [.. paths] : [], Defaults(root), [.. poseLoops], [.. materials], AnimationLayout.Read(root),
-            [.. gearModels], [.. gearMaterials], Originals(root), chestFlags);
+        var defaults = Defaults(root);
+        return new([.. folders], onlyTextures ? [.. paths] : [], defaults, [.. poseLoops], [.. materials], AnimationLayout.Read(root),
+            [.. gearModels], [.. gearMaterials], Originals(root), chestFlags, FirstModels(root, defaults));
     }
+
+    // FirstOptions with gear models as the kind. Body-variant outfits put each body's model in an option of a group that
+    // starts on None (Rising Star, XMA 167327: its top and legs groups both do), so their preview showed the game's own gear.
+    private static Dictionary<string, string[]> FirstModels(JsonElement root, IReadOnlyDictionary<string, string[]> defaults)
+    {
+        var groups = new List<FirstOptions.Group>();
+        if (root.ValueKind != JsonValueKind.Object)
+            return FirstOptions.Of(false, groups, defaults);
+        if (root.TryGetProperty("Groups", out var list) && list.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var group in list.EnumerateArray())
+            {
+                if (group.ValueKind != JsonValueKind.Object
+                    || !group.TryGetProperty("Name", out var name) || name.ValueKind != JsonValueKind.String
+                    || !group.TryGetProperty("Options", out var options) || options.ValueKind != JsonValueKind.Array)
+                    continue;
+                var single = group.TryGetProperty("Type", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() == "Single";
+                groups.Add(new(name.GetString()!, single, [.. options.EnumerateArray().Select(option => (OptionName(option), ReplacesModel(option)))]));
+            }
+        }
+        return FirstOptions.Of(root.TryGetProperty("DefaultData", out var data) && ReplacesModel(data), groups, defaults);
+    }
+
+    // Whether a container's files or swaps replace a gear model.
+    private static bool ReplacesModel(JsonElement container)
+    {
+        if (container.ValueKind != JsonValueKind.Object)
+            return false;
+        foreach (var property in container.EnumerateObject())
+        {
+            if (property.Name is not ("Files" or "FileSwaps") || property.Value.ValueKind != JsonValueKind.Object)
+                continue;
+            foreach (var file in property.Value.EnumerateObject())
+                if (GearFile().Match(file.Name.Replace('\\', '/').ToLowerInvariant()) is { Success: true } gear && gear.Groups["kind"].Value == "model")
+                    return true;
+        }
+        return false;
+    }
+
+    private static string OptionName(JsonElement option)
+        => option.ValueKind == JsonValueKind.Object && option.TryGetProperty("Name", out var name) && name.ValueKind == JsonValueKind.String
+            ? name.GetString() ?? string.Empty
+            : string.Empty;
 
     private static HeliosphereLink[] Originals(JsonElement root)
     {
@@ -145,10 +190,7 @@ internal static partial class ReshapedModels
                 || !group.TryGetProperty("Name", out var name) || name.ValueKind != JsonValueKind.String
                 || !group.TryGetProperty("Options", out var options) || options.ValueKind != JsonValueKind.Array)
                 continue;
-            var names = options.EnumerateArray()
-                .Select(option => option.ValueKind == JsonValueKind.Object && option.TryGetProperty("Name", out var optionName)
-                    && optionName.ValueKind == JsonValueKind.String ? optionName.GetString() ?? string.Empty : string.Empty)
-                .ToArray();
+            var names = options.EnumerateArray().Select(OptionName).ToArray();
             var setting = group.TryGetProperty("DefaultSettings", out var value) && value.TryGetUInt64(out var number) ? number : 0UL;
             var single = group.TryGetProperty("Type", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() == "Single";
             defaults[name.GetString()!] = single
@@ -345,6 +387,39 @@ internal static partial class ReshapedModels
         if (!defaults["Required - Textures"].SequenceEqual(["I LOVE TURTLENECK"]) || !defaults["Body"].SequenceEqual(["Tbse"])
             || !defaults["Extras"].SequenceEqual(["B", "D"]) || !defaults["Broken"].SequenceEqual(["Only"]))
             throw new InvalidOperationException("Option default reading failed.");
+
+        // Rising Star's groups, trimmed: top and legs start on None, a material group is on by default. Its first body's
+        // models go on; a top already chosen, or a model in the default files, leaves the defaults alone.
+        const string bodies = """
+            { "Groups": [
+              { "Name": "Top", "Type": "Single", "Options": [ { "Name": "None" },
+                { "Name": "Large", "Files": { "chara/equipment/e0470/model/c0201e0470_top.mdl": "a.mdl" } },
+                { "Name": "Small", "Files": { "chara/equipment/e0470/model/c0201e0470_top.mdl": "b.mdl" } } ] },
+              { "Name": "Legs", "Type": "Single", "Options": [ { "Name": "None" },
+                { "Name": "Rue", "FileSwaps": { "Chara\\Equipment\\e0470\\Model\\c0201e0470_dwn.mdl": "x.mdl" } } ] },
+              { "Name": "Dress texture", "Type": "Single", "Options": [
+                { "Name": "Latex", "Files": { "chara/equipment/e0470/material/v0002/mt_c0201e0470_top_dress.mtrl": "c.mtrl" } } ] }
+            ] }
+            """;
+        using var bodiesDocument = JsonDocument.Parse(bodies, MetaOptions);
+        using var chosenDocument = JsonDocument.Parse("""
+            { "Groups": [
+              { "Name": "Top", "Type": "Single", "DefaultSettings": 1, "Options": [ { "Name": "None" },
+                { "Name": "Large", "Files": { "chara/equipment/e0470/model/c0201e0470_top.mdl": "a.mdl" } } ] },
+              { "Name": "Legs", "Type": "Single", "Options": [ { "Name": "None" },
+                { "Name": "Rue", "Files": { "chara/equipment/e0470/model/c0201e0470_dwn.mdl": "x.mdl" } } ] } ] }
+            """, MetaOptions);
+        using var defaultModelDocument = JsonDocument.Parse("""
+            { "DefaultData": { "Files": { "chara/equipment/e0470/model/c0201e0470_glv.mdl": "g.mdl" } },
+              "Groups": [ { "Name": "Top", "Type": "Single", "Options": [ { "Name": "None" },
+                { "Name": "Large", "Files": { "chara/equipment/e0470/model/c0201e0470_top.mdl": "a.mdl" } } ] } ] }
+            """, MetaOptions);
+        if (FromMeta(bodiesDocument.RootElement).FirstModels is not { Count: 2 } firstModels
+            || !firstModels["Top"].SequenceEqual(["Large"]) || !firstModels["Legs"].SequenceEqual(["Rue"])
+            || FromMeta(chosenDocument.RootElement).FirstModels is not { Count: 0 }
+            || FromMeta(defaultModelDocument.RootElement).FirstModels is not { Count: 0 }
+            || FromMeta(optionsDocument.RootElement).FirstModels is not { Count: 0 })
+            throw new InvalidOperationException("A mod whose defaults turn on none of its gear models must get its first ones on.");
 
         // [Cyr] Lucia Idle's files, trimmed (its pose01_start plays the loop too), plus a swapped chair pose and a dance.
         const string idle = """

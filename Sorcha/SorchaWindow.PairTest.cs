@@ -41,6 +41,8 @@ internal sealed partial class SorchaWindow
         WaitingForPlay,
         WaitingForPartner,
         Dancing,
+        // The saved partner look's background save (SorchaWindow.PairCopyTest.cs).
+        SavingCopy,
         WaitingForCopy,
         WaitingForExit,
         WaitingForRemoval,
@@ -344,6 +346,10 @@ internal sealed partial class SorchaWindow
                 }
                 StopPairWatch();
                 BeginPairCopies();
+                break;
+
+            case PairTestStep.SavingCopy:
+                AdvancePairCopySave();
                 break;
 
             case PairTestStep.WaitingForCopy:

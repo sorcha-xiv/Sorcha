@@ -219,6 +219,7 @@ internal sealed partial class SorchaWindow
         studioSettledFrame = 0;
         drewBlackOverlay = false;
         exitFadeEndFrame = 0;
+        keepCoverFrame = 0;
         revealWaitStart = 0;
         pluginsChanged = true;
         Trace("session.open", true, "Opening the appearance session.");
@@ -560,14 +561,13 @@ internal sealed partial class SorchaWindow
             DrawCategories(layout.Navigation.Position, layout.Navigation.Size, scale);
             DrawInspector(layout.Inspector.Position, layout.Inspector.Size, scale);
             DrawDetailsPanel(layout.Details, scale);
-            DrawFooter(layout.Actions.Position, layout.Actions.Size);
         }
         PopTheme();
 
         var frame = pluginInterface.UiBuilder.FrameCount;
-        var opacity = closeRequested
+        var opacity = Math.Max(KeepCoverOpacity, closeRequested
             ? 1f - (closeFadeEndFrame > frame ? closeFadeEndFrame - frame : 0) / (float)CloseFadeFrames
-            : (studioSettledFrame > frame ? studioSettledFrame - frame : 0) / (float)StudioTransitionFrames;
+            : (studioSettledFrame > frame ? studioSettledFrame - frame : 0) / (float)StudioTransitionFrames);
         DrawBlackTransition(viewport, opacity);
         // A fully black closing frame lets CompleteClose fade the restored scene back in.
         drewBlackOverlay = opacity >= 1f;

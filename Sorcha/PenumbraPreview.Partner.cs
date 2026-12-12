@@ -53,6 +53,25 @@ internal sealed partial class PenumbraPreview
                 : null,
             null, "copy a character's files");
 
+    // CopyLook for the studio's partner: the files a character is served now plus the body models under its gear that its
+    // own collection serves (PartnerLook.BodyModelsUnder), so a partner in the copy shows that body with its outfit hidden.
+    // Penumbra answers without loading anything; a model its collection does not change is left to the game.
+    public (Dictionary<string, string> Files, string Meta)? CopyCharacter(int objectIndex)
+    {
+        if (CopyLook(objectIndex) is not { } copied)
+            return null;
+        Guarded(() =>
+        {
+            foreach (var model in PartnerLook.BodyModelsUnder(copied.Files.Keys))
+                if (!copied.Files.ContainsKey(model) && resolveGameObjectPath.Invoke(model, objectIndex) is { Length: > 0 } file
+                    && (Path.IsPathRooted(file) ? file : file.Replace('\\', '/')) is var served
+                    && !string.Equals(served, model, StringComparison.OrdinalIgnoreCase))
+                    copied.Files[model] = served;
+            return true;
+        }, false, "ask for a character's body under its gear");
+        return copied;
+    }
+
     // How many animation files the partner got from the mod, or 0 when Penumbra refused or the choices give none (options
     // that change no animation, or a part of Off). choices: option group -> enabled options; others take their defaults.
     // look: a copied character's files and meta, under the mod's animations. otherGendersPart: the partner has the actor's

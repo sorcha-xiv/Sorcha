@@ -3,9 +3,17 @@ using Dalamud.Bindings.ImGui;
 
 namespace Sorcha;
 
-// The black screen that covers opening and Exit, and when Exit may reveal the restored scene.
+// The black screen that covers opening, Keep this look and Exit, and when Exit may reveal the restored scene.
 internal sealed partial class SorchaWindow
 {
+    // Keep this look fades the stage to black at the click: the keep shows the outfit, hides it (AdvanceKeepLook) and
+    // wears the look before the studio closes, and each change redraws the actor. The look's picture is taken before
+    // ImGui draws, so the cover never reaches it. Zero while no keep covers the stage; a keep that fails clears it.
+    private ulong keepCoverFrame;
+
+    private float KeepCoverOpacity
+        => keepCoverFrame == 0 ? 0f : Math.Min(1f, (pluginInterface.UiBuilder.FrameCount - keepCoverFrame) / (float)CloseFadeFrames);
+
     // Cleanup redraws a previewed GPose actor: the new model stays hidden about 5 frames, then the game fades it in.
     // Revealing right away shows it as a see-through ghost over the restored scene for about a third of a second,
     // so the screen stays black until the model is shown and RedrawRevealFrames later, at most RevealWaitLimitFrames.

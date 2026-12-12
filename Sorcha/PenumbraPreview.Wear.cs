@@ -139,6 +139,12 @@ internal sealed partial class PenumbraPreview
         return true;
     }
 
+    // A worn mod Sorcha deleted from Penumbra (SorchaWindow.RemoveTryout): its settings went with it, so the worn stack
+    // drops it too. Otherwise giving worn settings back, or wearing them again in a new order, would fail on it, and the
+    // studio would count its absence as a change to the worn look.
+    public void ForgetWornMod(string directory)
+        => wornLayers = wornLayers.Where(layer => !layer.ModDirectory.Equals(directory, StringComparison.OrdinalIgnoreCase)).ToArray();
+
     // Loaded files on the player's character from each worn layer, or null if Penumbra cannot say.
     public int[]? WornFilesOnPlayer() => CountLayerFiles(PlayerObjectIndex, wornLayers);
 

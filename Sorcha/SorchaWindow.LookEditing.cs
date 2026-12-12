@@ -74,21 +74,19 @@ internal sealed partial class SorchaWindow
         SelectCategory();
     }
 
-    private void DrawFooter(Vector2 position, Vector2 size)
+    // The inspector's last row, under its list (SorchaWindow.Panels.cs), outside the list's disabled state so Exit and
+    // the prompts' answers stay clickable while a save or an action runs.
+    private void DrawFooter()
     {
-        if (BeginPanel("Sorcha Actions##Sorcha", position, size))
-        {
-            if (discardThen is not null)
-                DrawDiscardPrompt();
-            else if (newLookName is not null)
-                DrawLookNamePrompt();
-            else
-                DrawFooterActions();
-        }
-        EndPanel();
+        if (discardThen is not null)
+            DrawDiscardPrompt();
+        else if (newLookName is not null)
+            DrawLookNamePrompt();
+        else
+            DrawFooterActions();
     }
 
-    // One row, so the footer takes one button's height (StudioLayout): Undo and Undo every change, Keep this look, Save as
+    // One row, so the footer takes one button's height (FooterHeight): Undo and Undo every change, Keep this look, Save as
     // new look while a look is edited, then Exit. While a look is edited the main button saves over it; Save as new look
     // also works without a change, which copies the look, and so does Save to <look> for a look a partner wears without
     // its body (PartnerLook.LacksBody), which records it.
