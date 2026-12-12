@@ -83,8 +83,8 @@ internal sealed partial class SorchaWindow
         {
             var uses = RecipesUsing(mod).Count;
             ImGui.SetTooltip(uses == 0
-                ? "Deletes this mod and its files from Penumbra."
-                : $"Deletes this mod and its files from Penumbra.\nIt also comes out of {(uses == 1 ? "the saved look that uses" : $"the {uses} saved looks that use")} it.");
+                ? "Deletes this mod from Penumbra."
+                : $"Deletes this mod from Penumbra.\nAlso removes it from {(uses == 1 ? "1 saved look" : $"{uses} saved looks")}.");
         }
         ImGui.SameLine();
         if (SecondaryButton("Keep it##RemoveTryout", ButtonHeight.Row))

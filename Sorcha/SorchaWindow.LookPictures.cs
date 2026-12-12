@@ -9,13 +9,17 @@ using static Sorcha.StudioTheme;
 namespace Sorcha;
 
 // Saved looks' pictures (LookPicture): the game's frame without Sorcha's panels (Dalamud captures it before ImGui
-// draws), cropped around the character, shrunk and written as recipes\<id>.jpg. Two moments take one:
+// draws), cropped around the character, shrunk and written as recipes\<id>.jpg. Three moments take one:
 // - Keep this look, once the actor has settled with its outfit shown after the click (AdvanceKeepLook): the studio
 //   closes once the look is worn, so the frame is taken before the save and written once it has named the look
 //   (keptLookCapture).
 // - On Saved looks, for the worn look without a picture (looks kept before pictures existed, too soon after a change
 //   or on a part that hid the outfit), once the worn look has been drawn (LookPictureDelayFrames after a Wear there)
 //   and only while no studio preview sits on top of it.
+// - A partner look (a copied character, never worn on the player) without a picture, once the studio's partner wears it
+//   and has played its emote or pose for LookPictureSettleFrames with its outfit shown, cropped around the partner. At
+//   its save the character is only somewhere in the GPose scene, too small or hidden for a picture; with a partner the
+//   studio's camera frames the pair. The actor may stand in front of it in a close couple pose.
 // Every change redraws the actor, which then stays hidden for a few frames and fades back in, so a picture taken right
 // after a change would show the scene without the character. A frame is taken only once
 // the last change is LookPictureSettleFrames old and the model is shown, and never while the outfit is hidden for
@@ -44,13 +48,15 @@ internal sealed partial class SorchaWindow
         => pluginInterface.UiBuilder.FrameCount >= actorChangedFrame + LookPictureSettleFrames && brio.IsLocalActorModelShown() == true;
 
     private Task<IDalamudTextureWrap>? CaptureLookFrame()
+        => LookFrameSettled ? CaptureFrameAround(brio.CharacterScreenX()) : null;
+
+    // screenX: where the character stands, in ImGui's coordinates, or null for the stage's middle.
+    private Task<IDalamudTextureWrap>? CaptureFrameAround(float? screenX)
     {
-        if (!LookFrameSettled)
-            return null;
         try
         {
             var viewport = ImGui.GetMainViewport();
-            var centerX = (brio.CharacterScreenX() ?? stageCenterX ?? viewport.Pos.X + viewport.Size.X / 2f) - viewport.Pos.X;
+            var centerX = (screenX ?? stageCenterX ?? viewport.Pos.X + viewport.Size.X / 2f) - viewport.Pos.X;
             var (uv0, uv1) = LookPicture.Crop(viewport.Size, centerX);
             return textureProvider.CreateFromImGuiViewportAsync(
                 new ImGuiViewportTextureArgs { ViewportId = viewport.ID, TakeBeforeImGuiRender = true, Uv0 = uv0, Uv1 = uv1 },
@@ -115,6 +121,20 @@ internal sealed partial class SorchaWindow
         lookPictureDue = null;
         lookPicturesTaken.Add(id);
         SaveLookPicture(capture, id);
+    }
+
+    // Runs every studio frame: takes the missing picture of the partner look the partner wears, once it has settled.
+    private void AdvancePartnerLookPicture()
+    {
+        if (!isOpen || closeRequested || partnerStage != PartnerStage.Dancing || partnerBare || partnerPictureLookId is not { } id
+            || pluginInterface.UiBuilder.FrameCount < partnerStageFrame + LookPictureSettleFrames
+            || lookPicturesTaken.Contains(id) || drawablePictures.State(recipeStore.PicturePath(id)) != PictureCheck.Refused)
+            return;
+        if (!brio.IsPartnerDrawn() || brio.PartnerScreenX() is not { } screenX || CaptureFrameAround(screenX) is not { } capture)
+            return;
+        lookPicturesTaken.Add(id);
+        SaveLookPicture(capture, id);
+        Trace("partner.look.picture", true, "The partner look's picture was taken from the studio's partner.");
     }
 
     // The picture at the start of a look's row, or the look icon on a plain frame while it has none.

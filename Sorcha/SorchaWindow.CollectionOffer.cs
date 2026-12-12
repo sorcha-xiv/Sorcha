@@ -36,7 +36,7 @@ internal sealed partial class SorchaWindow
         if (PrimaryButton(label, ButtonHeight.Row))
             requestedAction = () => UseOfferedCollection(offer);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip($"Assigns {offer.CollectionName} to Your Character in Penumbra, then wears the look.\nOther players and NPCs keep the shared collection.");
+            ImGui.SetTooltip($"Sets {offer.CollectionName} for Your Character in Penumbra, then wears the look.\nOthers keep the shared collection.");
     }
 
     private void UseOfferedCollection(CollectionOffer offer)

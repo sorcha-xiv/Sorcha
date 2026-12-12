@@ -450,6 +450,7 @@ internal sealed partial class SorchaWindow
         KeepEmotePlaying();
         AdvancePoses();
         KeepPartner();
+        AdvancePartnerLookPicture();
     }
 
     // Measures each layer's files on screen once the latest change has settled and the model is drawn again (a slow

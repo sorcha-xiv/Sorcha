@@ -5,7 +5,8 @@ using static Sorcha.StudioTheme;
 namespace Sorcha;
 
 // The game's glasses (GlamourerPreview.Glasses.cs) as a Glasses row under the slot rows on Character > Outfit. Its popup is
-// one grid of the glasses' icons, "None" first; a click puts them on at once and the popup stays open, like a slot's items.
+// one grid of the glasses' icons, "None" first; a click puts them on at once and the popup stays open, and a click on
+// the pair already on closes it, like a slot's items.
 internal sealed partial class SorchaWindow
 {
     private void DrawGlasses(float scale)
@@ -24,7 +25,7 @@ internal sealed partial class SorchaWindow
             var cell = (ImGui.GetContentRegionAvail().X - (GameItemColumns - 1) * spacing) / GameItemColumns;
             var worn = glamourer.GlassesWorn;
             if (DrawGlassesCell(null, worn == 0, cell))
-                RunPreview(() => glamourer.SetGlasses(null), () => glamourer.Status);
+                ChooseGlasses(null, worn == 0);
             for (var index = 0; index < all.Count; index++)
             {
                 // "None" holds the first cell, so each glasses' cell is index + 1.
@@ -32,11 +33,19 @@ internal sealed partial class SorchaWindow
                     ImGui.SameLine();
                 var glasses = all[index];
                 if (DrawGlassesCell(glasses, worn == glasses.Id, cell))
-                    RunPreview(() => glamourer.SetGlasses(glasses), () => glamourer.Status);
+                    ChooseGlasses(glasses, worn == glasses.Id);
             }
             ImGui.EndPopup();
         }
         ImGui.PopID();
+    }
+
+    private void ChooseGlasses(NativeGlasses? glasses, bool worn)
+    {
+        if (worn)
+            ImGui.CloseCurrentPopup();
+        else
+            RunPreview(() => glamourer.SetGlasses(glasses), () => glamourer.Status);
     }
 
     // One pair's icon, or the crossed-out "None" cell for null; the pair worn is outlined.
@@ -50,7 +59,7 @@ internal sealed partial class SorchaWindow
         if (glasses is null)
             DrawNoneMark(start, size);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(glasses?.Name ?? "No glasses");
+            PickerChoiceTooltip(glasses?.Name ?? "No glasses");
         if (worn)
             DrawChosenOutline(start, new Vector2(size));
         ImGui.PopID();

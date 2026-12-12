@@ -139,7 +139,7 @@ internal sealed partial class SorchaWindow
         {
             ImGui.TextDisabled("Current appearance");
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("The mods on your character by part, newest on top.\nTop mods win where two mods replace the same file.\nClick one to show its settings.");
+                ImGui.SetTooltip("Your mods by part, newest on top.\nTop mods win conflicts.\nClick one for its settings.");
             return;
         }
         var changed = HasLookToKeep;
@@ -153,9 +153,9 @@ internal sealed partial class SorchaWindow
             ImGui.GetWindowDrawList().AddCircleFilled(center, dot / 2f, ImGui.GetColorU32(AccentGold));
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip($"{edited.Name}, the look you wear, by part, newest mod on top.\n"
-                + (changed ? "It has changes you have not saved: Save to keep them, Reset to drop them.\n" : string.Empty)
-                + "Top mods win where two mods replace the same file.\nClick one to show its settings.");
+            ImGui.SetTooltip($"{edited.Name}, the look you wear, newest mods on top.\n"
+                + (changed ? "Unsaved changes: Save keeps them, Reset drops them.\n" : string.Empty)
+                + "Top mods win conflicts.\nClick one for its settings.");
     }
 
     // Each part's header, then one row per layer, on IconColumns; a row's remove icon takes a square of the row's height

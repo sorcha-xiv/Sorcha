@@ -209,7 +209,7 @@ internal sealed partial class SorchaWindow
             ImGui.EndCombo();
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("To copy someone, target them before opening the studio; Saved looks can keep them for when they are offline.\nYour saved looks are here once kept or saved again.");
+            ImGui.SetTooltip("To copy someone, target them before opening the studio.\nSaved looks show here once saved again.");
         if (picked is not { } pick)
             return;
         partnerLookChoice = pick.Choice;

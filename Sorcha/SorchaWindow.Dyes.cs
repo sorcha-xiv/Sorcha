@@ -11,7 +11,8 @@ namespace Sorcha;
 // - two swatches beside each item of a mod's Gear (SorchaWindow.ModBrowser.cs), always both, since a mod can make an
 //   undyeable item take dyes.
 // A swatch opens the game's dyes, "No dye" first, then a row per color group as in the in-game dye window. A click dyes
-// at once and the grid stays open, so several can be tried; a click elsewhere closes it.
+// at once and the grid stays open, so several can be tried; clicking the dye already on (a double-click on a new one) or
+// anywhere else closes it.
 internal sealed partial class SorchaWindow
 {
     private const int DyeColumns = 10;
@@ -21,12 +22,15 @@ internal sealed partial class SorchaWindow
     private void DrawDyeSwatches(NativeItem item, int count, float size, float scale, ModChoice? mod)
     {
         var dyes = glamourer.DyesOn(item.Slot);
+        // The slot's dyes are this item's only once the character shows it (and the mod); before that, every dye
+        // clicked still has to preview them, so none closes the grid.
+        var shown = glamourer.IsSelected(item) && (mod is null || IsPreviewed(mod));
         for (var channel = 0; channel < count; channel++)
         {
             if (channel > 0)
                 ImGui.SameLine();
             ImGui.PushID(channel);
-            if (DrawDyeSwatch(channel == 0 ? dyes.First : dyes.Second, channel, size, scale) is { } dye)
+            if (DrawDyeSwatch(channel == 0 ? dyes.First : dyes.Second, channel, size, scale, shown) is { } dye)
                 ApplyDye(item, channel, dye, mod);
             ImGui.PopID();
         }
@@ -39,10 +43,11 @@ internal sealed partial class SorchaWindow
             RunPreview(() => glamourer.SetDye(item, channel, dye), () => glamourer.Status);
     }
 
-    // One swatch, which opens the dye grid. Returns the dye clicked there, 0 for none. A drop sits on every swatch
+    // One swatch, which opens the dye grid. Returns the dye clicked there, 0 for none; with shown (the item is on the
+    // character), a click on the dye already on closes the grid instead. A drop sits on every swatch
     // (in a dark dye the bare swatches read as black squares, not as dye buttons), in
     // white or black by the dye's lightness so it shows on any dye; with no dye it is muted and crossed out.
-    private byte? DrawDyeSwatch(byte dye, int channel, float size, float scale)
+    private byte? DrawDyeSwatch(byte dye, int channel, float size, float scale, bool shown)
     {
         var current = dye == 0 ? null : glamourer.Dyes.FirstOrDefault(candidate => candidate.Id == dye);
         var start = ImGui.GetCursorScreenPos();
@@ -59,13 +64,18 @@ internal sealed partial class SorchaWindow
         if (clicked)
             ImGui.OpenPopup("DyeGrid");
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip($"Dye {channel + 1}: {current?.Name ?? "none"}\nClick to choose a dye.");
+            ImGui.SetTooltip($"Dye {channel + 1}: {current?.Name ?? "none"}");
 
         byte? chosen = null;
         if (ImGui.BeginPopup("DyeGrid"))
         {
             CloseOnEscape();
             chosen = DrawDyeGrid(dye, scale);
+            if (shown && chosen == dye)
+            {
+                ImGui.CloseCurrentPopup();
+                chosen = null;
+            }
             ImGui.EndPopup();
         }
         return chosen;
@@ -96,7 +106,7 @@ internal sealed partial class SorchaWindow
             if (ImGui.ColorButton($"##Dye{dye.Id}", ImGui.ColorConvertU32ToFloat4(dye.Color), ImGuiColorEditFlags.NoTooltip, new Vector2(cell)))
                 chosen = dye.Id;
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip(dye.Name);
+                PickerChoiceTooltip(dye.Name);
             if (dye.Id == current)
                 DrawChosenOutline(start, new Vector2(cell));
         }

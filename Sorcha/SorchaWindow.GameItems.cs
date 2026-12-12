@@ -90,7 +90,7 @@ internal sealed partial class SorchaWindow
     }
 
     // The slot's items, Nothing first on armor and accessory slots (GlamourerPreview.NothingFor): a search and a paged
-    // grid of their icons; a click puts the item on.
+    // grid of their icons; a click puts the item on, and a click on the item already on closes the popup.
     private void DrawSlotItems(ApiEquipSlot slot)
     {
         ImGui.SetNextItemWidth(-1);
@@ -110,7 +110,12 @@ internal sealed partial class SorchaWindow
         {
             var item = items[first + index];
             if (DrawGameItem(item, cell))
-                PreviewNative(item);
+            {
+                if (glamourer.IsSelected(item))
+                    ImGui.CloseCurrentPopup();
+                else
+                    PreviewNative(item);
+            }
             if ((index + 1) % GameItemColumns != 0 && index + 1 < count)
                 ImGui.SameLine();
         }
@@ -165,7 +170,7 @@ internal sealed partial class SorchaWindow
         if (item.IconId == 0)
             DrawNoneMark(start, size);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(item.Name);
+            PickerChoiceTooltip(item.Name);
         if (glamourer.IsSelected(item))
             DrawChosenOutline(start, new Vector2(size));
         ImGui.PopID();

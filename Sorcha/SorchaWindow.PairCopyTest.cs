@@ -9,10 +9,13 @@ namespace Sorcha;
 // dropdown adds it and held PairCopyHold while it dances. It must have its look's gender, load every mod file its look
 // was copied with (animations aside), still play the emote's loop at the end, stand at the actor's height, and, with the
 // actor's gender in the waltz (whose two dancers are one per gender), be served other animation files than the actor:
-// the other dancer's part.
+// the other dancer's part. The saved partner look must also get its picture from the partner (AdvancePartnerLookPicture)
+// while its outfit is shown.
 internal sealed partial class SorchaWindow
 {
     private static readonly TimeSpan PairCopyHold = TimeSpan.FromSeconds(6);
+    // How long past the hold the saved look's picture may take to be written and checked (DrawablePictures).
+    private static readonly TimeSpan PairPictureWait = TimeSpan.FromSeconds(4);
     private readonly Queue<PartnerLookChoice> pairCopies = new();
     private bool pairCopyDancing;
     // The partner look the test saved, deleted at its end (EndPairTest).
@@ -93,6 +96,8 @@ internal sealed partial class SorchaWindow
         }
         if (Stopwatch.GetElapsedTime(pairTestWaitStarted) < PairCopyHold)
             return false;
+        if (PairPicturePending() && Stopwatch.GetElapsedTime(pairTestWaitStarted) < PairCopyHold + PairPictureWait)
+            return false;
         var served = DrainPairResolves();
         StopPairWatch();
         if (CheckCopiedPartner(served) is { } problem)
@@ -141,10 +146,19 @@ internal sealed partial class SorchaWindow
             return $"{label} has the actor's gender but was served the actor's own animation files ({served.Count} loads).";
         if (CheckPartnerHeight(label) is { } height)
             return height;
+        if (PairPicturePending())
+            return $"{label} got no picture from the partner ({(pairTestLookId is { } id && lookPicturesTaken.Contains(id) ? "taken, not written" : "never taken")}).";
+        if (partnerLookChoice == PartnerLookChoice.Saved)
+            pairTestFindings.Add(partnerBare ? "no partner look picture: the outfit is hidden" : "the partner look's picture was taken from the partner");
         pairTestFindings.Add($"{label.ToLowerInvariant()}: model c{brio.PartnerRaceSexId():D4}, all {modFiles.Length} of its mod files{(partnerBare ? " with the outfit hidden" : string.Empty)}, "
             + $"still on the loop after {PairCopyHold.TotalSeconds:F0} s{(sameGender ? ", dancing the other gender's part" : string.Empty)}");
         return null;
     }
+
+    // The saved partner look, shown clothed, has no readable picture yet. A bare partner takes none by design.
+    private bool PairPicturePending()
+        => partnerLookChoice == PartnerLookChoice.Saved && !partnerBare && pairTestLookId is { } id
+            && drawablePictures.State(recipeStore.PicturePath(id)) != PictureCheck.Allowed;
 
     private void DeletePairTestLook()
     {

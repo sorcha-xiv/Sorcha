@@ -3,7 +3,7 @@
     "Author": "Sorcha",
     "Name": "Sorcha",
     "InternalName": "Sorcha",
-    "AssemblyVersion": "0.0.28.0",
+    "AssemblyVersion": "0.0.29.0",
     "Punchline": "Try appearance mods on your character, then keep the look you like.",
     "Description": "Pick a body part and browse XIV Mod Archive's mods, your installed Penumbra mods and the game's own options for it. One click downloads a mod and previews it on your character in GPose, and Exit puts everything back. Keep this look saves it and wears it on your character. Needs Penumbra, Glamourer and Brio; keeps Chat 2 usable in the studio when it is installed.",
     "Tags": [
@@ -19,11 +19,11 @@
     "DalamudApiLevel": 15,
     "RepoUrl": "https://github.com/sorcha-xiv/Sorcha",
     "IconUrl": "https://github.com/sorcha-xiv/Sorcha/raw/main/Sorcha/images/icon.png",
-    "DownloadLinkInstall": "https://github.com/sorcha-xiv/Sorcha/releases/download/v0.0.28/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/sorcha-xiv/Sorcha/releases/download/v0.0.28/latest.zip",
+    "DownloadLinkInstall": "https://github.com/sorcha-xiv/Sorcha/releases/download/v0.0.29/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/sorcha-xiv/Sorcha/releases/download/v0.0.29/latest.zip",
     "IsHide": false,
     "IsTestingExclusive": false,
     "AcceptsFeedback": false,
-    "LastUpdate": 1797085426
+    "LastUpdate": 1797089159
   }
 ]

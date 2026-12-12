@@ -25,6 +25,15 @@ internal static class LookOrder
         return moved.ToArray();
     }
 
+    // The whole list after a tab of it (My looks or Partners) was reordered: the tab's looks fill the places they held,
+    // in their new order, and the other tab's looks keep theirs. reordered holds the same looks as the tab, by id.
+    internal static AppearanceRecipe[] Within(IReadOnlyList<AppearanceRecipe> all, IReadOnlyList<AppearanceRecipe> reordered)
+    {
+        var inTab = reordered.Select(look => look.Id).ToHashSet(StringComparer.Ordinal);
+        var next = 0;
+        return all.Select(look => inTab.Contains(look.Id) ? reordered[next++] : look).ToArray();
+    }
+
     // The row under the pointer while dragging: rows start every pitch (a row and the gap below it) from top, and the
     // pointer above or below the list means the first or last row. The dragged row moves there, so it stays under the
     // pointer and the next frame finds the same row.
@@ -50,6 +59,11 @@ internal static class LookOrder
         var letters = new[] { "a", "b", "c", "d" };
         if (string.Concat(Move(letters, 0, 2)) != "bcad" || string.Concat(Move(letters, 3, 0)) != "dabc")
             throw new InvalidOperationException("Moving a look put it in the wrong place.");
+
+        // Partner looks b and d swap; a and c stay where they were.
+        if (string.Concat(Within([a, b, c, d], [d, b]).Select(look => look.Id)) != "adcb"
+            || string.Concat(Within([a, b, c, d], [a, b, c, d]).Select(look => look.Id)) != "abcd")
+            throw new InvalidOperationException("Reordering one tab moved the other tab's looks.");
 
         // Rows of 20 px with a 4 px gap from y = 100: the gap belongs to the row above it.
         if (RowAt(100f, 100f, 24f, 4) != 0 || RowAt(123.9f, 100f, 24f, 4) != 0 || RowAt(124f, 100f, 24f, 4) != 1

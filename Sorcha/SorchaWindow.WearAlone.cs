@@ -24,7 +24,7 @@ internal sealed partial class SorchaWindow
             TakeOffForMod(mod, slots, $"Your {ClothesIn(slots)} are off. Taking this mod off puts them back.");
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip($"Takes off your {ClothesIn(slots)} so they don't show through it.\nTaking this mod off puts them back.");
+            ImGui.SetTooltip($"Takes off your {ClothesIn(slots)} under this mod.\nRemoving the mod puts them back.");
     }
 
     // Puts Nothing in the slots for a previewed mod, recorded with its preview so taking the mod off puts them back. Also

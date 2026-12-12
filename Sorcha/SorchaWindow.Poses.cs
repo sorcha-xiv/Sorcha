@@ -245,7 +245,7 @@ internal sealed partial class SorchaWindow
         }
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("For poses made for two: a character of the other gender on the pose made for it, where its character stood beside yours.");
+            ImGui.SetTooltip("For poses made for two\nAdds a partner of the other gender");
         ImGui.Spacing();
         if (DrawFoldHeader("Partner options", partnerOptionsOpen, partnerOptionsOpen ? null : PosePartnerSummary(key)))
             partnerOptionsOpen = !partnerOptionsOpen;

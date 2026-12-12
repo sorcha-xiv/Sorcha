@@ -71,6 +71,8 @@ internal sealed partial class SorchaWindow
     private PartnerLook? targetLook;
     // The copied look the partner on stage wears; null for the other gender.
     private PartnerLook? partnerLook;
+    // The saved partner look the partner on stage wears, which takes its picture from it (AdvancePartnerLookPicture).
+    private string? partnerPictureLookId;
     // The look the partner wears with its outfit, once Glamourer dressed it, and whether its outfit is hidden now.
     private JObject? partnerState;
     private bool partnerBare;
@@ -88,6 +90,7 @@ internal sealed partial class SorchaWindow
         partnerSavedLookId = null;
         partnerOwnHeight = false;
         partnerLook = null;
+        partnerPictureLookId = null;
         partnerState = null;
         targetLook = null;
         targetSavedLookId = null;
@@ -165,6 +168,7 @@ internal sealed partial class SorchaWindow
             return false;
         }
         partnerLook = look;
+        partnerPictureLookId = savedRecipe is { PartnerOnly: true } ? savedRecipe.Id : null;
         EnterPartnerStage(PartnerStage.Redrawing);
         if (saved is { Missing: > 0 } partial)
             SetAction($"{partial.Missing} of {partial.Look.Name}'s files are gone from disk; the partner wears the game's own there.", false);
@@ -181,6 +185,7 @@ internal sealed partial class SorchaWindow
         partnerPose = null;
         partnerStage = PartnerStage.None;
         partnerLook = null;
+        partnerPictureLookId = null;
         partnerState = null;
         var reverted = brio.Partner is not { } partner || glamourer.RevertPartner((int)partner.ObjectIndex);
         var released = preview.ReleasePartner();
@@ -243,7 +248,8 @@ internal sealed partial class SorchaWindow
             : playingEmote is { } play && brio.PlayEmoteTogether(play.Emote, PartnerMotion(play.ModDirectory, play.Emote));
         if (started)
         {
-            partnerStage = PartnerStage.Dancing;
+            // From here partnerStageFrame is when it started, so its picture waits for it to settle.
+            EnterPartnerStage(PartnerStage.Dancing);
             var scale = PartnerScale();
             brio.ScalePartner(scale);
             Trace(partnerPose is null ? "partner.dancing" : "partner.posed", true,

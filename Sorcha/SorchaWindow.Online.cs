@@ -105,7 +105,7 @@ internal sealed partial class SorchaWindow
         {
             changed |= FilterCombo("##SorchaOnlineBodyMod", "Any body mod", BodyMods.Labels, ref onlineBodyMod, width);
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("Mods their authors tagged for this body mod on XIV Mod Archive. It starts on the body mod your character uses.");
+                ImGui.SetTooltip("Mods tagged for this body mod\nStarts on yours");
         }
         changed |= FilterCombo("##SorchaOnlineRace", "Any race", OnlineCatalog.Races, ref onlineRace, width);
         if (ImGui.IsItemHovered())
@@ -234,8 +234,8 @@ internal sealed partial class SorchaWindow
             : IsPoseCard(entry) && HasPoses(entry) ? (FontAwesomeIcon.Eye, "Pose your character", null)
             : state.Versions && FittingVersion(entry) < 0 ? (FontAwesomeIcon.List, "Choose which version to try", null)
             : !state.CanFetch ? (default(FontAwesomeIcon), string.Empty, null)
-            : IsPoseCard(entry) ? (FontAwesomeIcon.Download, $"Download from {entry.Mod.FileSite} and pose your character", null)
-            : (FontAwesomeIcon.Download, entry.Downloaded ? "Install and preview on your character" : $"Download from {entry.Mod.FileSite}, install and preview on your character", null);
+            : IsPoseCard(entry) ? (FontAwesomeIcon.Download, $"Download from {entry.Mod.FileSite} and pose", null)
+            : (FontAwesomeIcon.Download, entry.Downloaded ? "Install and preview" : $"Download from {entry.Mod.FileSite} and preview", null);
         return DrawCard(
             $"Online{entry.Mod.Key}",
             new CardLook(entry.Title, picture, entry.Mod.Parts, state.Active, detailsOpen && entry.Mod.Key == selectedOnlineKey,
@@ -562,9 +562,7 @@ internal sealed partial class SorchaWindow
                 active ? (FontAwesomeIcon.EyeSlash, "on your character", "Take it off your character", Success)
                 : installed is not null ? (FontAwesomeIcon.Eye, "installed", "Preview on your character", AccentGoldBright)
                 : (FontAwesomeIcon.Download, fits is null ? OnlineCatalog.Size(variant.Bytes) : $"{fits}  |  {OnlineCatalog.Size(variant.Bytes)}",
-                    "Install and preview on your character", AccentGoldBright);
-            if (fits is not null)
-                action = $"Made for {CharacterBodyMod}, the body mod your character uses.\n{action}";
+                    "Install and preview", AccentGoldBright);
             var disabled = busy && installed is null;
             // Drawn over the frame by hand, so the disabled dimming is applied here too.
             var alpha = disabled ? ImGui.GetStyle().DisabledAlpha : 1f;
@@ -580,7 +578,7 @@ internal sealed partial class SorchaWindow
                 ImGui.PopStyleColor();
             ImGui.EndDisabled();
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                ImGui.SetTooltip(disabled ? $"{variant.Label}\nAvailable once the current download finishes." : $"{variant.Label}\n{action}");
+                ImGui.SetTooltip(disabled ? $"{variant.Label}\nAfter the current download" : $"{variant.Label}\n{action}");
             ImGui.PopID();
             if (clicked)
             {

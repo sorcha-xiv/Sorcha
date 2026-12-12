@@ -51,7 +51,7 @@ internal sealed partial class SorchaWindow
             ImGui.EndCombo();
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Couple animations are made for two characters of one height.\nPick Their own height for a mod made for a height gap, such as a tall-short hug.");
+            ImGui.SetTooltip("Couple animations expect one height.\nPick Their own height for height-gap mods.");
         if (picked is not { } pick)
             return;
         partnerOwnHeight = pick;

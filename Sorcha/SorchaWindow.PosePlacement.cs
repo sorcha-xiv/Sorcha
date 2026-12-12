@@ -32,5 +32,5 @@ internal sealed partial class SorchaWindow
 
     private void DrawPosePlacement(string key, PosePack pack, HeldPose held)
         => DrawPartnerPlacement(key, CurrentPosePlacement(key, pack, held), withHeight: true, "As the files say",
-            "Back to where the pose files put the partner (beside you when they do not say), as tall as you.", () => PlacePosePartner(pack, held));
+            "Back to where the pose files put the partner", () => PlacePosePartner(pack, held));
 }

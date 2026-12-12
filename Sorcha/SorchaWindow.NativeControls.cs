@@ -9,8 +9,8 @@ namespace Sorcha;
 // The game's own customization controls of a Character page (SorchaWindow.PartList.cs), one compact row each: a
 // slider for a number, a checkbox for an on/off choice, the facial features as one row of icon toggles, and otherwise
 // a picker row showing the current choice that opens its icon, color or name grid in a popup. The popup stays open while choices are clicked,
-// so the player can try several in a row; a click elsewhere closes it. The game's equipment is one more picker row
-// (SorchaWindow.GameItems.cs).
+// so the player can try several in a row; clicking the choice already on (a double-click on a new one) or anywhere
+// else closes it. The game's equipment is one more picker row (SorchaWindow.GameItems.cs).
 internal sealed partial class SorchaWindow
 {
     // The slider being dragged and the value under the pointer. While held, the slider shows that value rather than the
@@ -197,8 +197,14 @@ internal sealed partial class SorchaWindow
             for (var index = 0; index < control.Choices.Count; index++)
             {
                 var choice = control.Choices[index];
-                if (DrawNativeChoice(control, choice, cell, choice.Value == value))
-                    PreviewNative(control, choice.Value, keep);
+                var chosen = choice.Value == value;
+                if (DrawNativeChoice(control, choice, cell, chosen))
+                {
+                    if (chosen)
+                        ImGui.CloseCurrentPopup();
+                    else
+                        PreviewNative(control, choice.Value, keep);
+                }
                 if ((index + 1) % columns != 0 && index + 1 < control.Choices.Count)
                     ImGui.SameLine();
             }
@@ -223,13 +229,19 @@ internal sealed partial class SorchaWindow
             DrawChosenOutline(start, new Vector2(width, height));
         ImGui.PopStyleColor();
         if (ImGui.IsItemHovered())
-        {
-            ImGui.BeginTooltip();
-            ImGui.Text(choice.Name);
-            ImGui.EndTooltip();
-        }
+            PickerChoiceTooltip(choice.Name);
         ImGui.PopID();
         return clicked;
+    }
+
+    // A choice in a picker grid that stays open (character options, items, glasses, dyes): its name, and the
+    // double-click that chooses it and closes the grid.
+    private static void PickerChoiceTooltip(string name)
+    {
+        ImGui.BeginTooltip();
+        ImGui.TextUnformatted(name);
+        ImGui.TextColored(Muted, "Double-click to choose and close");
+        ImGui.EndTooltip();
     }
 
     private ISharedImmediateTexture? GetGameTexture(uint iconId)

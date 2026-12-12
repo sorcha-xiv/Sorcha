@@ -74,8 +74,8 @@ internal sealed partial class SorchaWindow
     {
         var shown = !WantsBareBody;
         var tooltip = shown
-            ? "Hide your clothes here\n\nShows your body without its top, gloves, pants and shoes while this part is open.\nEach part remembers its own choice, and only the view changes: a look you keep keeps your clothes."
-            : "Show your clothes here\n\nYour top, gloves, pants and shoes are hidden while this part is open, so your body is easier to see.\nEach part remembers its own choice, and only the view changes: a look you keep keeps your clothes.";
+            ? "Hide your clothes on this part\n\nOnly the view changes. Saved looks keep their clothes."
+            : "Show your clothes on this part\n\nOnly the view changes. Saved looks keep their clothes.";
         if (IconButton(FontAwesomeIcon.Tshirt, tooltip, shown ? AccentGoldBright : null))
             settings.FlipOutfit(OutfitPart);
     }

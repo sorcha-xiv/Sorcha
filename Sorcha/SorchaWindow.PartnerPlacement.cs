@@ -34,7 +34,7 @@ internal sealed partial class SorchaWindow
 
     private void DrawEmotePlacement(ModChoice mod)
         => DrawPartnerPlacement(EmotePlacementKey(mod.Directory), EmotePlacement(mod.Directory), withHeight: false,
-            "On your spot", "Back to your spot, where couple animations put both characters.", () => PlaceEmotePartner(mod.Directory));
+            "On your spot", "Back to your spot", () => PlaceEmotePartner(mod.Directory));
 
     // Saves a placement for the mod and moves the partner there (place); false when it could not be written (the
     // partner still moves, and the mod's own spot comes back next time).
@@ -60,12 +60,12 @@ internal sealed partial class SorchaWindow
         if (SecondaryButton("Beside", ButtonHeight.Row, width))
             SavePartnerPlacement(key, PosePlacement.Beside with { Height = placement.Height }, place);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("The partner beside you, facing your way.");
+            ImGui.SetTooltip("Beside you, facing your way");
         ImGui.SameLine(0, spacing);
         if (SecondaryButton("Facing you", ButtonHeight.Row, width))
             SavePartnerPlacement(key, PosePlacement.FacingYou with { Height = placement.Height }, place);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("The partner in front of you, facing you.");
+            ImGui.SetTooltip("In front of you, facing you");
         ImGui.SameLine(0, spacing);
         ImGui.BeginDisabled(!saved);
         if (SecondaryButton(reset, ButtonHeight.Row, width))

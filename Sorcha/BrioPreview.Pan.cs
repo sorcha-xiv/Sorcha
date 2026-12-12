@@ -1,4 +1,5 @@
 using System.Numerics;
+using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Interface.Utility;
 using GameCamera = FFXIVClientStructs.FFXIV.Client.Game.Camera;
 
@@ -50,17 +51,24 @@ internal sealed partial class BrioPreview
 
     // Where the character stands on screen, as an x in ImGui's coordinates: the actor's ground position raised to the
     // height the camera looks at, so it is on screen in a face close-up too. Null when it cannot be measured.
-    public unsafe float? CharacterScreenX()
+    public float? CharacterScreenX()
+        => actor is { } target && Exists(target) ? ScreenXOf(target, onScreen: false) : null;
+
+    // The same for the partner, and null while it stands outside the frame (a picture centered there would miss it).
+    public float? PartnerScreenX()
+        => Partner is { } current ? ScreenXOf(current, onScreen: true) : null;
+
+    private unsafe float? ScreenXOf(IGameObject target, bool onScreen)
     {
         var camera = GetActiveCamera();
-        if (camera == null || !IsActive || actor is not { } target || !Exists(target))
+        if (camera == null || !IsActive)
             return null;
         var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)target.Address;
         if (native == null)
             return null;
         Vector3 ground = native->Position;
         Vector3 lookAt = camera->SceneCamera.LookAtVector;
-        return gameGui.WorldToScreen(ground with { Y = lookAt.Y }, out var point, out _) ? point.X : null;
+        return gameGui.WorldToScreen(ground with { Y = lookAt.Y }, out var point, out var inView) && (inView || !onScreen) ? point.X : null;
     }
 
     // The tangent of half the vertical field of view the game renders with; FFXIV's default when it cannot be read.

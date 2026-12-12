@@ -106,7 +106,7 @@ internal sealed partial class SorchaWindow
         ImGui.EndDisabled();
         ImGui.SameLine();
         ImGui.BeginDisabled(busy || !changed);
-        if (IconButton(FontAwesomeIcon.History, "Undo every change\n\nBack to your character as it looks outside the studio."))
+        if (IconButton(FontAwesomeIcon.History, "Undo every change"))
         {
             var restored = RestorePreview();
             SetAction(restored ? "Original appearance restored." : "Restoration failed. Retry Exit.", restored);
@@ -138,10 +138,10 @@ internal sealed partial class SorchaWindow
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             ImGui.SetTooltip(edited is null
-                ? changed ? "Save this look and wear it on your character, where sync pairs see it.\nThe studio then closes." : "Preview a change first."
-                : changed ? $"Save your changes to {edited.Name} and wear it.\nThe studio then closes."
-                : refresh ? $"Save {edited.Name} again so a partner in it shows your body mod under its outfit.\nThe studio then closes."
-                : $"Change something to save it to {edited.Name}.");
+                ? changed ? "Save and wear this look.\nThe studio closes." : "Preview a change first."
+                : changed ? $"Save changes to {edited.Name} and wear it.\nThe studio closes."
+                : refresh ? $"Save {edited.Name} again so its partner shows your body mod.\nThe studio closes."
+                : $"Change something to save {edited.Name}.");
         if (edited is not null)
         {
             ImGui.SameLine();
@@ -151,7 +151,7 @@ internal sealed partial class SorchaWindow
                 AskLookName();
             ImGui.EndDisabled();
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                ImGui.SetTooltip($"Save this as a new look and wear it; {edited.Name} stays as it was saved.\nThe studio then closes.");
+                ImGui.SetTooltip($"Save as a new look and wear it.\n{edited.Name} stays unchanged.\nThe studio closes.");
         }
         ImGui.SameLine();
         ImGui.SetCursorPosY(rowTop);
@@ -161,8 +161,8 @@ internal sealed partial class SorchaWindow
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(edited is null
-                ? "Leave the studio. Previews you did not keep are undone."
-                : $"Leave the studio. {edited.Name} stays as it was saved.");
+                ? "Leave the studio.\nUnsaved previews are undone."
+                : $"Leave the studio.\n{edited.Name} stays unchanged.");
     }
 
     // In place of the footer's buttons, on the same single row, so nothing else can be clicked in between: Escape

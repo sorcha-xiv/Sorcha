@@ -289,12 +289,12 @@ internal sealed partial class SorchaWindow
         ImGui.SameLine();
         ImGui.SetCursorPos(new Vector2(iconsLeft, top.Y));
         ImGui.BeginDisabled(!brio.IsActive || closeRequested);
-        if (IconButton(FontAwesomeIcon.Camera, "Hide the panels and chat for screenshots and videos.\nThe mouse still moves the camera. Escape shows them again."))
+        if (IconButton(FontAwesomeIcon.Camera, "Hide panels and chat for screenshots\nEscape brings them back"))
             HidePanels();
         ImGui.SameLine();
         DrawOutfitToggle();
         ImGui.SameLine();
-        if (IconButton(FontAwesomeIcon.Undo, "Reset the view\n\nDrag the view to move the camera.\nRight-drag to turn your character.\nScroll to zoom."))
+        if (IconButton(FontAwesomeIcon.Undo, "Reset the view\n\nDrag: move the camera\nRight-drag: turn your character\nScroll: zoom"))
             ResetView();
         ImGui.EndDisabled();
         if (parts && !tabsHere)
