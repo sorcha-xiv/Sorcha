@@ -2,7 +2,8 @@ using System.Text.Json;
 
 namespace Sorcha;
 
-// What XMA reads found, kept on disk under online\xma (files.json, not-one-click-5.json, pictures.json).
+// What XMA reads found, kept on disk under online\xma (files.json, not-one-click-5.json, pictures.json,
+// installed-pictures.json).
 internal sealed partial class XmaSearch
 {
     // Older builds kept every checked mod in online\xma\listing.json, which OnlineLibrary lists as a local listing;
@@ -82,11 +83,24 @@ internal sealed partial class XmaSearch
                 // Unreadable: opening the cards again finds them.
                 log.Warning("Sorcha could not read {File} ({ErrorType}); it starts again.", PicturesName, exception.GetType().Name);
             }
+            var installed = new Dictionary<string, OnlineMod>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                var path = Path.Combine(folder, InstalledPicturesName);
+                if (File.Exists(path))
+                    installed = ReadFoundPictures(File.ReadAllText(path));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+            {
+                // Unreadable: opening the mods' details finds them again.
+                log.Warning("Sorcha could not read {File} ({ErrorType}); it starts again.", InstalledPicturesName, exception.GetType().Name);
+            }
             lock (sync)
             {
                 resolved = mods;
                 skipped = left;
                 pagePictures = seen;
+                foundPictures = installed;
             }
         }
     }

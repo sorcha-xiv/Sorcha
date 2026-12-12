@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Sorcha;
 
@@ -348,6 +349,15 @@ internal sealed partial class XmaSearch
     internal static bool IsXmaId(string id)
         => long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value > 0
             && value.ToString(CultureInfo.InvariantCulture) == id;
+
+    // The mod id of an XMA mod page address as creators write it in an installed mod's Website (with or without
+    // https:// and www.), else empty. A profile or any other page names no mod.
+    internal static string ModIdOf(string address)
+        => ModPageAddress().Match(address.Trim()) is { Success: true } found && IsXmaId(found.Groups["id"].Value)
+            ? found.Groups["id"].Value : string.Empty;
+
+    [GeneratedRegex(@"^(?:https?://)?(?:www\.)?xivmodarchive\.com/modid/(?<id>[0-9]+)(?:[/?#]|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ModPageAddress();
 
     private static long? Number(JsonElement element, string name)
         => element.TryGetProperty(name, out var value) ? value.ValueKind switch

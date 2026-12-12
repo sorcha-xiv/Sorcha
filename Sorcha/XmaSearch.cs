@@ -27,8 +27,9 @@ namespace Sorcha;
 // on XMA, and is left out of later sessions until its creator updates it.
 // What reads found is kept on disk under online\xma: files.json (resolved mods in OnlineCatalog's format, named so
 // that OnlineLibrary does not list them on its own), not-one-click-5.json (mods without a one-click file, by version
-// time) and pictures.json (each opened mod's first page picture with its version time, for the hover preview in later
-// sessions; OnlineLibrary keeps that picture itself under images\, named after its address).
+// time), pictures.json (each opened mod's first page picture with its version time, for the hover preview in later
+// sessions; OnlineLibrary keeps that picture itself under images\, named after its address) and installed-pictures.json
+// (the XMA picture of installed mods that have none, XmaSearch.Installed.cs).
 //
 // Pacing: XmaClient keeps one request at a time, 1 s apart. Only the search pages the list page asked for needs are read
 // (the page on screen, or page 1 while local mods are shown), then the mod pages its cards wait for (on screen only),
@@ -568,6 +569,7 @@ internal sealed partial class XmaSearch : IDisposable
             pageCards.Clear();
             linkedShown = null;
             modPages.Clear();
+            lookups.Clear();
             toCheck.Clear();
             checksStopped = false;
         }

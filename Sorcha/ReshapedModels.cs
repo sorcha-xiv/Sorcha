@@ -18,9 +18,10 @@ namespace Sorcha;
 // where a model-only mod names the mod it needs. ChestFlags are the chest pieces' game flags it sets (Eqp manipulations of
 // the Body slot, by model set, in any option; GearCover reads which other slots they let draw). FirstModels are the
 // choices that turn on its first gear models when its defaults turn on none (FirstOptions; null reads as none).
+// Website is the page meta.json names as the mod's own (untrusted text, never opened as is; empty when none).
 internal sealed record ModFiles(string[] Reshaped, string[] OnlyTextures, IReadOnlyDictionary<string, string[]> Defaults, string[] PoseLoops,
     string[] Materials, AnimationLayout Layout, string[] GearModels, string[] GearMaterials, HeliosphereLink[] Originals,
-    IReadOnlyDictionary<int, ulong>? ChestFlags = null, IReadOnlyDictionary<string, string[]>? FirstModels = null)
+    IReadOnlyDictionary<int, ulong>? ChestFlags = null, IReadOnlyDictionary<string, string[]>? FirstModels = null, string Website = "")
 {
     public static readonly ModFiles None = new([], [], new Dictionary<string, string[]>(), [], [], AnimationLayout.None, [], [], []);
 }
@@ -122,8 +123,12 @@ internal static partial class ReshapedModels
         Collect(root, new Found(folders, paths, poseLoops, materials, gearModels, gearMaterials, chestFlags), ref onlyTextures);
         var defaults = Defaults(root);
         return new([.. folders], onlyTextures ? [.. paths] : [], defaults, [.. poseLoops], [.. materials], AnimationLayout.Read(root),
-            [.. gearModels], [.. gearMaterials], Originals(root), chestFlags, FirstModels(root, defaults));
+            [.. gearModels], [.. gearMaterials], Originals(root), chestFlags, FirstModels(root, defaults), Website(root));
     }
+
+    private static string Website(JsonElement root)
+        => root.ValueKind == JsonValueKind.Object && root.TryGetProperty("Website", out var website) && website.ValueKind == JsonValueKind.String
+            ? website.GetString()! : string.Empty;
 
     // FirstOptions with gear models as the kind. Body-variant outfits put each body's model in an option of a group that
     // starts on None (Rising Star, XMA 167327: its top and legs groups both do), so their preview showed the game's own gear.
@@ -172,8 +177,7 @@ internal static partial class ReshapedModels
     {
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("Description", out var description) || description.ValueKind != JsonValueKind.String)
             return [];
-        var own = root.TryGetProperty("Website", out var website) && website.ValueKind == JsonValueKind.String
-            ? HeliosphereLink.Parse(website.GetString()!) : null;
+        var own = Website(root) is { Length: > 0 } website ? HeliosphereLink.Parse(website) : null;
         return [.. HeliosphereLink.InText(description.GetString()!).Where(link => link != own)];
     }
 

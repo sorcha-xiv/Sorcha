@@ -112,12 +112,16 @@ internal sealed partial class SorchaWindow
     }
 
     // An installed card's details: its picture when the mod has one, Preview or Take it off, the mods a recolor needs
-    // (SorchaWindow.Requirements.cs), then its settings.
+    // (SorchaWindow.Requirements.cs), then its settings. A mod without a picture looks for its XIV Mod Archive one
+    // (XmaSearch.LookUp, searched in the open part when it lists the mod), with the spinner in its place meanwhile.
     private void DrawInstalledDetail(ModChoice mod, float scale)
     {
-        if (InstalledPicture(mod) is { } picture)
+        var picture = InstalledPicture(mod);
+        var coming = picture is null && (InstalledPictureComing(mod)
+            || xmaSearch.LookUp(mod.XmaId, mod.Name, (mod.Categories & CurrentCategory.Category) != 0 ? CurrentCategory.Category : ModCategory.None));
+        if (picture is not null || coming)
         {
-            DrawDetailsPicture(new CardLook(mod.Name, picture, mod.Categories, false, false, string.Empty, null), scale);
+            DrawDetailsPicture(new CardLook(mod.Name, picture, mod.Categories, false, false, string.Empty, null, PictureComing: coming), scale);
             ImGui.Spacing();
         }
         var active = IsPreviewed(mod);

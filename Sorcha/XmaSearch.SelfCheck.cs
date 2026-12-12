@@ -51,6 +51,11 @@ internal sealed partial class XmaSearch
             throw new InvalidOperationException("XMA's list pages must hold ListPageSize one-click cards, read at most MaxReadsPerPage search pages each, and end with the cards left.");
         if (!IsXmaId("122609") || IsXmaId("0123") || IsXmaId("0") || IsXmaId("saori-2_b") || IsXmaId("con") || IsXmaId("+5") || IsXmaId(string.Empty))
             throw new InvalidOperationException("An XMA id must be a positive number in its plain form.");
+        if (ModIdOf("https://www.xivmodarchive.com/modid/43235") != "43235" || ModIdOf(" xivmodarchive.com/modid/7/ ") != "7"
+            || ModIdOf("https://XIVMODARCHIVE.COM/modid/7?x=1") != "7" || ModIdOf("https://www.xivmodarchive.com/user/7") != string.Empty
+            || ModIdOf("https://www.xivmodarchive.com/modid/0123") != string.Empty || ModIdOf("https://xivmodarchive.com.evil.example/modid/7") != string.Empty
+            || ModIdOf("https://www.xivmodarchive.com/modid/7abc") != string.Empty || ModIdOf(string.Empty) != string.Empty)
+            throw new InvalidOperationException("Only an XMA mod page address names an installed mod's XMA id.");
 
         static string Page(int id, int type, string name, string primary, string links = "{}")
             => $$"""
@@ -179,6 +184,23 @@ internal sealed partial class XmaSearch
         if (ReadPictures(JsonSerializer.Serialize(savedPictures, StateOptions)) is not { Count: 1 } readPictures
             || readPictures["7"] != savedPictures["7"] || ReadPictures("[]").Count != 0)
             throw new InvalidOperationException("XMA's saved page pictures must round-trip and keep only plain ids and its own pictures.");
+        const string thumb = "https://static.xivmodarchive.com/mod-thumbnails/a.jpg";
+        static SearchItem Result(string id, string name, string picture = thumb)
+            => new(new OnlineMod(Source, id, string.Empty, name, string.Empty, string.Empty, string.Empty, string.Empty, [], string.Empty,
+                DateOnly.MinValue, ModCategory.Clothing, OnlineFile.Pending, picture), 0);
+        if (SameTitle([Result("1", "Sloppy Fiend"), Result("2", "Sloppy Fiend - Rue SML")], "[alee] Sloppy Fiend- Rue SML")?.Id != "2"
+            || SameTitle([Result("1", "Spring Ribbon")], "[HS] [Rifuya] Koneko's Spring Ribbon Rue+ YAS") is not null
+            || SameTitle([Result("1", "Rue+"), Result("2", "RUE +")], "Rue+") is not null
+            || SameTitle([Result("1", "Rue+"), Result("1", "Rue+")], "Rue+")?.Id != "1"
+            || SameTitle([Result("1", "Rue+", string.Empty)], "Rue+") is not null
+            || SameTitle([Result("1", "+")], "[HS] +") is not null)
+            throw new InvalidOperationException("An installed mod's XMA search must take only the one result of its title, creator tags and punctuation aside.");
+        if (ReadFoundPictures($$"""
+                { "Rue+": { "Id": "7", "Picture": "{{thumb}}" }, "Bad id": { "Id": "../8", "Picture": "{{thumb}}" },
+                  "Elsewhere": { "Id": "9", "Picture": "https://example.com/c.jpg" }, " ": { "Id": "10", "Picture": "{{thumb}}" } }
+                """) is not { Count: 1 } found
+            || found["rue+"] is not { Id: "7", ImageUrl: thumb, Name: "Rue+", Key: "xma/7" } || ReadFoundPictures("[]").Count != 0)
+            throw new InvalidOperationException("Installed mods' found pictures must keep only plain ids, names and XMA's own pictures.");
 
         const ModCategory sculpt = ModCategory.Face | ModCategory.Nose | ModCategory.Lips | ModCategory.Cheeks | ModCategory.Chin | ModCategory.HeadDetails;
         if (Parts(3, "Darkened Eyebrows (Dawntrail)") != ModCategory.Eyebrows || Parts(3, "Eye Shader Collection") != ModCategory.Eyes

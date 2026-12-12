@@ -16,7 +16,10 @@ internal sealed record ModChoice(
     int? RequiredHairstyle,
     string? ThumbnailPath,
     // Emote sheet rows whose animation files the mod replaces (ModCatalog.EmoteId), lowest first.
-    uint[] EmoteIds);
+    uint[] EmoteIds,
+    // The XIV Mod Archive mod its meta.json names as its page (XmaSearch.ModIdOf), else empty. Like ThumbnailPath, set
+    // by the background pass over the packages.
+    string XmaId = "");
 
 internal sealed record ModOptionGroup(string Name, string[] Options, GroupType Type);
 
@@ -429,7 +432,11 @@ internal sealed partial class PenumbraPreview
                 PublishRequirements(files, packages);
                 IReadOnlyList<ModChoice> withThumbnails = published
                     .Select(mod => packages.TryGetValue(mod.Directory, out var package)
-                        ? mod with { ThumbnailPath = FindThumbnail(package.Path, package.Image) }
+                        ? mod with
+                        {
+                            ThumbnailPath = FindThumbnail(package.Path, package.Image),
+                            XmaId = files.TryGetValue(mod.Directory, out var read) ? XmaSearch.ModIdOf(read.Website) : string.Empty,
+                        }
                         : mod)
                     .ToArray();
                 Interlocked.CompareExchange(ref mods, withThumbnails, published);

@@ -152,7 +152,12 @@ internal static class ModCatalog
             return ModCategory.Tattoos;
         if (ContainsAny(identity, "piercing"))
             return ModCategory.Piercings;
-        if (WithoutCreatorTags(name).StartsWith("The Body SE", StringComparison.OrdinalIgnoreCase) ||
+        // A body mod also replaces the smallclothes models made for it, which Penumbra lists as gear, so it would show
+        // under Clothes too. Only the body itself counts: its title starts with the body's name and it changes body
+        // files; outfits made for a body name it later ("Sloppy Fiend- Rue SML") or change no body file.
+        var title = WithoutCreatorTags(name);
+        if (title.StartsWith("The Body SE", StringComparison.OrdinalIgnoreCase) ||
+            ((categories & BodyParts) != 0 && BodyMods.IsBodyModTitle(title)) ||
             ContainsAny(identity, "body base", "body shape", "height"))
             return ModCategory.Body;
         if (ContainsAny(identity, "jaw"))
@@ -166,7 +171,7 @@ internal static class ModCatalog
     }
 
     // Creators prefix package names with tags such as "[HS] " or "{Calibur} ".
-    private static string WithoutCreatorTags(string name)
+    internal static string WithoutCreatorTags(string name)
     {
         var trimmed = name.TrimStart();
         while (trimmed.Length > 0 && trimmed[0] is '[' or '{' or '(')
@@ -315,7 +320,12 @@ internal static class ModCatalog
             ClassifyMod("Remnant of Sin Sculpt", "Remnant of Sin Sculpt", ModCategory.HeadDetails) != (ModCategory.HeadDetails | ModCategory.Face) ||
             ClassifyMod("Raen Face_3 Freckles", "Raen Face_3 Freckles", ModCategory.HeadDetails) != (ModCategory.HeadDetails | ModCategory.Face) ||
             ClassifyMod("Juli Freckles", "Juli Freckles", ModCategory.HeadDetails) != ModCategory.HeadDetails ||
-            ClassifyMod("Sculpted Coat", "Sculpted Coat", ModCategory.Clothing | ModCategory.Chest) != (ModCategory.Clothing | ModCategory.Chest))
+            ClassifyMod("Sculpted Coat", "Sculpted Coat", ModCategory.Clothing | ModCategory.Chest) != (ModCategory.Clothing | ModCategory.Chest) ||
+            ClassifyMod("Rue+", "Rue+", ModCategory.Body | ModCategory.Skin | ModCategory.Clothing) != ModCategory.Body ||
+            ClassifyMod("[YAS] Tre 5.3.3", "Tre", ModCategory.Skin | ModCategory.Clothing | ModCategory.Legs) != ModCategory.Body ||
+            ClassifyMod("Bibo+ Lingerie", "Bibo+ Lingerie", ModCategory.Clothing | ModCategory.Chest) != (ModCategory.Clothing | ModCategory.Chest) ||
+            ClassifyMod("[alee] Sloppy Fiend- Rue SML", "Sloppy Fiend", ModCategory.Skin | ModCategory.Clothing) != (ModCategory.Skin | ModCategory.Clothing) ||
+            ClassifyMod("[TBSE] Yuito Outfit", "Yuito Outfit", ModCategory.Body | ModCategory.Clothing) != (ModCategory.Body | ModCategory.Clothing))
             throw new InvalidOperationException("Sorcha's Penumbra catalog classifier self-check failed.");
 
         ModCategory[][] sections = [[ModCategory.Hair, ModCategory.Chin], [ModCategory.Clothing, ModCategory.Chest], [ModCategory.Other]];

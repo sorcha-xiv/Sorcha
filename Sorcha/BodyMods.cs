@@ -49,6 +49,11 @@ internal static class BodyMods
 
     public static bool IsBodyModName(string name) => All.Any(body => body.Name.IsMatch(name));
 
+    // Whether a title (creator tags already taken off) starts with a body mod's name, as the body's own package is named
+    // ("Rue+", "Bibo+ (DT Update)", "♡ Neolithe"); clothing made for a body names it after its own name.
+    public static bool IsBodyModTitle(string title)
+        => All.Any(body => body.Name.Match(title) is { Success: true } found && !title[..found.Index].Any(char.IsLetterOrDigit));
+
     // Whether a bundle version's name names the body mod (a label of All), as authors name each body's modpack.
     public static bool Fits(string versionName, string bodyLabel)
         => All.FirstOrDefault(body => body.Label == bodyLabel) is { } body && body.Name.IsMatch(versionName);
@@ -83,6 +88,9 @@ internal static class BodyMods
         if (TagFor("RUE+") != "rue" || TagFor("RueXB+") != "ruexb" || TagFor(string.Empty) != string.Empty || TagFor("Unknown") != string.Empty
             || !AppliesTo(ModCategory.Clothing) || AppliesTo(ModCatalog.BodyParts) || AppliesTo(ModCategory.Hair))
             throw new InvalidOperationException("Only per-body parts take the body filter, as its XMA tag.");
+        if (!IsBodyModTitle("Rue+") || !IsBodyModTitle("♡ Neolithe") || !IsBodyModTitle("Yet Another Body+") || !IsBodyModTitle("TBSE-Z")
+            || IsBodyModTitle("Sloppy Fiend- Rue SML") || IsBodyModTitle("Precise Control for TBSE-X") || IsBodyModTitle("Treasure") || IsBodyModTitle(string.Empty))
+            throw new InvalidOperationException("Only a title that starts with a body mod's name names the body itself.");
         string[] obsesso = ["[alee] Obsesso - LavaBod & LaRue", "[alee] Obsesso - Muse+", "[alee] Obsesso - Rue+", "[alee] Obsesso - Tre+", "[alee] Obsesso - YAB+"];
         if (FittingVersion(["[Pocky] Aviator Jacket Rue-Yab S-M-L", "[Pocky] Aviator Jacket TBSE X-Q-Z"], "RUE+") != 0
             || FittingVersion(["[Pocky] Aviator Jacket Rue-Yab S-M-L", "[Pocky] Aviator Jacket TBSE X-Q-Z"], "TBSE") != 1
