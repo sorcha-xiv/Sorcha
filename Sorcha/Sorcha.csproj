@@ -1,6 +1,6 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.0.29</Version>
+    <Version>0.0.30</Version>
     <Author>Sorcha</Author>
     <Name>Sorcha</Name>
     <Punchline>Try appearance mods on your character, then keep the look you like.</Punchline>

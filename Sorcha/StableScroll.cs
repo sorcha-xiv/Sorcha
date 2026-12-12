@@ -1,15 +1,21 @@
+using System.Numerics;
 using Dalamud.Bindings.ImGui;
 
 namespace Sorcha;
 
-// A scrolling area whose content's height depends on its width: wrapped text, 16:9 pictures, card grids. Its content is
-// always as wide as it is with the scrollbar: without one, the child is narrower by the scrollbar's width instead. If
-// ImGui's scrollbar narrowed the content, pictures, buttons and cards would move sideways whenever it came or went; and
-// narrower pictures are shorter, so content that overflowed by less than the narrowing would fit once narrowed, ImGui
-// would hide the scrollbar, and it would flip every frame. StableScroll also decides the scrollbar itself, against the
-// room the area can take (End).
+// A scrolling area whose content's height depends on its width: wrapped text, 16:9 pictures, card grids. Its content
+// takes the panel's whole content width, the same as the rows above it, and its scrollbar sits in the panel's right
+// padding, centered there (the theme's ScrollbarSize is narrower than StudioSpacing.Panel). So the content has the same
+// margin on both sides, and it never moves sideways or changes height when the scrollbar comes or goes: narrower pictures
+// would be shorter, content that overflowed by less than the narrowing would fit once narrowed, ImGui would hide the
+// scrollbar, and it would flip every frame. StableScroll also decides the scrollbar itself, against the room the area can
+// take (End). It must be drawn at the panel's content edges (no indent), with the panel's padding on its left and right.
 internal sealed class StableScroll
 {
+    // Set by Begin for End: the panel's own content bounds, which the child reaches past.
+    private float panelCursorMaxX;
+    private float contentRight;
+
     // Within this many frames of the last change, another change counts as a flip (RapidFlips).
     private const int FlipFrames = 10;
     private int lastChangeFrame = int.MinValue / 2;
@@ -29,10 +35,26 @@ internal sealed class StableScroll
     // scrollbar decided here; call End either way.
     public bool Begin(string id, float below = 0f)
     {
-        var width = ImGui.GetContentRegionAvail().X - (Shown ? 0f : ImGui.GetStyle().ScrollbarSize);
+        var scrollbar = ImGui.GetStyle().ScrollbarSize;
+        var start = ImGui.GetCursorScreenPos();
+        var width = ImGui.GetContentRegionAvail().X;
+        var panelStart = ImGui.GetWindowPos();
+        var panelEnd = panelStart + ImGui.GetWindowSize();
+        contentRight = start.X + width;
+        panelCursorMaxX = ImGuiP.GetCurrentWindow().DC.CursorMaxPos.X;
+        // The child reaches into the panel's padding on both sides by the same gap, and keeps that gap as its own padding:
+        // its content lines up with the panel's, and its scrollbar, on its right edge, is centered in the padding.
+        var gap = MathF.Max(0f, (panelEnd.X - contentRight - scrollbar) / 2f);
+        // The panel clips its children to half its padding, which would cut the scrollbar; End pops this.
+        ImGui.PushClipRect(panelStart, panelEnd, false);
+        ImGui.SetCursorScreenPos(start - new Vector2(gap, 0f));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(gap, 0f));
         // ImGui's convention: a negative height fills the rest of the window less that much; 0 fills it all.
-        return ImGui.BeginChild(id, new System.Numerics.Vector2(MathF.Max(1f, width), below > 0f ? -below : 0f), false,
-            Shown ? ImGuiWindowFlags.AlwaysVerticalScrollbar : ImGuiWindowFlags.NoScrollbar);
+        var size = new Vector2(MathF.Max(1f, width + 2f * gap + (Shown ? scrollbar : 0f)), below > 0f ? -below : 0f);
+        var open = ImGui.BeginChild(id, size, false, ImGuiWindowFlags.AlwaysUseWindowPadding
+            | (Shown ? ImGuiWindowFlags.AlwaysVerticalScrollbar : ImGuiWindowFlags.NoScrollbar));
+        ImGui.PopStyleVar();
+        return open;
     }
 
     // Ends the child and returns its content's height, measured where the last item ended. Room is the height the child
@@ -43,6 +65,10 @@ internal sealed class StableScroll
         var content = ImGui.GetCursorPosY() - ImGui.GetStyle().ItemSpacing.Y;
         var next = NextShown(content, room ?? ImGui.GetWindowHeight());
         ImGui.EndChild();
+        // The child's item ends in the panel's padding; counted as content, it would give the panel a horizontal scroll
+        // range that a shift-wheel could move.
+        ImGuiP.GetCurrentWindow().DC.CursorMaxPos.X = MathF.Max(panelCursorMaxX, contentRight);
+        ImGui.PopClipRect();
         if (next != Shown)
         {
             var frame = ImGui.GetFrameCount();

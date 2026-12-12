@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.RegularExpressions;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Utility;
 using static Sorcha.StudioTheme;
@@ -7,8 +8,10 @@ namespace Sorcha;
 
 // A creator's description from a site, as ImGui text that keeps its paragraphs instead of reading as one long one.
 // Creators write plain text: line breaks, blank lines between paragraphs, headings set between or
-// over rule lines ("==========\nHow to use\n=========="), and bare links. Parse keeps each line, turns a short line
-// followed by a rule into a heading (dropping its rules), keeps any other rule as a separator and a blank line as a gap.
+// over rule lines ("==========\nHow to use\n=========="), Markdown bold ("**Important**") that ImGui cannot draw, and
+// bare links. Parse keeps each line, turns a short line followed by a rule, or a short line wholly in bold, into a
+// heading (dropping its rules and asterisks), drops the asterisks of bold words inside a line, keeps any other rule as
+// a separator and a blank line as a gap.
 // Draw shows http(s) links as links: hovering one shows its address, a click opens it in the player's own browser.
 // The text is a stranger's, so a click never opens what they typed: it opens the address .NET parsed from it, rebuilt
 // from its parts (SafeAddress), and the tooltip shows exactly that. An address with user info
@@ -32,6 +35,9 @@ internal static class SiteText
     private const int MaxHeading = 60;
     private const string RuleCharacters = "=-_*~#";
     private static readonly char[] LinkEnd = ['.', ',', ';', ':', '!', '?', ')', ']', '>', '"', '\''];
+    private const string Bold = "**";
+    // A bold span inside a line: text between two **, starting and ending with a non-space, as Markdown reads it.
+    private static readonly Regex BoldSpan = new(@"\*\*(?=\S)(.+?)(?<=\S)\*\*", RegexOptions.CultureInvariant);
 
     internal static Block[] Parse(string text)
     {
@@ -51,9 +57,13 @@ internal static class SiteText
                 if (!IsHeading(lines, index - 1) && !IsHeading(lines, index + 1) && blocks.Count > 0 && blocks[^1].Kind != BlockKind.Rule)
                     blocks.Add(new Block(BlockKind.Rule, string.Empty));
             }
+            else if (BoldHeading(line) is { } heading)
+            {
+                blocks.Add(new Block(BlockKind.Heading, heading));
+            }
             else
             {
-                blocks.Add(new Block(IsHeading(lines, index) ? BlockKind.Heading : BlockKind.Line, line));
+                blocks.Add(new Block(IsHeading(lines, index) ? BlockKind.Heading : BlockKind.Line, BoldSpan.Replace(line, "$1")));
             }
         }
         while (blocks.Count > 0 && blocks[^1].Kind is BlockKind.Gap or BlockKind.Rule)
@@ -85,6 +95,8 @@ internal static class SiteText
     }
 
     // A line without a link wraps as usual; one with a link is laid out word by word, so the link is an item of its own.
+    // Its rows are set with no item spacing between them, so they wrap as tightly as TextWrapped's, and the line ends
+    // with the one ItemSpacing any other line has under it.
     private static void DrawLine(string line)
     {
         if (!line.Contains("http", StringComparison.OrdinalIgnoreCase))
@@ -92,6 +104,14 @@ internal static class SiteText
             ImGui.TextWrapped(line);
             return;
         }
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, ImGui.GetStyle().ItemSpacing with { Y = 0f });
+        DrawLinkLine(line);
+        ImGui.PopStyleVar();
+        ImGui.Dummy(Vector2.Zero);
+    }
+
+    private static void DrawLinkLine(string line)
+    {
         var full = ImGui.GetContentRegionAvail().X;
         var right = ImGui.GetCursorPosX() + full;
         var space = ImGui.CalcTextSize(" ").X;
@@ -168,6 +188,15 @@ internal static class SiteText
     private static bool IsRule(string line)
         => line.Length >= 3 && RuleCharacters.Contains(line[0]) && line.All(character => character == line[0]);
 
+    // A short line wholly in bold ("**How to install**"), as the heading's text; null for any other line.
+    private static string? BoldHeading(string line)
+    {
+        if (line.Length <= 2 * Bold.Length || !line.StartsWith(Bold, StringComparison.Ordinal) || !line.EndsWith(Bold, StringComparison.Ordinal))
+            return null;
+        var text = line[Bold.Length..^Bold.Length].Trim();
+        return text.Length is > 0 and <= MaxHeading && !text.Contains(Bold, StringComparison.Ordinal) ? text : null;
+    }
+
     // A short line with a rule under it, starting the text or after a blank line or a rule.
     private static bool IsHeading(string[] lines, int index)
         => index >= 0 && index + 1 < lines.Length
@@ -193,6 +222,16 @@ internal static class SiteText
             new(BlockKind.Line, "End"),
         ];
         if (!blocks.SequenceEqual(expected)
+            || !Parse("**Important**\nBody with **bold** words\n**Bold** start, plain end\n\n**Title**\n=====\nx\n** **\n2 ** 3").SequenceEqual([
+                new(BlockKind.Heading, "Important"),
+                new(BlockKind.Line, "Body with bold words"),
+                new(BlockKind.Line, "Bold start, plain end"),
+                new(BlockKind.Gap, string.Empty),
+                new(BlockKind.Heading, "Title"),
+                new(BlockKind.Line, "x"),
+                new(BlockKind.Line, "** **"),
+                new(BlockKind.Line, "2 ** 3")])
+            || Parse("**" + new string('a', MaxHeading + 1) + "**").Single() != new Block(BlockKind.Line, new string('a', MaxHeading + 1))
             || Parse("A\r\nB").Length != 2
             || Parse(string.Empty).Length != 0
             || SplitLink("(https://discord.gg/abc).") != new LinkWord("(", "https://discord.gg/abc", "https://discord.gg/abc", ").")

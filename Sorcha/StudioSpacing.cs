@@ -5,10 +5,11 @@ namespace Sorcha;
 // - Hairline: only keeps two edges apart (a popup under its row, a card's title row under its picture).
 // - Tight: inside one row or card (a mark's inset from its frame, a hovered icon's backing), the gap between stacked
 //   list rows (StudioTheme.RowGap) and the extra padding of an Action button.
-// - Inset: the theme's ItemSpacing, and an edge inset: a card's picture in its frame, a row's icon column from its edge
+// - Inset: the theme's ItemSpacing (also the gap between cards), and an edge inset: a row's icon column from its edge
 //   (StudioTheme.IconColumns), controls drawn over a picture.
 // - Gap: between panels (StudioLayout), and the padding of a floating preview.
-// - Panel: every studio panel's padding (StudioTheme.BeginPanel).
+// - Panel: every studio panel's padding (StudioTheme.BeginPanel); a scroll area's scrollbar sits in its right side
+//   (StableScroll).
 // Text inside a framed control keeps the theme's FramePadding (the button standard, StudioTheme.Buttons.cs). Strokes and
 // corner rounding are not spacing and keep their own values.
 internal static class StudioSpacing

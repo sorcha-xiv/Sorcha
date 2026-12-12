@@ -9,8 +9,11 @@ namespace Sorcha;
 internal static partial class StudioTheme
 {
     internal const int ThemeColorCount = 20;
-    internal const int ThemeStyleCount = 10;
+    internal const int ThemeStyleCount = 11;
     internal const float ThemeRounding = 8f;
+    // Unscaled. A scroll area's scrollbar sits in the panel's padding (StableScroll), so it is narrower than
+    // StudioSpacing.Panel. ImGui insets the grab by up to 3 px on each side: at 8 px the grab was a 2 px line.
+    internal const float ScrollbarWidth = 12f;
 
     internal static readonly Vector4 AccentGold = new(0.80f, 0.69f, 0.46f, 1f);
     internal static readonly Vector4 AccentGoldBright = new(0.94f, 0.83f, 0.60f, 1f);
@@ -49,6 +52,7 @@ internal static partial class StudioTheme
         ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 1f * scale);
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(StudioSpacing.Inset) * scale);
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(10f, 7f) * scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.ScrollbarSize, ScrollbarWidth * scale);
 
         ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.91f, 0.90f, 0.88f, 1f));
         ImGui.PushStyleColor(ImGuiCol.TextDisabled, Muted);

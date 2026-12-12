@@ -200,17 +200,14 @@ internal sealed partial class SorchaWindow
         }
     }
 
-    // The grid's columns, card width and picture height at the cursor.
+    // The grid's columns, card width and picture height at the cursor. Every grid is drawn in a StableScroll child, whose
+    // scrollbar sits in the panel's padding, so the cards take the panel's whole content width.
     private static (int Columns, float CardWidth, float PictureHeight) CardGrid(float scale)
     {
-        // The list shows its scrollbar only when its content is taller than the panel, and pictures grow with the card
-        // width, so sizing cards from the room the scrollbar leaves would make a list at that edge show and hide it every
-        // frame. Cards always leave the scrollbar's room instead.
-        var room = MathF.Min(ImGui.GetContentRegionAvail().X,
-            ImGui.GetWindowWidth() - ImGui.GetStyle().ScrollbarSize - ImGui.GetCursorPosX());
+        var room = ImGui.GetContentRegionAvail().X;
         var columns = room < 310f * scale ? 1 : 2;
         var cardWidth = (room - (columns - 1) * ImGui.GetStyle().ItemSpacing.X) / columns;
-        return (columns, cardWidth, (cardWidth - 2f * CardPadding * scale) * 9f / 16f);
+        return (columns, cardWidth, cardWidth * 9f / 16f);
     }
 
     // Like an online card: the card's click opens its details, its icon previews it or takes it off.
@@ -240,21 +237,19 @@ internal sealed partial class SorchaWindow
             });
     }
 
-    // Unscaled. The room around a card's picture.
-    private const float CardPadding = StudioSpacing.Inset;
-
-    // A card's height for its picture height: the picture, a hairline, one title row and a hairline under it (the row's
-    // own frame padding already keeps its text off the card's edge).
+    // A card's height for its picture height: the picture, a hairline and one title row. A card has no frame of its own,
+    // so the picture takes the card's whole width.
     private static float CardHeight(float imageHeight, float scale)
-        => imageHeight + HeightOf(ButtonHeight.Row) + (CardPadding + 2f * StudioSpacing.Hairline) * scale;
+        => imageHeight + HeightOf(ButtonHeight.Row) + StudioSpacing.Hairline * scale;
 
     // What one card shows: its picture (or its part's icon), one line of title and, at the title's right, the card's own
     // action (download, preview, take off, versions, open on the site) as an icon whose look is the card's state; there is
     // no badge text. Progress, from 0 to 1, draws a bar along the bottom of the picture. Summary is the hover preview's
     // text under the title (SorchaWindow.CardPreview.cs), and LargePicture, when set, gives the preview a bigger picture
     // than the card's if one is already on disk. Preview false (a card inside the details panel), or any card while a
-    // details panel shows, which the preview would cover, shows the title and Summary as a plain tooltip instead. Active
-    // (previewed) cards get a green frame, the card whose details are open a gold one.
+    // details panel shows, which the preview would cover, shows the title and Summary as a plain tooltip instead. A card
+    // has no box: hovering lightens its picture, and an Active (previewed) card's picture gets a green frame, the card
+    // whose details are open a gold one.
     // PictureComing: a picture is on its way even though ThumbnailPath is not drawable yet (a site picture still being
     // fetched), so the frame shows the loading spinner rather than the part's icon. ActionChecking: the card's action is
     // not known yet (an XMA mod hosted elsewhere whose page is being read, XmaSearch.IsChecking), so the icon's slot
@@ -282,30 +277,26 @@ internal sealed partial class SorchaWindow
         ImGui.BeginGroup();
         var start = ImGui.GetCursorScreenPos();
         var size = new Vector2(width, CardHeight(imageHeight, scale));
-        var padding = CardPadding * scale;
         var rowHeight = HeightOf(ButtonHeight.Row);
-        var imageStart = start + new Vector2(padding);
-        var imageSize = new Vector2(width - 2f * padding, imageHeight);
+        var imageStart = start;
+        var imageSize = new Vector2(width, imageHeight);
         var rowTop = imageStart.Y + imageHeight + StudioSpacing.Hairline * scale;
         var hasAction = look.ActionIcon != 0 && action is not null;
         var draw = ImGui.GetWindowDrawList();
-        var style = ImGui.GetStyle();
-        // Drawn before the card's items, so the hover look comes from the pointer rather than from the surface button.
+        // Read before the card's items, so the hover look comes from the pointer rather than from the surface button.
         var hovering = ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(start, start + size);
-        draw.AddRectFilled(start, start + size,
-            ImGui.GetColorU32(hovering ? style.Colors[(int)ImGuiCol.ButtonHovered] : look.Active || look.Inspecting ? SelectionBackground : Surface),
-            style.FrameRounding);
-        if (style.FrameBorderSize > 0f)
-            draw.AddRect(start, start + size, ImGui.GetColorU32(ImGuiCol.Border), style.FrameRounding, ImDrawFlags.None, style.FrameBorderSize);
         DrawCardPicture(draw, look, imageStart, imageSize, scale);
-        // The title starts at the picture's left edge; the action icon's square ends at its right edge.
-        var iconLeft = start.X + width - padding - rowHeight;
-        var titleLeft = imageStart.X;
-        var titleRight = hasAction || look.ActionChecking ? iconLeft - StudioSpacing.Tight * scale : start.X + width - padding;
-        var title = FitText(look.Title, titleRight - titleLeft);
-        draw.AddText(new Vector2(titleLeft, rowTop + (rowHeight - ImGui.GetTextLineHeight()) / 2f), ImGui.GetColorU32(ImGuiCol.Text), title);
+        if (hovering)
+            draw.AddRectFilled(imageStart, imageStart + imageSize, ImGui.GetColorU32(CardHoverTint), CardPictureRounding * scale);
         if (look.Active || look.Inspecting)
-            draw.AddRect(start, start + size, ImGui.GetColorU32(look.Active ? Success : AccentGold), ThemeRounding * scale, ImDrawFlags.None, 1.5f * scale);
+            draw.AddRect(imageStart, imageStart + imageSize, ImGui.GetColorU32(look.Active ? Success : AccentGold), CardPictureRounding * scale, ImDrawFlags.None, 1.5f * scale);
+        // The title starts at the picture's left edge; the action icon's square ends at its right edge.
+        var iconLeft = start.X + width - rowHeight;
+        var titleLeft = imageStart.X;
+        var titleRight = hasAction || look.ActionChecking ? iconLeft - StudioSpacing.Tight * scale : start.X + width;
+        var title = FitText(look.Title, titleRight - titleLeft);
+        draw.AddText(new Vector2(titleLeft, rowTop + (rowHeight - ImGui.GetTextLineHeight()) / 2f),
+            ImGui.GetColorU32(hovering ? AccentGoldBright : ImGui.GetStyle().Colors[(int)ImGuiCol.Text]), title);
         // ImGui 1.88 gives the pointer to the first of two overlapping items, so the icon is submitted before the card's
         // surface: over the icon only the icon reacts, anywhere else on the card the card does. IsItemHovered does not
         // follow that rule, so the card's own hover leaves the icon out by hand.
@@ -341,25 +332,31 @@ internal sealed partial class SorchaWindow
         return clicked;
     }
 
-    // The card's picture cropped to fill the frame (while it loads, a spinner on a dark frame; without one, its part's
-    // icon) and, while a download runs, its progress bar along the bottom. The details panel draws its picture the same way.
+    // Unscaled. The corner radius of a card's picture, which its hover tint and state frame follow.
+    private const float CardPictureRounding = 4f;
+
+    // Laid over a hovered card's picture; a card has no surface of its own to light up.
+    private static readonly Vector4 CardHoverTint = new(1f, 1f, 1f, 0.08f);
+
+    // The card's picture cropped to fill the frame (while it loads, a spinner on a surface-colored frame, which stands out
+    // from the panel around a boxless card; without one, its part's icon) and, while a download runs, its progress bar along the bottom. The details panel draws its picture the same way.
     private void DrawCardPicture(ImDrawListPtr draw, CardLook look, Vector2 imageStart, Vector2 imageSize, float scale)
     {
         if (GetTexture(look.ThumbnailPath)?.GetWrapOrDefault() is { } wrap)
         {
             ClearPictureWait();
             var (uv0, uv1) = CoverUvs(wrap.Size, imageSize);
-            draw.AddImageRounded(wrap.Handle, imageStart, imageStart + imageSize, uv0, uv1, uint.MaxValue, 4f * scale);
+            draw.AddImageRounded(wrap.Handle, imageStart, imageStart + imageSize, uv0, uv1, uint.MaxValue, CardPictureRounding * scale);
         }
         else if (look.PictureComing || PictureLoading(look.ThumbnailPath))
         {
-            draw.AddRectFilled(imageStart, imageStart + imageSize, ImGui.GetColorU32(PanelBackground), 4f * scale);
+            draw.AddRectFilled(imageStart, imageStart + imageSize, ImGui.GetColorU32(Surface), CardPictureRounding * scale);
             DrawPictureSpinner(draw, imageStart, imageSize, scale);
         }
         else
         {
             ClearPictureWait();
-            draw.AddRectFilled(imageStart, imageStart + imageSize, ImGui.GetColorU32(PanelBackground), 4f * scale);
+            draw.AddRectFilled(imageStart, imageStart + imageSize, ImGui.GetColorU32(Surface), CardPictureRounding * scale);
             // Large and dim: at text size and full gold, most Clothes cards would read as an empty frame with a stray
             // mark. The icon font is drawn at about twice its size, which stays sharp enough this dim.
             var icon = AppearanceSections.FirstOrDefault(section => section.Children.Any(category => (look.Categories & category.Category) != 0))?.Icon ?? FontAwesomeIcon.Cubes;

@@ -267,11 +267,9 @@ internal sealed partial class SorchaWindow
         var size = new Vector2(width, CardHeight(imageHeight, scale));
         var start = ImGui.GetCursorScreenPos();
         var draw = ImGui.GetWindowDrawList();
-        draw.AddRectFilled(start, start + size, ImGui.GetColorU32(Surface), ImGui.GetStyle().FrameRounding);
-        var padding = new Vector2(CardPadding * scale);
-        var pictureSize = new Vector2(width - 2f * padding.X, imageHeight);
-        draw.AddRectFilled(start + padding, start + padding + pictureSize, ImGui.GetColorU32(PanelBackground), 4f * scale);
-        DrawPictureSpinner(draw, start + padding, pictureSize, scale);
+        var pictureSize = new Vector2(width, imageHeight);
+        draw.AddRectFilled(start, start + pictureSize, ImGui.GetColorU32(Surface), CardPictureRounding * scale);
+        DrawPictureSpinner(draw, start, pictureSize, scale);
         ImGui.Dummy(size);
         return false;
     }

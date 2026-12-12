@@ -77,10 +77,8 @@ internal sealed partial class SorchaWindow
                 ImGuiP.GetCurrentWindow().Hidden = true;
             detailsDrawnFrame = pluginInterface.UiBuilder.FrameCount;
             var rowStart = ImGui.GetCursorPosX();
-            // The body (StableScroll) always leaves a scrollbar's width free on the right; the title row leaves it too,
-            // so the close icon ends where the body's buttons end.
-            var titleWidth = ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ScrollbarSize - HeightOf(ButtonHeight.Row)
-                - ImGui.GetStyle().ItemSpacing.X;
+            // The body (StableScroll) takes the panel's whole content width, so the close icon ends where its buttons end.
+            var titleWidth = ImGui.GetContentRegionAvail().X - HeightOf(ButtonHeight.Row) - ImGui.GetStyle().ItemSpacing.X;
             var title = FitText(selection.Title, titleWidth);
             ImGui.AlignTextToFramePadding();
             ImGui.TextColored(AccentGoldBright, title);
