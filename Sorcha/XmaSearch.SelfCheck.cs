@@ -17,7 +17,7 @@ internal sealed partial class XmaSearch
                 { "id": "../3", "type": 4, "name": "Escape", "downloads": 5 },
                 { "id": "con", "type": 4, "name": "Device name", "downloads": 5 },
                 { "id": "-5", "type": 4, "name": "Negative", "downloads": 5 },
-                { "id": "4", "type": 7, "name": "Minion", "downloads": 5 } ],
+                { "id": "4", "type": 11, "name": "Legacy", "downloads": 5 } ],
               "searchSettings": { "basic_text": "sane", "results": { "page": 2, "pages": 0, "total_pages": 280 } } }
             """);
         if (pages != 280 || text != "sane" || items.Length != 2 || items[0] is not { Hosted: false, Mod.Key: "xma/35723" }
@@ -105,7 +105,7 @@ internal sealed partial class XmaSearch
             || ReadMod(Page(1, 3, "Delicate", mega), elsewhere: megaFile) is not { FileSite: MegaLink.Name, File.Bytes: 3_248_806 } onMega
             || OnlineCatalog.Parse(OnlineCatalog.Write(Source, [onMega]), out _) is not [{ File.Url: mega, File.Name: "Delicate.zip" }]
             || ReadMod(Page(1, 4, "Both", mega, uploads), elsewhere: megaFile)?.File.Url != "https://www.xivmodarchive.com/modid/1/files/c.ttmp2"
-            || ReadMod(Page(1, 7, "Minion", mega), elsewhere: megaFile) is not null)
+            || ReadMod(Page(1, 11, "Legacy", mega), elsewhere: megaFile) is not null)
             throw new InvalidOperationException("An XMA mod linking to Mega must take what the link holds, after any file XMA hosts, and only when it is shown.");
         // Mod 20415's shape: the primary download is a Drive folder; a Mega link before it in the page's order wins.
         const string drive = "https://drive.google.com/drive/folders/1uZlSocvNOGbryPESvzeLlTmVtUL2XfYG";
@@ -135,7 +135,9 @@ internal sealed partial class XmaSearch
             || ReadMod(Page(1, 10, "Tattoo", "/modid/1/files/Tattoo%20Overlay.png")) is not { Parts: ModCategory.Tattoos, File.Name: "Tattoo Overlay.png" }
             || ReadMod(Page(1, 10, "Tattoo", "/modid/1/files/Tattoo.psd")) is not null
             || ReadMod(Page(1, 4, "Unmarked", "https://mega.nz/x", """{ "/modid/1/files/a.pmp": { "link": "/modid/1/files/a.pmp", "upload_id": null } }""")) is not null
-            || ReadMod(Page(1, 7, "Minion", "/modid/1/files/a.pmp")) is not null
+            || ReadMod(Page(1, 7, "Minion", "/modid/1/files/a.pmp")) is not { Parts: ModCategory.Minions, Type: "Minion" }
+            || ReadMod(Page(1, 8, "Mount", "/modid/1/files/a.pmp")) is not { Parts: ModCategory.Mounts, Type: "Mount" }
+            || ReadMod(Page(1, 11, "Legacy", "/modid/1/files/a.pmp")) is not null
             || ReadMod(Page(1, 4, "Adult", "/modid/1/files/a.pmp").Replace("\"nsfw\": false", "\"nsfw\": true", StringComparison.Ordinal)) is not null
             || ReadMod("""{ "mod": { "id": 1 } }""") is not null || ReadMod("[]") is not null)
             throw new InvalidOperationException("Only a one-click SFW mod under a Sorcha part may come from XMA.");
@@ -209,7 +211,9 @@ internal sealed partial class XmaSearch
             || Parts(1, "Bear Bucket Hat DT") != (ModCategory.Clothing | ModCategory.Headwear) || Parts(1, "Wintertide Sweater top") != (ModCategory.Clothing | ModCategory.Chest)
             || Parts(1, "Sorg 2.0 piercing set") != ModCategory.Piercings || Parts(1, "New World Set") != ModCategory.Clothing
             || Parts(2, "[DT] Monochrome Scales") != ModCategory.Skin || Parts(2, "TBSE") != ModCategory.Body || Parts(12, "Height") != ModCategory.Body
-            || Parts(10, "Deathly Arms") != ModCategory.Tattoos || Parts(7, "Minion") != ModCategory.None
+            || Parts(10, "Deathly Arms") != ModCategory.Tattoos || Parts(7, "Minion") != ModCategory.Minions
+            || QueryFor(ModCategory.Minions, "Female", "Au Ra", "cat", "") is not { Types: [7], Races: 0, Genders: 0, Text: "cat" }
+            || QueryFor(ModCategory.Mounts, "Male", "Viera", "", "") is not { Types: [8], Races: 0, Genders: 0 }
             || Parts(15, "Hips Don't Lie (Fortnite dance)") != ModCategory.Emotes || TypeName(15) != "Animation"
             || Parts(13, "Couple Stargazing") != ModCategory.Poses || TypeName(13) != "Pose" || Parts(11, "Legacy") != ModCategory.None)
             throw new InvalidOperationException("XMA mod types must map onto Sorcha's parts.");

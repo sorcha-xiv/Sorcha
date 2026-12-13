@@ -93,20 +93,26 @@ internal static partial class ReshapedModels
 
     // modFolder: the mod's own folder in Penumbra's library. An unreadable or oversized meta.json reshapes nothing,
     // which leaves every listed item and hairstyle to choose from.
-    public static ModFiles Read(string modFolder)
+    public static ModFiles Read(string modFolder) => ReadMeta(modFolder, FromMeta) ?? ModFiles.None;
+
+    // Where a mod's look files sit (AnimationLayout.ReadLook), read on demand: kept for every mod, whole file lists would
+    // cost far more than the rest of ModFiles.
+    public static AnimationLayout ReadLook(string modFolder) => ReadMeta(modFolder, AnimationLayout.ReadLook) ?? AnimationLayout.None;
+
+    private static T? ReadMeta<T>(string modFolder, Func<JsonElement, T> read) where T : class
     {
         try
         {
             var meta = new FileInfo(Path.Combine(modFolder, "meta.json"));
             if (!meta.Exists || meta.Length > MaxMetaBytes || (meta.Attributes & FileAttributes.ReparsePoint) != 0)
-                return ModFiles.None;
+                return null;
             using var stream = meta.OpenRead();
             using var document = JsonDocument.Parse(stream, MetaOptions);
-            return FromMeta(document.RootElement);
+            return read(document.RootElement);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
         {
-            return ModFiles.None;
+            return null;
         }
     }
 

@@ -77,6 +77,8 @@ internal sealed partial class XmaSearch : IDisposable
     private static readonly string[] RetiredStateNames = ["state.json", "skipped.json", "unlisted.json", "left-out.json", "not-one-click.json", "not-one-click-2.json", "not-one-click-3.json", "not-one-click-4.json"];
     // XMA's mod type for tattoos (TypeName), the one type whose loose textures Sorcha installs (TattooBuilder).
     private const int TattooType = 10;
+    private const int MinionType = 7;
+    private const int MountType = 8;
     private const int AnimationType = 15;
     // Pose files for posing tools (clientHelpers.js "Pose"; 11 is "Legacy Pose", which its search no longer offers).
     private const int PoseType = 13;
@@ -266,10 +268,14 @@ internal sealed partial class XmaSearch : IDisposable
             // installed, only a mod whose files Penumbra names as an emote's is filed and played as an emote.
             ModCategory.Emotes => [AnimationType],
             ModCategory.Poses => [PoseType],
+            ModCategory.Minions => [MinionType],
+            ModCategory.Mounts => [MountType],
             _ => [],
         };
         if (types.Length == 0)
             return null;
+        if ((part & ModCatalog.Companions) != 0)
+            body = race = string.Empty;
         var raceIndex = Array.IndexOf(OnlineCatalog.Races, race);
         text = text.Trim();
         // XMA files piercings under Gear. Its text search is full text (its results carry Postgres tsvectors), so the word
@@ -281,9 +287,9 @@ internal sealed partial class XmaSearch : IDisposable
             Sorts.Any(known => known.Key == sort) ? sort : Sorts[0].Key, nsfw, BodyMods.AppliesTo(part) ? BodyMods.TagFor(bodyMod) : string.Empty);
     }
 
-    // Called every frame with the list page the part list needs (from 1): the one on screen (onScreen), or page 1 while
-    // local mods are shown. Starts reading the search pages it needs.
-    public PageView View(Query query, int page, bool onScreen)
+    // A shared download can be the first request after sign-in verification. Adopt that account version before
+    // starting it so opening the list later does not discard the queue's in-flight read.
+    internal bool AccountReady()
     {
         var account = client.Account;
         account.EnsureChecked();
@@ -295,10 +301,18 @@ internal sealed partial class XmaSearch : IDisposable
                 Stop();
                 accountVersion = account.Version;
             }
-            // A player who signed in before waits for this session's check, or the search would ask without NSFW and
-            // then again with it.
-            if (account.State == XmaSignIn.Checking)
-                return new PageView(true, [], string.Empty);
+            return account.State != XmaSignIn.Checking;
+        }
+    }
+
+    // Called every frame with the list page the part list needs (from 1): the one on screen (onScreen), or page 1 while
+    // local mods are shown. Starts reading the search pages it needs.
+    public PageView View(Query query, int page, bool onScreen)
+    {
+        if (!AccountReady())
+            return new PageView(true, [], string.Empty);
+        lock (sync)
+        {
             wanted = new Want(query, page, onScreen);
             StartWorker();
             if (searches.TryGetValue(query.Key, out var search))
@@ -432,8 +446,8 @@ internal sealed partial class XmaSearch : IDisposable
     private static string ProblemOf(Exception exception)
         => exception is XmaBrowserStartException start ? start.PlayerMessage : NotAnswering;
 
-    // Guarded by sync. Cancelled by Stop, so no read outlives the session that asked for it (a mod page read that ran on
-    // after the studio closed started the browser again).
+    // Guarded by sync. The studio and its shared download use the same session. Stop cancels its remaining reads
+    // before closing the browser so a late request cannot start it again.
     private CancellationToken SessionToken() => (running ??= new CancellationTokenSource()).Token;
 
     // A failed read stays failed, so the details panel, which asks every frame, does not send XMA a request a second
@@ -506,7 +520,7 @@ internal sealed partial class XmaSearch : IDisposable
         string pictures;
         lock (sync)
         {
-            // Kept like a search page's cards, so Find and Replace keep them current; not when the studio closed meanwhile.
+            // Kept like a search page's cards so Find and Replace keep them current until the session ends.
             if (modPages.ContainsKey(id))
             {
                 similarCards[id] = similar;
@@ -553,7 +567,14 @@ internal sealed partial class XmaSearch : IDisposable
                 Replace(library.Entry(folder, mod));
         });
 
-    // The studio closed: stop reading (a page in progress stops at its next request) and forget the session's pages.
+    // Let an in-flight list read finish, but schedule no more pages or checks while a shared queue uses the session.
+    public void StopBrowsing()
+    {
+        lock (sync)
+            wanted = null;
+    }
+
+    // Both the studio and the shared queue are done, or the account changed. Forget the session's pages.
     public void Stop()
     {
         lock (sync)
@@ -570,6 +591,7 @@ internal sealed partial class XmaSearch : IDisposable
             linkedShown = null;
             modPages.Clear();
             lookups.Clear();
+            nameSearches.Clear();
             toCheck.Clear();
             checksStopped = false;
         }
@@ -650,7 +672,7 @@ internal sealed partial class XmaSearch : IDisposable
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
-            // The studio closed.
+            // The search session ended.
         }
         catch (Exception exception)
         {

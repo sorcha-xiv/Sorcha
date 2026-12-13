@@ -122,9 +122,21 @@ internal sealed class PosePack(IReadOnlyList<PoseFile> poses)
             : (BesideActor, Quaternion.Identity);
     }
 
-    // The pose the partner starts on beside the actor's: the pack's next one, since a couple pack lists one file per
-    // character; the same one in a pack of one.
-    public static int PartnerStart(int actorIndex, int count) => count > 0 ? (actorIndex + 1) % count : 0;
+    // The pose a partner starts on when no file name says which suits it: the next one after the actor's that no character
+    // holds (taken), since a couple or group pack lists one file per character; the actor's next one when every file is
+    // held; the same one in a pack of one.
+    public static int PartnerStart(int actorIndex, int count, IReadOnlyCollection<int> taken)
+    {
+        if (count <= 0)
+            return 0;
+        for (var step = 1; step <= count; step++)
+        {
+            var index = (actorIndex + step) % count;
+            if (!taken.Contains(index))
+                return index;
+        }
+        return (actorIndex + 1) % count;
+    }
 
 #if DEBUG
     public static void SelfCheck()
@@ -163,8 +175,9 @@ internal sealed class PosePack(IReadOnlyList<PoseFile> poses)
             || Placement(actorFile, partnerFile with { Position = new Vector3(40, 0, 0) }) != (BesideActor, Quaternion.Identity)
             || Placement(actorFile, actorFile).Offset.Length() > 0.0001f)
             throw new InvalidOperationException("The partner must stand where its file's character stood relative to the actor's.");
-        if (PartnerStart(0, 2) != 1 || PartnerStart(1, 2) != 0 || PartnerStart(0, 1) != 0 || PartnerStart(0, 0) != 0)
-            throw new InvalidOperationException("The partner starts on the pack's next pose.");
+        if (PartnerStart(0, 2, [0]) != 1 || PartnerStart(1, 2, [1]) != 0 || PartnerStart(0, 1, [0]) != 0 || PartnerStart(0, 0, []) != 0
+            || PartnerStart(0, 4, [0, 1]) != 2 || PartnerStart(2, 4, [2, 3, 0]) != 1 || PartnerStart(1, 3, [0, 1, 2]) != 2)
+            throw new InvalidOperationException("A partner starts on the pack's next pose no one holds, else the actor's next one.");
     }
 #endif
 }

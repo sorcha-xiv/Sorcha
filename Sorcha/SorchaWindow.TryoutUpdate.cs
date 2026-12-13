@@ -58,7 +58,7 @@ internal sealed partial class SorchaWindow
         return true;
     }
 
-    // Runs every studio frame while a tryout is in the Updating stage.
+    // Runs each frame while a tryout is in the Updating stage.
     private void AdvanceTryoutUpdate(Tryout current)
     {
         var update = current.Update!;
@@ -67,7 +67,7 @@ internal sealed partial class SorchaWindow
             if (Volatile.Read(ref current.Updating) && !current.UpdatingShown)
             {
                 current.UpdatingShown = true;
-                SetAction($"Updating {current.Entry.Title} for Dawntrail...", true);
+                SetTryoutAction(current, $"Updating {current.Entry.Title} for Dawntrail...", true);
             }
             return;
         }
@@ -88,8 +88,10 @@ internal sealed partial class SorchaWindow
             return;
         }
         // The arrival was recorded and filed a moment ago; the removal rules still decide whether Sorcha may delete it.
-        // A mod put on meanwhile (from the Installed tab) is taken off first, as Remove from Penumbra does.
-        if (mod is null || TryoutRemovalBlocker(mod) is not null || IsPreviewed(mod) && !RemoveMod(mod.Directory) || !preview.RemoveFromLibrary(mod))
+        // An interactive tryout may take off a preview first. A shared install must never touch a preview or
+        // a worn layer, which can be the active layer when the studio is closed.
+        if (mod is null || TryoutRemovalBlocker(mod) is not null
+            || IsPreviewed(mod) && (current.Finish is not null || !RemoveMod(mod.Directory)) || !preview.RemoveFromLibrary(mod))
         {
             DeleteUpdatePack(pack);
             ShowUnupdated(current, mod, $"Sorcha could not replace {current.Entry.Title} with its update, so it may look grey.");
@@ -108,7 +110,7 @@ internal sealed partial class SorchaWindow
         current.Updated = true;
         current.Stage = TryoutStage.Installing;
         current.StageStarted = Stopwatch.GetTimestamp();
-        SetAction($"Installing {current.Entry.Title}'s update...", true);
+        SetTryoutAction(current, $"Installing {current.Entry.Title}'s update...", true);
     }
 
     // Ends the tryout with the mod as Penumbra installed it, and why it was not updated when that matters to the player.
@@ -117,12 +119,13 @@ internal sealed partial class SorchaWindow
         tryout = null;
         if (mod is null)
         {
-            SetAction($"{current.Entry.Title} is no longer installed.", false);
+            SetTryoutAction(current, $"{current.Entry.Title} is no longer installed.", false);
+            current.Finish?.Failed($"{current.Entry.Title} is no longer installed.");
             return;
         }
-        ShowArrival(current.Over, mod);
+        FinishTryout(current, mod);
         if (warning is not null)
-            SetAction(warning, false);
+            SetTryoutAction(current, warning, false);
     }
 
     private byte[]? DawntrailSample()

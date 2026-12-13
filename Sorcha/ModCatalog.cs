@@ -33,6 +33,8 @@ internal enum ModCategory
     Emotes = 1 << 22,
     // Poses: XIV Mod Archive's pose files for posing tools (Brio, Anamnesis), never a Penumbra mod (SorchaWindow.Poses.cs).
     Poses = 1 << 23,
+    Mounts = 1 << 24,
+    Minions = 1 << 25,
 }
 
 internal static class ModCatalog
@@ -46,6 +48,7 @@ internal static class ModCatalog
     // Body shape and skin: Body lists their mods as one list, since XIV Mod Archive files skin mods under Body
     // Replacement with body mods, so a Skin list repeated Body's. Installed mods keep their part, as for FaceParts.
     internal const ModCategory BodyParts = ModCategory.Body | ModCategory.Skin;
+    internal const ModCategory Companions = ModCategory.Mounts | ModCategory.Minions;
 
     private static readonly Regex FaceNumber = new(@"face[ _]?\d", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
@@ -137,6 +140,9 @@ internal static class ModCatalog
         // Sorcha's own bust size and height mods belong to their sliders (SizeBoost), not to any part's list.
         if (SizeBoost.IsModName(name))
             return ModCategory.None;
+        // An identified mount or minion model is stronger evidence than words like "hair" in its name.
+        if ((categories & Companions) != 0)
+            return categories & Companions;
         var identity = $"{name} {directory}";
         // A mod whose files replace an emote's animation is an Emotes mod whatever else it names: the studio can play it.
         if ((categories & ModCategory.Emotes) != 0)
@@ -268,6 +274,8 @@ internal static class ModCatalog
         Add(ModCategory.Tattoos, "Tattoos");
         Add(ModCategory.Piercings, "Piercings");
         Add(ModCategory.Emotes, "Emotes");
+        Add(ModCategory.Mounts, "Mounts");
+        Add(ModCategory.Minions, "Minions");
         Add(ModCategory.Poses, "Poses");
         Add(ModCategory.Other, "Other");
         return string.Join(" + ", labels);

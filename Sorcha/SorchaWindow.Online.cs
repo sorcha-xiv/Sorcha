@@ -82,11 +82,13 @@ internal sealed partial class SorchaWindow
             onlineRace = OnlineCatalog.RaceFor(identity.Race, identity.Clan);
             onlineFiltersSeededFor = identity;
         }
-        var changed = SeedBodyMod();
+        var companion = (CurrentCategory.Category & ModCatalog.Companions) != 0;
+        var changed = !companion && SeedBodyMod();
         var withBodyMod = BodyMods.AppliesTo(CurrentCategory.Category);
         var current = Math.Max(0, Array.FindIndex(XmaSearch.Sorts, sort => sort.Key == onlineSort));
         var narrowed = onlineBody.Length > 0 || onlineRace.Length > 0 || (withBodyMod && onlineBodyMod.Length > 0);
-        if (IconButton(FontAwesomeIcon.Filter, OnlineFiltersSummary(withBodyMod, current), narrowed ? AccentGoldBright : null))
+        var tooltip = companion ? XmaSearch.Sorts[current].Label : OnlineFiltersSummary(withBodyMod, current);
+        if (IconButton(FontAwesomeIcon.Filter, tooltip, !companion && narrowed ? AccentGoldBright : null))
             ImGui.OpenPopup(OnlineFiltersPopup);
         ImGui.SetNextWindowPos(new Vector2(ImGui.GetItemRectMax().X, ImGui.GetItemRectMax().Y + StudioSpacing.Hairline * scale), ImGuiCond.Appearing, new Vector2(1f, 0f));
         if (!ImGui.BeginPopup(OnlineFiltersPopup))
@@ -98,18 +100,21 @@ internal sealed partial class SorchaWindow
             CloseOnEscape();
         onlineFilterComboOpen = false;
         var width = 240f * scale;
-        changed |= FilterCombo("##SorchaOnlineBody", "Any gender", OnlineBodies, ref onlineBody, width);
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Mods made for this gender");
-        if (withBodyMod)
+        if (!companion)
         {
-            changed |= FilterCombo("##SorchaOnlineBodyMod", "Any body mod", BodyMods.Labels, ref onlineBodyMod, width);
+            changed |= FilterCombo("##SorchaOnlineBody", "Any gender", OnlineBodies, ref onlineBody, width);
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("Mods tagged for this body mod\nStarts on yours");
+                ImGui.SetTooltip("Mods made for this gender");
+            if (withBodyMod)
+            {
+                changed |= FilterCombo("##SorchaOnlineBodyMod", "Any body mod", BodyMods.Labels, ref onlineBodyMod, width);
+                if (ImGui.IsItemHovered())
+                    ImGui.SetTooltip("Mods tagged for this body mod\nStarts on yours");
+            }
+            changed |= FilterCombo("##SorchaOnlineRace", "Any race", OnlineCatalog.Races, ref onlineRace, width);
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Mods made for this race");
         }
-        changed |= FilterCombo("##SorchaOnlineRace", "Any race", OnlineCatalog.Races, ref onlineRace, width);
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Mods made for this race");
         ImGui.SetNextItemWidth(width);
         if (ImGui.BeginCombo("##SorchaOnlineSort", XmaSearch.Sorts[current].Label))
         {
@@ -189,7 +194,7 @@ internal sealed partial class SorchaWindow
     {
         if (selectedSection < 0)
             return [];
-        var filter = new OnlineFilter(partSearch, onlineBody, onlineRace);
+        var filter = new OnlineFilter(CompanionQuery(partSearch), onlineBody, onlineRace);
         return online.Entries.Where(entry => OnlineCatalog.Matches(entry.Mod, CurrentCategory.Category, filter)).ToArray();
     }
 

@@ -139,7 +139,7 @@ internal sealed partial class SorchaWindow
     private void LoadModGear(ModChoice mod)
     {
         var gearOf = AppearancePlan.GearSource(mod, RequirementOf(mod).ShownBase);
-        modEquipment = PreviewableGear(gearOf);
+        modEquipment = mod.Companions.Length == 0 ? PreviewableGear(gearOf) : [];
         selectedEquipment = AppearancePlan.ChooseEquipment(modEquipment, glamourer.IsSelected, keptGear.GetValueOrDefault(mod.Directory));
         gearLayers = preview.ActiveLayers;
     }

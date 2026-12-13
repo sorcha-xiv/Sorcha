@@ -123,18 +123,24 @@ internal sealed partial class SorchaWindow
         SaveLookPicture(capture, id);
     }
 
-    // Runs every studio frame: takes the missing picture of the partner look the partner wears, once it has settled.
+    // Runs every studio frame: takes the missing picture of a partner look a partner wears, once it has settled; one a frame.
     private void AdvancePartnerLookPicture()
     {
-        if (!isOpen || closeRequested || partnerStage != PartnerStage.Dancing || partnerBare || partnerPictureLookId is not { } id
-            || pluginInterface.UiBuilder.FrameCount < partnerStageFrame + LookPictureSettleFrames
-            || lookPicturesTaken.Contains(id) || drawablePictures.State(recipeStore.PicturePath(id)) != PictureCheck.Refused)
+        if (!isOpen || closeRequested)
             return;
-        if (!brio.IsPartnerDrawn() || brio.PartnerScreenX() is not { } screenX || CaptureFrameAround(screenX) is not { } capture)
+        foreach (var partner in cast)
+        {
+            if (partner.Stage != PartnerStage.Dancing || partner.Bare || partner.PictureLookId is not { } id
+                || pluginInterface.UiBuilder.FrameCount < partner.StageFrame + LookPictureSettleFrames
+                || lookPicturesTaken.Contains(id) || drawablePictures.State(recipeStore.PicturePath(id)) != PictureCheck.Refused)
+                continue;
+            if (!brio.IsPartnerDrawn(partner.Character) || brio.PartnerScreenX(partner.Character) is not { } screenX || CaptureFrameAround(screenX) is not { } capture)
+                continue;
+            lookPicturesTaken.Add(id);
+            SaveLookPicture(capture, id);
+            Trace("partner.look.picture", true, "The partner look's picture was taken from the studio's partner.");
             return;
-        lookPicturesTaken.Add(id);
-        SaveLookPicture(capture, id);
-        Trace("partner.look.picture", true, "The partner look's picture was taken from the studio's partner.");
+        }
     }
 
     // The picture at the start of a look's row, or the look icon on a plain frame while it has none.

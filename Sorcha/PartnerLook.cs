@@ -5,8 +5,9 @@ namespace Sorcha;
 // A character's look copied for the studio's partner (SorchaWindow.Partner.cs): its Glamourer state, the files Penumbra
 // serves it as redirects (game path -> a file on disk, or another game file for a swap) and its collection's meta, the
 // way Penumbra's AddTemporaryMod takes them. Only files loaded when the copy is taken are in it (a hidden hat's are
-// not), plus the body models under its gear that its collection serves (BodyModelsUnder), and animation files are left
-// out so the partner plays the emote mod's. A copy lasts the session unless the
+// not), plus the models under its gear that its collection serves (ModelsUnderGear) and, when it shares a look, what its
+// shared mods give where the copy has nothing (WithShared); animation files are left out so the partner plays the emote
+// mod's. A copy lasts the session unless the
 // player saves it as a look (RecipeStore.SavePartnerLook); a saved look that kept its files dresses the partner too (Saved).
 // Name: the character's name, or the saved look's.
 internal sealed record PartnerLook(string Name, JObject State, IReadOnlyDictionary<string, string> Files, string Meta)
@@ -43,6 +44,22 @@ internal sealed record PartnerLook(string Name, JObject State, IReadOnlyDictiona
         return new LookFiles(files, clothed.Meta, WithBody: true);
     }
 
+    // The copy with the files its character's shared look gives (PenumbraPreview.SharedLookFiles) where the copy has
+    // none: what the character is served now wins, and the share adds what it does not load, such as the body under its
+    // outfit. Its meta stays the copy's, since a sync plugin sends the whole collection's.
+    public PartnerLook WithShared(IReadOnlyDictionary<string, string> shared)
+    {
+        var files = new Dictionary<string, string>(shared, StringComparer.OrdinalIgnoreCase);
+        foreach (var (gamePath, file) in Files)
+            files[gamePath] = file;
+        return this with { Files = files };
+    }
+
+    // A share only changes redirects. A new plan can still give the same files, for example when the copy wins.
+    public bool HasSameFiles(IReadOnlyDictionary<string, string> other)
+        => Files.Count == other.Count && other.All(pair => Files.TryGetValue(pair.Key, out var file)
+            && string.Equals(pair.Value, file, StringComparison.OrdinalIgnoreCase));
+
     // A look of the player's that a partner wears without its body mod under the outfit (kept before looks recorded it,
     // LookFiles.WithBody): saving it again in the studio records it. A partner look is a copy and cannot be saved again.
     public static bool LacksBody(AppearanceRecipe look) => !look.PartnerOnly && look.Partner?.WithBody != true;
@@ -72,24 +89,49 @@ internal sealed record PartnerLook(string Name, JObject State, IReadOnlyDictiona
     private static bool IsAnimation(string gamePath)
         => gamePath.EndsWith(".pap", StringComparison.OrdinalIgnoreCase) || gamePath.EndsWith(".tmb", StringComparison.OrdinalIgnoreCase);
 
-    // The body models a character shows where its chest, hand, leg and foot gear is hidden, for each body folder its
-    // copied files use (skin its gear shows loads that folder's materials). A dressed character never loads them, so a
-    // copy asks the character's collection for them (PenumbraPreview.CopyCharacter); body mods come with gear made for
-    // them, so the skin materials those models use are usually in the copy already.
-    public static string[] BodyModelsUnder(IEnumerable<string> gamePaths)
+    // The models a character shows where its chest, hand, leg and foot gear is hidden: the body models of each body folder
+    // its copied files use, and the Emperor's New models (the invisible gear a partner wears with its outfit hidden,
+    // GlamourerPreview.Unclothed) for each race its body and gear models use, since the game may draw that gear from the
+    // race's own models or a shared one. A dressed character loads none of them, so a copy asks the character's collection
+    // for them (PenumbraPreview.CopyCharacter); body mods replace both and come with gear made for them, so the skin
+    // materials those models use are usually in the copy already.
+    public static string[] ModelsUnderGear(IEnumerable<string> gamePaths)
     {
-        var folders = new SortedSet<(string Race, string Body)>();
+        var bodies = new SortedSet<(string Race, string Body)>();
+        var races = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var gamePath in gamePaths)
-            if (gamePath.ToLowerInvariant().Split('/') is ["chara", "human", { Length: 5 } race, "obj", "body", { Length: 5 } body, ..])
-                folders.Add((race, body));
-        return [.. folders.SelectMany(folder => BodySlots.Select(slot =>
-            $"chara/human/{folder.Race}/obj/body/{folder.Body}/model/{folder.Race}{folder.Body}_{slot}.mdl"))];
+            switch (gamePath.ToLowerInvariant().Split('/'))
+            {
+                case ["chara", "human", { Length: 5 } race, "obj", "body", { Length: 5 } body, ..]:
+                    bodies.Add((race, body));
+                    races.Add(race);
+                    break;
+                case ["chara", "equipment", _, "model", { Length: > 5 } model]:
+                    races.Add(model[..5]);
+                    break;
+            }
+        var emperors = $"e{GlamourerPreview.BareModelSet:D4}";
+        return [.. bodies.SelectMany(folder => BareSlots.Select(slot =>
+                $"chara/human/{folder.Race}/obj/body/{folder.Body}/model/{folder.Race}{folder.Body}_{slot}.mdl")),
+            .. races.SelectMany(race => BareSlots.Select(slot => $"chara/equipment/{emperors}/model/{race}{emperors}_{slot}.mdl"))];
     }
 
-    private static readonly string[] BodySlots = ["top", "glv", "dwn", "sho"];
+    private static readonly string[] BareSlots = ["top", "glv", "dwn", "sho"];
 
-    public static bool IsBodyModel(string gamePath)
+    // A model ModelsUnderGear asks for: a dressed character loads none of them.
+    public static bool IsModelUnderGear(string gamePath) => IsBodyModel(gamePath) || EmperorsSlot(gamePath) is not null;
+
+    private static bool IsBodyModel(string gamePath)
         => gamePath.ToLowerInvariant().Split('/') is ["chara", "human", _, "obj", "body", _, "model", ..];
+
+    // The slot (top, glv, dwn, sho) of an Emperor's New model, else null. A partner with its outfit hidden loads one race's
+    // model per slot, whichever the game picks, so a copy holding several races' models never loads them all.
+    public static string? EmperorsSlot(string gamePath)
+        => gamePath.ToLowerInvariant().Split('/') is ["chara", "equipment", var set, "model", var model]
+            && set == $"e{GlamourerPreview.BareModelSet:D4}" && model.EndsWith(".mdl", StringComparison.Ordinal)
+            && model[..^4].Split('_') is [_, var slot] && BareSlots.Contains(slot)
+            ? slot
+            : null;
 
     // Game paths counted by kind and file type, most first ("gear .tex 12, weapon .mdl 2"), so a test that finds a copy's
     // files missing says which part of the look lost them without naming any file.
@@ -135,12 +177,18 @@ internal sealed record PartnerLook(string Name, JObject State, IReadOnlyDictiona
         if (kinds != "gear .tex 2, hair .mdl 1, vfx .avfx 1, weapon .mdl 1")
             throw new InvalidOperationException($"Game paths count by kind and file type, most first: {kinds}");
 
-        var models = BodyModelsUnder(["chara/human/c1801/obj/body/b0001/material/v0001/mt_c1801b0001_bibo.mtrl", "chara/human/c1801/obj/body/b0001/texture/c1801b0001_d.tex",
-            "chara/equipment/e0001/model/c1801e0001_top.mdl", "yab/skin.tex"]);
-        if (!models.SequenceEqual(["chara/human/c1801/obj/body/b0001/model/c1801b0001_top.mdl", "chara/human/c1801/obj/body/b0001/model/c1801b0001_glv.mdl",
-                "chara/human/c1801/obj/body/b0001/model/c1801b0001_dwn.mdl", "chara/human/c1801/obj/body/b0001/model/c1801b0001_sho.mdl"])
-            || !models.All(IsBodyModel) || IsBodyModel("chara/human/c1801/obj/body/b0001/material/v0001/mt_c1801b0001_a.mtrl") || BodyModelsUnder(["yab/skin.tex"]).Length != 0)
-            throw new InvalidOperationException("A copy asks for the four body models of each body folder its files use, and only those.");
+        var models = ModelsUnderGear(["chara/human/c0401/obj/body/b0001/material/v0001/mt_c0401b0001_bibo.mtrl", "chara/human/c0401/obj/body/b0001/texture/c0401b0001_d.tex",
+            "chara/equipment/e6108/model/c0201e6108_top.mdl", "chara/equipment/e6108/texture/v01_c0201e6108_top_n.tex", "yab/skin.tex"]);
+        if (!models.SequenceEqual(["chara/human/c0401/obj/body/b0001/model/c0401b0001_top.mdl", "chara/human/c0401/obj/body/b0001/model/c0401b0001_glv.mdl",
+                "chara/human/c0401/obj/body/b0001/model/c0401b0001_dwn.mdl", "chara/human/c0401/obj/body/b0001/model/c0401b0001_sho.mdl",
+                "chara/equipment/e0279/model/c0201e0279_top.mdl", "chara/equipment/e0279/model/c0201e0279_glv.mdl",
+                "chara/equipment/e0279/model/c0201e0279_dwn.mdl", "chara/equipment/e0279/model/c0201e0279_sho.mdl",
+                "chara/equipment/e0279/model/c0401e0279_top.mdl", "chara/equipment/e0279/model/c0401e0279_glv.mdl",
+                "chara/equipment/e0279/model/c0401e0279_dwn.mdl", "chara/equipment/e0279/model/c0401e0279_sho.mdl"])
+            || !models.All(IsModelUnderGear) || IsModelUnderGear("chara/human/c0401/obj/body/b0001/material/v0001/mt_c0401b0001_a.mtrl")
+            || IsModelUnderGear("chara/equipment/e6108/model/c0201e6108_top.mdl") || EmperorsSlot("chara/equipment/e0279/model/c0401e0279_dwn.mdl") != "dwn"
+            || EmperorsSlot("chara/equipment/e0279/texture/v01_c0401e0279_top_n.tex") is not null || ModelsUnderGear(["yab/skin.tex"]).Length != 0)
+            throw new InvalidOperationException("A copy asks for the body models of each body folder its files use and the Emperor's New models of each race, and only those.");
 
         var gone = Path.Combine(Path.GetTempPath(), $"SorchaGone-{Guid.NewGuid():N}.mdl");
         var saved = new AppearanceRecipe(2, Guid.NewGuid().ToString("N"), "Friend", "{\"Customize\":{\"Gender\":{\"Value\":1,\"Apply\":false}}}", [],
@@ -154,6 +202,15 @@ internal sealed record PartnerLook(string Name, JObject State, IReadOnlyDictiona
         if (merged.Files.Count != 3 || merged.Files["chara/body.mdl"] != "body" || merged.Files["chara/skin.tex"] != "clothed" || merged.Meta != "meta"
             || !merged.WithBody || Merge(clothed, null) != clothed)
             throw new InvalidOperationException("A look kept with its outfit shown adds the bare body's files, its own winning.");
+
+        var copy = new PartnerLook("Friend", new JObject(), new Dictionary<string, string> { ["chara/skin.tex"] = "synced" }, "meta");
+        var shared = copy.WithShared(new Dictionary<string, string> { ["chara/body.mdl"] = "mod body", ["CHARA/skin.tex"] = "mod skin" });
+        if (shared.Files.Count != 2 || shared.Files["chara/body.mdl"] != "mod body" || shared.Files["chara/skin.tex"] != "synced" || shared.Meta != "meta")
+            throw new InvalidOperationException("A shared look adds the files a copy lacks, the copy's own winning.");
+
+        if (shared.HasSameFiles(copy.Files) || shared.HasSameFiles(copy.WithShared(new Dictionary<string, string> { ["chara/body.mdl"] = "new body" }).Files)
+            || !shared.HasSameFiles(copy.WithShared(new Dictionary<string, string> { ["CHARA/body.mdl"] = "mod body" }).Files))
+            throw new InvalidOperationException("Only added, removed or replaced files need a shared partner redraw.");
 
         var own = saved with { PartnerOnly = false };
         if (!LacksBody(own) || !LacksBody(own with { Partner = null }) || LacksBody(own with { Partner = merged }) || LacksBody(saved))

@@ -138,7 +138,7 @@ internal sealed class XmaAccount
         }
     }
 
-    // The studio closed (XmaClient.Stop): work in progress stops, and the next session checks again.
+    // XmaClient.Stop ends the session after the studio and any shared download finish. The next session checks again.
     public void EndSession()
     {
         lock (sync)
@@ -167,7 +167,7 @@ internal sealed class XmaAccount
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
-                // The studio closed; EndSession already reset the state.
+                // EndSession already reset the state.
             }
             catch (Exception exception)
             {

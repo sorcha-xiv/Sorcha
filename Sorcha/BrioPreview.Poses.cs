@@ -3,7 +3,7 @@ using Dalamud.Game.ClientState.Objects.Types;
 
 namespace Sorcha;
 
-// Pose files on the studio actor and its partner (SorchaWindow.Poses.cs), held the way Brio's own pose import holds one:
+// Pose files on the studio actor and its partners (SorchaWindow.Poses.cs), held the way Brio's own pose import holds one:
 // the character's animation frozen (speed 0) so the frame under the pose stays put, then the file's bones loaded
 // (LoadPoseFromJson, which sets bones only, never the model transform; a CMTool pose through LoadPoseFromFile, the one
 // route that imports it as Brio's own window does, see CmToolPose). Brio adds an import to the bones' earlier
@@ -40,19 +40,19 @@ internal sealed partial class BrioPreview
     }
 
     // The partner keeps its place on stage until Brio applied the pose (DespawnPartner).
-    public bool PosePartner(PoseFile pose)
+    public bool PosePartner(IGameObject partner, PoseFile pose)
     {
-        if (!CanPose || Partner is not { } current)
+        if (!CanPose || Find(partner) is not { } current)
             return false;
-        partnerPoseLandsFrame = uiBuilder.FrameCount + PoseLandingFrames;
-        return PoseOn(current, pose);
+        current.PoseLandsFrame = uiBuilder.FrameCount + PoseLandingFrames;
+        return PoseOn(current.Character, pose);
     }
 
     // Test support: the studio actor's animation speed (0 while posed), or null without an actor; and Brio's export of the
     // partner's pose.
     public float? ActorSpeed() => actor is { } target && IsGPosing ? getActorSpeed.Invoke(target) : null;
 
-    public string? ReadPartnerPose() => Partner is { } current && getPoseAsJson.Valid ? getPoseAsJson.Invoke(current) : null;
+    public string? ReadPartnerPose(IGameObject? partner) => Find(partner) is { } current && getPoseAsJson.Valid ? getPoseAsJson.Invoke(current.Character) : null;
 
     private bool PoseOn(IGameObject target, PoseFile pose)
     {
@@ -111,11 +111,13 @@ internal sealed partial class BrioPreview
     }
 
     // Where the partner stands: offset in the actor's own frame (meters) and turned from the actor's facing
-    // (SorchaWindow.PartnerPlacement.cs). KeepPartnerWithActor holds it; SpawnPartner starts each partner on the actor's spot.
-    public void PlacePartner(Vector3 offset, Quaternion turn)
+    // (SorchaWindow.PartnerPlacement.cs). KeepPartnersWithActor holds it; SpawnPartner starts each partner on the actor's spot.
+    public void PlacePartner(IGameObject partner, Vector3 offset, Quaternion turn)
     {
-        partnerOffset = offset;
-        partnerTurn = turn;
-        KeepPartnerWithActor();
+        if (Find(partner) is not { } current)
+            return;
+        current.Offset = offset;
+        current.Turn = turn;
+        KeepWithActor(current);
     }
 }

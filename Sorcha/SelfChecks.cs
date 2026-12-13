@@ -23,6 +23,7 @@ internal static class SelfChecks
         AppearancePlan.SelfCheck();
         LayerGroups.SelfCheck();
         ModCatalog.SelfCheck();
+        CompanionCatalog.SelfCheck();
         GlamourerPreview.SelfCheck();
         NativePalette.SelfCheck();
         PenumbraPreview.SelfCheck();
@@ -60,6 +61,9 @@ internal static class SelfChecks
         PreviewCheck.SelfCheck();
         AnimationLayout.SelfCheck();
         PartnerLook.SelfCheck();
+        SharedLook.SelfCheck();
+        SharedLookPlan.SelfCheck();
+        SharedTarget.SelfCheck();
         CharacterHeight.SelfCheck();
         ModRequirements.SelfCheck();
         SiteText.SelfCheck();

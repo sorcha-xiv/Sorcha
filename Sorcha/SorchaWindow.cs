@@ -52,6 +52,7 @@ internal sealed partial class SorchaWindow
     private readonly ChatTwoHudCheck chatTwoHudCheck;
     private readonly RecipeStore recipeStore;
     private readonly RecipeWear wear;
+    private readonly LookShare lookShare;
     private readonly CustomizePlusButt butt;
     private readonly ITextureProvider textureProvider;
     private readonly ITextureReadbackProvider textureReadback;
@@ -169,6 +170,7 @@ internal sealed partial class SorchaWindow
             log.Warning("Sorcha starts with every pose partner where its files put it: {Problem}", posePlacements.Problem);
         butt = new CustomizePlusButt(pluginInterface, log);
         wear = new RecipeWear(pluginInterface, objectTable, preview, butt, recipeStore, log);
+        lookShare = new LookShare(objectTable, dataManager, preview, settings, log);
         this.textureProvider = textureProvider;
         this.textureReadback = textureReadback;
         drawablePictures = new DrawablePictures(log);
@@ -197,6 +199,7 @@ internal sealed partial class SorchaWindow
         ResetEmotes();
         ResetPoses();
         CopyTargetLook();
+        ReadTargetShare();
         // A session closed with its panels hidden had Chat 2 given back by ChatTwoBridge.Restore.
         panelsHidden = false;
         ResetBareBody();
@@ -227,7 +230,8 @@ internal sealed partial class SorchaWindow
 
     public void Close()
     {
-        CancelTryout();
+        if (tryout?.Finish is null)
+            CancelTryout();
         CancelPoseFetch();
         // A keep still waiting for the actor to settle is dropped: nothing was saved yet.
         DropPendingKeep();
@@ -278,6 +282,9 @@ internal sealed partial class SorchaWindow
         if (!IsSessionRestored)
             return;
         isOpen = false;
+        // An unfinished shared download holds its own reference until the saved copy is updated.
+        studioTarget = new SharedTarget(null, null);
+        targetLook = null;
         closeRequested = false;
         closeCleanupComplete = false;
         closeAppearanceRestored = false;
@@ -305,7 +312,7 @@ internal sealed partial class SorchaWindow
 
     private bool CloseRedrawSettled()
     {
-        closeDrawnFrames = brio.IsActorDrawn() ? closeDrawnFrames + 1 : 0;
+        closeDrawnFrames = brio.IsActorDrawn() && !brio.CompanionDrawPending ? closeDrawnFrames + 1 : 0;
         var waited = pluginInterface.UiBuilder.FrameCount - closeAppearanceFrame;
         if (waited >= CloseRedrawLimitFrames)
         {
@@ -318,7 +325,9 @@ internal sealed partial class SorchaWindow
     public void Dispose()
     {
         pluginInterface.ActivePluginsChanged -= OnActivePluginsChanged;
-        // Its download or checks must not outlive the plugin.
+        // Shared downloads outlive the studio, never the plugin.
+        sharedDownload = null;
+        pendingSharedRefresh = null;
         CancelTryout();
         try
         {
@@ -353,6 +362,7 @@ internal sealed partial class SorchaWindow
         AdvanceRecipeIo();
         AdvanceTryoutLedger();
         wear.Update(recipeStore.Recipes);
+        lookShare.Update(wear.NativeChanges, isOpen || closeRequested);
         brio.CompleteGposeExit();
         brio.DespawnLeavingPartners();
         if (!RecipeBusy && requestedAction is { } action)
@@ -363,6 +373,7 @@ internal sealed partial class SorchaWindow
         }
         if (closeRequested && !RecipeBusy && pluginInterface.UiBuilder.FrameCount >= closeFadeEndFrame)
             CompleteClose();
+        brio.AdvanceChildDraw();
         AdvancePresentationTest();
         AdvanceGuidedTest();
         AdvanceRecipeTest();
@@ -383,6 +394,7 @@ internal sealed partial class SorchaWindow
         AdvanceRecolorTest();
         AdvanceClothesTest();
         AdvanceEmoteTest();
+        AdvanceCompanionsTest();
         AdvanceAnimationTest();
         AdvancePairTest();
         AdvanceCoupleTest();
@@ -390,6 +402,7 @@ internal sealed partial class SorchaWindow
         AdvanceDemoTest();
         AdvanceEarsTest();
         AdvanceOutfitTest();
+        AdvanceShareTest();
 
         // Escape belongs to the studio while it is open. Dalamud hands ImGui ordinary keys only while a text field has
         // the keyboard, so the studio reads Escape here, from the game's key buffer, and DrawFrame acts on it. The key is
@@ -405,7 +418,12 @@ internal sealed partial class SorchaWindow
         escapeWasDown = escapeDown;
 
         if (!isOpen || closeRequested)
+        {
+            // Only the shared queue and its install-only tryout outlive the stage.
+            if (SharedDownloadBusy)
+                AdvanceDownloads();
             return;
+        }
         if (brio.IsActive && !brio.IsGPosing)
         {
             Close();
@@ -435,6 +453,7 @@ internal sealed partial class SorchaWindow
         if (studioSettledFrame != 0 && pluginInterface.UiBuilder.FrameCount + StudioTransitionFrames >= studioSettledFrame)
             brio.EndHurryIntoIdle();
         brio.KeepModelTransform();
+        AdvanceCompanion();
         brio.HideCrowd();
         brio.KeepLookingAhead();
         brio.AdvanceCameraGlide();
@@ -443,8 +462,7 @@ internal sealed partial class SorchaWindow
         AdvanceKeepLook();
         AdvanceVisibleFiles();
         AdvanceTattooFit();
-        AdvanceTryout();
-        AdvanceArrivals();
+        AdvanceDownloads();
         EnsureBoostMods();
         KeepRecolorsOverBases();
         AdvanceLookPicture();
@@ -470,7 +488,7 @@ internal sealed partial class SorchaWindow
         else if (frame >= visibleFilesDueFrame && (brio.IsModelDrawn || frame >= visibleFilesDueFrame + VisibleFilesDrawnLimitFrames))
         {
             // Usually 3 to 5 ms, but Penumbra's resource-tree walk has taken up to 44 ms.
-            SlowStep.Measure(log, "studio.visible-files", () => preview.MeasureVisibleFiles(brio.Actor));
+            SlowStep.Measure(log, "studio.visible-files", () => preview.MeasureVisibleFiles(brio.Actor, brio.CompanionIndex));
             MeasureStaleTattoos();
         }
     }
@@ -604,13 +622,16 @@ internal sealed partial class SorchaWindow
         var hadNativePreview = glamourer.IsActive;
         var hadLookChanges = glamourer.HasLookChanges;
         var previousButt = butt.Shown;
+        var previousCompanion = brio.ShownCompanion;
         try
         {
             if (operation())
             {
                 preview.InvalidateVisibleFiles();
                 NoteActorChanged();
-                RememberUndoStep(new UndoStep(before, hadNativePreview, hadLookChanges, previousLayers, previousButt), joinUndo);
+                var changedPart = previousCompanion != brio.ShownCompanion ? CompanionPart : ModCategory.None;
+                RememberUndoStep(new UndoStep(before, hadNativePreview, hadLookChanges, previousLayers, previousButt,
+                    changedPart, previousCompanion), joinUndo);
                 SetAction(status(), true);
                 return true;
             }
@@ -635,9 +656,10 @@ internal sealed partial class SorchaWindow
     {
         ClearUndo();
         var modsRestored = preview.Cancel();
+        var companionRestored = ChangeCompanion(null);
         var nativeRestored = glamourer.Cancel();
         var buttRestored = butt.Cancel();
-        return modsRestored && nativeRestored && buttRestored;
+        return modsRestored && companionRestored && nativeRestored && buttRestored;
     }
 
     // The cleanup in one frame, for test failures and unloading, which cannot wait for a redraw; the player's Exit runs
@@ -654,16 +676,18 @@ internal sealed partial class SorchaWindow
     // The exit's first half: the look as it was before the studio. Both run even when one fails.
     private bool RestoreAppearance()
     {
-        xmaSearch.Stop();
-        xma.Stop();
-        if (partnerMod is not null || partnerPose is not null || brio.Partner is not null)
+        EndStudioBrowsing();
+        if (partnerMod is not null || partnerPose is not null || cast.Count > 0 || brio.PartnerCount > 0)
         {
-            var partnerRemoved = RemovePartner();
-            Trace("cleanup.partner", partnerRemoved, partnerRemoved ? "Partner removed." : "The partner or its collection remains.");
+            var partnerRemoved = RemovePartners();
+            Trace("cleanup.partner", partnerRemoved, partnerRemoved ? "Partners removed." : "A partner or its collection remains.");
         }
         var previewRestored = preview.Cancel();
         Trace("cleanup.penumbra", previewRestored, previewRestored ? "Temporary settings restored." : "Temporary settings remain active.");
 
+        var companionRestored = ChangeCompanion(null);
+        if (!companionRestored)
+            Trace("cleanup.companion", false, brio.Status);
         var nativeRestored = glamourer.Cancel();
         Trace("cleanup.glamourer", nativeRestored, nativeRestored ? "Native appearance restored." : "Native preview remains active.");
 
@@ -673,7 +697,7 @@ internal sealed partial class SorchaWindow
             buttRestored = butt.Cancel();
             Trace("cleanup.customizeplus", buttRestored, buttRestored ? "Butt size restored." : butt.Status);
         }
-        return previewRestored && nativeRestored && buttRestored;
+        return previewRestored && companionRestored && nativeRestored && buttRestored;
     }
 
     // The exit's second half: the actor, Chat 2 and GPose as they were.
@@ -711,10 +735,7 @@ internal sealed partial class SorchaWindow
             return;
 
         Trace("brio.connect", true, "Exactly one local GPose actor connected.");
-        // The reload below already covers every library change recorded while no actor was connected.
-        preview.TakeLibraryChanges(out _);
-        SlowStep.Measure(log, "open.penumbra-refresh", () => preview.Refresh());
-        FileLateTryouts();
+        AdvanceArrivals(opening: true);
         // In the background; the part list says it is loading until the files on disk are read.
         online.Reload();
         SlowStep.Measure(log, "open.glamourer-refresh", () => glamourer.Refresh(brio.Actor));
@@ -768,6 +789,8 @@ internal sealed partial class SorchaWindow
     // levelCamera: also bring the camera to the part's height (BrioPreview.LevelElevation), only when the studio opens.
     private void SelectCategory(bool levelCamera = false)
     {
+        if (brio.ShownCompanion is { } shown && shown.Part != CompanionPart)
+            LeaveCompanion();
         resetOptionsScroll = true;
         optionsScroll.Forget();
         ResetModSelection();

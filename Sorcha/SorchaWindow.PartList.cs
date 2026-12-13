@@ -6,8 +6,8 @@ namespace Sorcha;
 
 // One list per part. A Character page (AppearanceSection.GameOptions) holds the game's own options only, as compact
 // rows (NativeControls.cs; on Outfit the game's equipment as one row per slot with the worn item's dyes beside it,
-// GameItems.cs and Dyes.cs, then Glasses, Glasses.cs). Every other part lists mods only, with nothing above them, so the list
-// starts at the same height on every part: two tabs with the pager at their right, over one search and one paged card
+// GameItems.cs and Dyes.cs, then Glasses, Glasses.cs). Companions puts a game model picker above the mod list.
+// Mod lists have two tabs with the pager at their right, over one search and one paged card
 // grid (on a part without tabs, the pager sits at the search's right). XIV Mod Archive's
 // listings come first, and installed mods are not mixed into them:
 // - XIV Mod Archive, the default at each studio open: pages of XmaSearch.ListPageSize one-click mods laid out over XMA's
@@ -100,6 +100,8 @@ internal sealed partial class SorchaWindow
             return null;
 
         ImGui.BeginDisabled(!CanEdit);
+        if (CompanionPart != ModCategory.None)
+            DrawCompanionPicker(scale);
         var spacing = ImGui.GetStyle().ItemSpacing.X;
         // The pager shares the first row, so it takes no row of its own: the tabs' row, else the search's.
         var before = CurrentPartCards();
@@ -144,7 +146,9 @@ internal sealed partial class SorchaWindow
         var xmaPage = cards.XmaPage(partPage);
         // The XMA page on screen, or page 1 while local mods are shown, so its page count is known before the player
         // pages there.
-        var xmaView = cards.Xma is { } query ? xmaSearch.View(query, Math.Max(1, xmaPage), xmaPage > 0) : null;
+        var xmaView = cards.Xma is not { } query ? null
+            : closeRequested ? new XmaSearch.PageView(true, [], string.Empty)
+            : xmaSearch.View(query, Math.Max(1, xmaPage), xmaPage > 0);
         return new PartListPage(cards, xmaPage, xmaView);
     }
 
@@ -320,7 +324,7 @@ internal sealed partial class SorchaWindow
         if (partQueryInputs != inputs)
         {
             partQueryInputs = inputs;
-            partQuery = XmaSearch.QueryFor(inputs.Category, inputs.onlineBody, inputs.onlineRace, inputs.siteSearch, inputs.onlineSort, inputs.Nsfw, inputs.onlineBodyMod);
+            partQuery = XmaSearch.QueryFor(inputs.Category, inputs.onlineBody, inputs.onlineRace, CompanionQuery(inputs.siteSearch), inputs.onlineSort, inputs.Nsfw, inputs.onlineBodyMod);
         }
         return partQuery;
     }
@@ -330,7 +334,8 @@ internal sealed partial class SorchaWindow
 
     private List<PartCard> InstalledPartCards()
     {
-        var matches = preview.Mods.Where(MatchesCategory).Where(MatchesSearch).ToList();
+        var matches = preview.Mods.Where(MatchesCategory).Where(MatchesSearch)
+            .Where(mod => companionFilter is null || mod.Companions.Contains(companionFilter)).ToList();
         otherBodyTattooCount = matches.Count(IsOtherBodyTattoo);
         return matches.Where(mod => !HidesTattoo(mod)).Select(mod => new PartCard(mod, null)).ToList();
     }

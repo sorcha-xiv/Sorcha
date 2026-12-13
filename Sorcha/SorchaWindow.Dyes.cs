@@ -6,10 +6,10 @@ using static Sorcha.StudioTheme;
 namespace Sorcha;
 
 // The game's dyes on the look's gear (GlamourerPreview.Dyes.cs), in two places, both with the same swatches:
-// - beside each slot row on Character > Outfit (SorchaWindow.GameItems.cs), one swatch per channel the game lets the worn
-//   item take;
-// - two swatches beside each item of a mod's Gear (SorchaWindow.ModBrowser.cs), always both, since a mod can make an
-//   undyeable item take dyes.
+// - beside each slot row on Character > Outfit (SorchaWindow.GameItems.cs), for the worn item or Nothing;
+// - beside each item of a mod's Gear (SorchaWindow.ModBrowser.cs).
+// Both always show two, as Glamourer does, whatever the game's dye count: a mod can make an undyeable item, or bare
+// skin under Nothing, take dyes.
 // A swatch opens the game's dyes, "No dye" first, then a row per color group as in the in-game dye window. A click dyes
 // at once and the grid stays open, so several can be tried; clicking the dye already on (a double-click on a new one) or
 // anywhere else closes it.

@@ -375,6 +375,13 @@ internal sealed partial class SorchaWindow
                     FailPresentationTest($"Nothing did not empty the Body slot: {actionStatus}");
                     return;
                 }
+                // Nothing takes dyes too (a body mod can dye bare skin through them), and stays Nothing.
+                if (!glamourer.SetDye(nothing, 1, lastDye.Id) || !glamourer.IsSelected(nothing) || glamourer.DyesOn(nothing.Slot).Second != lastDye.Id)
+                {
+                    FailPresentationTest($"Dyeing Nothing on Body failed: {glamourer.Status}");
+                    return;
+                }
+                Trace("test.presentation.nothing.dye", true, $"Nothing on Body dyed {lastDye.Name}.");
                 if (!UndoLastStep() || !glamourer.IsSelected(presentationTestItem))
                 {
                     FailPresentationTest($"Undo did not put {presentationTestItem.Name} back after Nothing: {actionStatus}");

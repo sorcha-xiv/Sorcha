@@ -125,7 +125,7 @@ internal sealed partial class SorchaWindow
             if (SecondaryButton(hasPartner ? "Remove partner" : "Add partner", ButtonHeight.Row))
             {
                 if (hasPartner)
-                    RemovePartner();
+                    RemovePartners();
                 else
                     AddPartner(mod);
             }

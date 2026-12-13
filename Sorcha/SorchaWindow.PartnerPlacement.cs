@@ -28,8 +28,10 @@ internal sealed partial class SorchaWindow
 
     private void PlaceEmotePartner(string modDirectory)
     {
+        if (FirstPartner is not { } partner)
+            return;
         var placement = EmotePlacement(modDirectory);
-        brio.PlacePartner(placement.Offset, placement.Rotation);
+        brio.PlacePartner(partner.Character, placement.Offset, placement.Rotation);
     }
 
     private void DrawEmotePlacement(ModChoice mod)

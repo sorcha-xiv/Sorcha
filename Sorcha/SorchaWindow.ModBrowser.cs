@@ -36,7 +36,20 @@ internal sealed partial class SorchaWindow
 
     private bool PreviewMod(ModChoice mod)
     {
+        var companion = CompanionCatalog.Pick(mod.Companions, CompanionPart, brio.ShownCompanion);
+        if (companion is not null && !brio.CanShowCompanion)
+        {
+            SetAction(brio.CompanionUnavailable, false);
+            return false;
+        }
+        if (companion is not null && companion.Part != CompanionPart)
+            OpenModCard(mod);
         SelectMod(mod);
+        if (CompanionPart != ModCategory.None && companion is null && brio.ShownCompanion is null)
+        {
+            SetAction("Penumbra could not identify the companion. Pick the model this mod replaces first.", false);
+            return false;
+        }
         // A recolor over a base has the base's gear (SorchaWindow.Requirements.cs).
         if ((mod.Categories & ModCategory.Clothing) != 0 && modEquipment.Count == 0 && RequirementOf(mod).ShownBase is null)
         {
@@ -78,6 +91,11 @@ internal sealed partial class SorchaWindow
             }
             var applied = preview.Preview(mod, BuildSelectedOptions(), brio.Actor);
             status = preview.Status;
+            if (applied && companion is not null && !ChangeCompanion(companion))
+            {
+                status = brio.Status;
+                return false;
+            }
             return applied;
         }, () => status);
         if (previewed)
@@ -535,7 +553,12 @@ internal sealed partial class SorchaWindow
     private void ResetModSelection()
     {
         ClearSelectedMod();
-        partSearch = string.Empty;
+        partSearch = siteSearch = string.Empty;
+        companionFilter = null;
+        companionSearch = string.Empty;
+        companionPage = 0;
+        companionRows = null;
+        partQueryInputs = null;
         partPage = otherTabPage = 0;
         gameItemSearch = string.Empty;
         gameItemPage = 0;

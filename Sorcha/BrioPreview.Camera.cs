@@ -7,6 +7,7 @@ internal enum CameraFrame
     Face,
     UpperBody,
     FullBody,
+    Mount,
 }
 
 // One reading of the GPose camera: its orbit angles, zoom and their limits as the game stores them, where the camera
@@ -220,6 +221,8 @@ internal sealed partial class BrioPreview
         {
             CameraFrame.Face => camera->MinDistance,
             CameraFrame.UpperBody => camera->MinDistance + 1.2f,
+            // The rider's feet are above the ground and give a poor fit for the mount beneath them.
+            CameraFrame.Mount => camera->MinDistance + 9f,
             // The old fixed zoom stays for the few frames of a redraw, when the actor has no model to measure.
             _ => FullBodyDistance(camera->Distance, camera->SceneCamera.Position, camera->SceneCamera.LookAtVector) ?? camera->MinDistance + 4.8f,
         };

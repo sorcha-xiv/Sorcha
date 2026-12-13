@@ -24,9 +24,10 @@ namespace Sorcha;
 // actor's height unless the player picked its own (SorchaWindow.PartnerHeight.cs).
 // The partner shows or hides its outfit with the actor (WantsBareBody, the part's shirt icon), through the same invisible
 // gear; a click while it dances changes only its gear, so the emote goes on.
-// A couple pose brings the same partner in the same looks (SorchaWindow.Poses.cs): its collection holds only the copied
-// look's files (PenumbraPreview.DressPosePartner), and once dressed it holds its pose file beside the actor instead of
-// dancing. It leaves with the actor's pose.
+// A pose brings partners the same way, up to BrioPreview.MaxPartners for a group (SorchaWindow.Poses.cs,
+// SorchaWindow.PoseCast.cs): each has its own collection holding only its copied look's files
+// (PenumbraPreview.DressPosePartner), its own look, and once dressed holds its own pose file beside the actor instead of
+// dancing. They leave with the actor's pose. Each partner goes through its stages on its own (AdvancePartner).
 // Penumbra's redraw comes before Glamourer's change: Glamourer locks a state with its own key while a redraw it asked
 // for is pending and unlocks it when a model is created under that identity, so a partner reverted just before Brio
 // deleted it leaves its Brio name locked (InvalidKey for the next partner in that slot). The redraw under the
@@ -49,8 +50,33 @@ internal sealed partial class SorchaWindow
         OtherGender,
         Actor,
         Target,
-        // The saved look partnerSavedLookId.
+        // A saved look, by its id.
         Saved,
+    }
+
+    // One partner on stage, from Brio's spawn to its removal: its game object and object index (kept, since the object may
+    // be gone when it is removed), the look it was brought in, where it is in its redraws, and for a pose the pose it holds.
+    private sealed class CastPartner(IGameObject character, PartnerLookChoice lookChoice, string? savedLookId)
+    {
+        public IGameObject Character { get; } = character;
+        public int ObjectIndex { get; } = character.ObjectIndex;
+        public PartnerLookChoice LookChoice { get; } = lookChoice;
+        public string? SavedLookId { get; } = savedLookId;
+        public PartnerStage Stage = PartnerStage.Redrawing;
+        public ulong StageFrame;
+        // The copied look it wears; null for the other gender.
+        public PartnerLook? Look;
+        // The saved partner look it wears, which takes its picture from it (AdvancePartnerLookPicture).
+        public string? PictureLookId;
+        // The look it wears with its outfit, once Glamourer dressed it, and whether its outfit is hidden now.
+        public JObject? State;
+        public bool Bare;
+        // A pose partner's pose in the held pack: null until it is first posed (PosePartnerNow picks the file its name
+        // suits), then kept; PosePicked once the player gave it one.
+        public int? PoseIndex;
+        public bool PosePicked;
+        // Its model scale for the actor's height, measured once as it starts (MeasurePartnerHeight).
+        public float SameHeight = 1f;
     }
 
     // A redraw starts a few frames after the request; each stage waits for the partner's model, at most
@@ -61,39 +87,33 @@ internal sealed partial class SorchaWindow
     // The actor's emote mod whose partner is on stage, and the mod the partner's animations came from; null without one.
     private string? partnerMod;
     private string? partnerSource;
-    // The pose card (OnlineMod.Key) whose partner is on stage; null without one. A partner is an emote's or a pose's.
+    // The pose card (OnlineMod.Key) whose partners are on stage; null without one. Partners are an emote's or a pose's.
     private string? partnerPose;
-    private PartnerStage partnerStage;
-    private ulong partnerStageFrame;
+    // The partners on stage in the order they came: an emote's one, or a pose's group. Their number is their place here.
+    private readonly List<CastPartner> cast = [];
+    // The look the next partner comes in (Partner looks like); a partner keeps the look it came in.
     private PartnerLookChoice partnerLookChoice;
     private string? partnerSavedLookId;
     // The player's target when the studio opened, copied then; null without one or when it could not be read.
     private PartnerLook? targetLook;
-    // The copied look the partner on stage wears; null for the other gender.
-    private PartnerLook? partnerLook;
-    // The saved partner look the partner on stage wears, which takes its picture from it (AdvancePartnerLookPicture).
-    private string? partnerPictureLookId;
-    // The look the partner wears with its outfit, once Glamourer dressed it, and whether its outfit is hidden now.
-    private JObject? partnerState;
-    private bool partnerBare;
+
+    // An emote's partner, and the first of a pose's.
+    private CastPartner? FirstPartner => cast.Count > 0 ? cast[0] : null;
 
     private bool HasPartnerFor(ModChoice mod) => partnerMod is { } directory && IsSelectedMod(directory, mod.Directory);
 
-    // A session starts with no partner and no picks; the last session's partner left with it (RestoreAppearance).
+    // A session starts with no partner and no picks; the last session's partners left with it (RestoreAppearance).
     private void ResetPartner()
     {
         partnerMod = null;
         partnerSource = null;
         partnerPose = null;
-        partnerStage = PartnerStage.None;
+        cast.Clear();
+        selectedCast = -1;
         partnerLookChoice = PartnerLookChoice.OtherGender;
         partnerSavedLookId = null;
         partnerOwnHeight = false;
-        partnerLook = null;
-        partnerPictureLookId = null;
-        partnerState = null;
         targetLook = null;
-        targetSavedLookId = null;
         ResetPartnerChoices();
     }
 
@@ -108,18 +128,19 @@ internal sealed partial class SorchaWindow
             ? new PartnerLook(name, state, copied.Files, copied.Meta)
             : null;
 
+    // An emote's one partner, in the look picked under Partner looks like.
     private bool AddPartner(ModChoice mod)
     {
-        RemovePartner();
+        RemovePartners();
         if (playingEmote is null)
         {
             SetAction("Preview the emote before adding a partner.", false);
             return false;
         }
         var source = PartnerSourceMod(mod);
-        if (!BringPartner((index, look, sameGender) => preview.DressPartner(index, source, PartnerOptions(source), look, sameGender) == 0
+        if (BringPartner(partnerLookChoice, partnerSavedLookId, 0, (index, look, sameGender) => preview.DressPartner(index, source, PartnerOptions(source), look, sameGender) == 0
                 ? "Penumbra could not give the partner the mod's animations."
-                : null))
+                : null) is null)
             return false;
         partnerMod = mod.Directory;
         partnerSource = source.Directory;
@@ -127,153 +148,196 @@ internal sealed partial class SorchaWindow
         return true;
     }
 
-    // Spawns a partner in the look the player picked and has dress give it its collection (dress: the partner's object
-    // index, the copied look or null for the other gender, and whether that look has the actor's gender; returns why it
-    // failed, or null), then lets KeepPartner take it through its redraws. False, with the reason shown, when it failed.
-    private bool BringPartner(Func<int, PartnerLook?, bool, string?> dress)
+    // Spawns a partner in a look (choice, and the saved look's id for Saved), puts it at position at among the cast, and
+    // has dress give it its collection (dress: the partner's object index, the copied look or null for the other gender,
+    // and whether that look has the actor's gender; returns why it failed, or null). KeepPartner then takes it through its
+    // redraws. Null, with the reason shown, when it failed.
+    private CastPartner? BringPartner(PartnerLookChoice choice, string? savedLookId, int at, Func<int, PartnerLook?, bool, string?> dress)
     {
         if (brio.Actor is not { } actor)
         {
             SetAction("The studio has no character to add a partner to.", false);
-            return false;
+            return null;
         }
-        var savedRecipe = partnerLookChoice == PartnerLookChoice.Saved
-            ? recipeStore.Recipes.FirstOrDefault(recipe => recipe.Id == partnerSavedLookId)
+        var savedRecipe = choice == PartnerLookChoice.Saved
+            ? recipeStore.Recipes.FirstOrDefault(recipe => recipe.Id == savedLookId)
             : null;
         var saved = savedRecipe is not null ? PartnerLook.Saved(savedRecipe) : null;
-        var look = partnerLookChoice switch
+        var look = choice switch
         {
             PartnerLookChoice.Actor => CopyLook(actor, "You"),
             PartnerLookChoice.Target => targetLook,
             PartnerLookChoice.Saved => saved?.Look,
             _ => null,
         };
-        if (partnerLookChoice != PartnerLookChoice.OtherGender && look is null)
+        if (choice != PartnerLookChoice.OtherGender && look is null)
         {
-            SetAction(partnerLookChoice == PartnerLookChoice.Saved ? "That saved look is gone." : "Sorcha could not copy that look.", false);
-            return false;
+            SetAction(choice == PartnerLookChoice.Saved ? "That saved look is gone." : "Sorcha could not copy that look.", false);
+            return null;
         }
-        if (brio.SpawnPartner() is not { } partner)
+        if (brio.SpawnPartner() is not { } character)
         {
-            SetAction("Brio could not add a partner.", false);
-            return false;
+            SetAction(brio.PartnerCount >= BrioPreview.MaxPartners
+                ? $"The studio holds {BrioPreview.MaxPartners} partners at most."
+                : "Brio could not add a partner.", false);
+            return null;
         }
-        var index = (int)partner.ObjectIndex;
+        var partner = new CastPartner(character, choice, savedLookId)
+        {
+            Look = look,
+            PictureLookId = savedRecipe is { PartnerOnly: true } ? savedRecipe.Id : null,
+        };
+        cast.Insert(Math.Clamp(at, 0, cast.Count), partner);
         var sameGender = look?.Gender is { } gender && gender == glamourer.ValueOf((int)actor.ObjectIndex, "Gender");
-        var refusal = !preview.DetachPartner(index) ? "Penumbra could not tell the partner from your character." : dress(index, look, sameGender);
+        var refusal = !preview.DetachPartner(partner.ObjectIndex) ? "Penumbra could not tell the partner from your character." : dress(partner.ObjectIndex, look, sameGender);
         if (refusal is not null)
         {
-            RemovePartner();
+            RemoveCastPartner(partner);
             SetAction(refusal, false);
-            return false;
+            return null;
         }
-        partnerLook = look;
-        partnerPictureLookId = savedRecipe is { PartnerOnly: true } ? savedRecipe.Id : null;
-        EnterPartnerStage(PartnerStage.Redrawing);
+        EnterPartnerStage(partner, PartnerStage.Redrawing);
         if (saved is { Missing: > 0 } partial)
             SetAction($"{partial.Missing} of {partial.Look.Name}'s files are gone from disk; the partner wears the game's own there.", false);
         else if (savedRecipe is not null && PartnerLook.LacksBody(savedRecipe))
             SetAction($"{savedRecipe.Name} was kept without the body under its outfit, so the partner shows the game's own there. Edit it and save it again.", false);
-        return true;
+        return partner;
     }
 
-    // True when no partner is left: its collection deleted, its look reverted and the actor despawned.
-    private bool RemovePartner()
+    // True when the partner is gone: its look reverted, its collection deleted and its actor despawned. The last one to
+    // leave ends the cast's emote or pose.
+    private bool RemoveCastPartner(CastPartner partner)
     {
-        partnerMod = null;
-        partnerSource = null;
-        partnerPose = null;
-        partnerStage = PartnerStage.None;
-        partnerLook = null;
-        partnerPictureLookId = null;
-        partnerState = null;
-        var reverted = brio.Partner is not { } partner || glamourer.RevertPartner((int)partner.ObjectIndex);
-        var released = preview.ReleasePartner();
-        var despawned = brio.DespawnPartner();
+        var index = cast.IndexOf(partner);
+        if (index < 0)
+            return true;
+        cast.RemoveAt(index);
+        // The selection stays on the same character, or moves to the one before a removed selected partner.
+        if (selectedCast >= index)
+            selectedCast--;
+        if (cast.Count == 0)
+        {
+            partnerMod = null;
+            partnerSource = null;
+            partnerPose = null;
+            selectedCast = -1;
+        }
+        var reverted = !brio.IsOnStage(partner.Character) || glamourer.RevertPartner(partner.ObjectIndex);
+        var released = preview.ReleasePartner(partner.ObjectIndex);
+        var despawned = brio.DespawnPartner(partner.Character);
         return reverted && released && despawned;
     }
 
-    // Each studio frame: the partner leaves with its mod's emote or the actor's pose, stays on its spot beside the actor,
-    // and goes through its stages.
+    // True when no partner is left. A collection or actor an earlier removal could not take away goes too.
+    private bool RemovePartners()
+    {
+        var removed = true;
+        foreach (var partner in cast.ToArray())
+            removed &= RemoveCastPartner(partner);
+        partnerMod = null;
+        partnerSource = null;
+        partnerPose = null;
+        selectedCast = -1;
+        removed &= preview.ReleasePartners();
+        removed &= brio.DespawnPartners();
+        return removed;
+    }
+
+    // Each studio frame: the partners leave with their mod's emote or the actor's pose, stay on their spots beside the
+    // actor, and each goes through its stages.
     private void KeepPartner()
     {
         if (partnerMod is null && partnerPose is null)
             return;
         var wanted = partnerPose is { } pose ? ActorHoldsPose(pose)
             : playingEmote is { } playing && IsSelectedMod(playing.ModDirectory, partnerMod!);
-        if (brio.Partner is not { } partner || !wanted)
+        if (!wanted)
         {
             // An emote played again waits for its preview's redraw, and its partner waits with it.
             if (partnerPose is not null || pendingEmote is null || !IsSelectedMod(pendingEmote.Mod.Directory, partnerMod!))
-                RemovePartner();
+                RemovePartners();
             return;
         }
-        brio.KeepPartnerWithActor();
+        brio.KeepPartnersWithActor();
+        foreach (var partner in cast.ToArray())
+        {
+            if (brio.IsOnStage(partner.Character))
+                AdvancePartner(partner);
+            else
+                RemoveCastPartner(partner);
+        }
+    }
+
+    private void AdvancePartner(CastPartner partner)
+    {
         // A pose lives on the model's skeleton, so a redraw after it landed leaves the partner standing on its frozen idle
-        // frame. Brio's despawn of the partner this one replaced ends, up to about 3 s later, with a Penumbra redraw of
+        // frame. Brio's despawn of a partner this one replaced ends, up to about 3 s later, with a Penumbra redraw of
         // whatever then holds that object slot, and a new look's partner takes the same slot. Its model going undrawn
         // sends it back to wait for the new model and take its pose again. An emote's timeline is the character's and
         // survives a redraw.
-        if (partnerStage == PartnerStage.Dancing && partnerPose is not null && !brio.IsPartnerDrawn())
+        if (partner.Stage == PartnerStage.Dancing && partnerPose is not null && !brio.IsPartnerDrawn(partner.Character))
         {
-            Trace("partner.redrawn", true, "A redraw rebuilt the posed partner's model; it takes its pose again once drawn.");
-            EnterPartnerStage(PartnerStage.Dressing);
+            Trace("partner.redrawn", true, $"A redraw rebuilt partner {PartnerNumber(partner)}'s posed model; it takes its pose again once drawn.");
+            EnterPartnerStage(partner, PartnerStage.Dressing);
             return;
         }
-        if (partnerStage == PartnerStage.Dancing)
+        if (partner.Stage == PartnerStage.Dancing)
         {
-            if (partnerBare != WantsBareBody && !WearPartnerState((int)partner.ObjectIndex))
+            if (partner.Bare != WantsBareBody && !WearPartnerState(partner))
                 SetAction("Glamourer could not change the partner's clothes.", false);
             return;
         }
-        var waited = pluginInterface.UiBuilder.FrameCount - partnerStageFrame;
-        if (waited < PartnerRedrawStartFrames || waited < PartnerDrawLimitFrames && !brio.IsPartnerDrawn())
+        var waited = pluginInterface.UiBuilder.FrameCount - partner.StageFrame;
+        if (waited < PartnerRedrawStartFrames || waited < PartnerDrawLimitFrames && !brio.IsPartnerDrawn(partner.Character))
             return;
-        if (partnerStage == PartnerStage.Redrawing)
+        if (partner.Stage == PartnerStage.Redrawing)
         {
-            partnerState = partnerLook is { } look ? look.State
+            partner.State = partner.Look is { } look ? look.State
                 : brio.Actor is { } actor ? glamourer.OtherGenderOf((int)actor.ObjectIndex)
                 : null;
-            if (!WearPartnerState((int)partner.ObjectIndex))
+            if (!WearPartnerState(partner))
             {
-                RemovePartner();
+                RemoveCastPartner(partner);
                 SetAction("Glamourer could not dress the partner.", false);
                 return;
             }
-            EnterPartnerStage(PartnerStage.Dressing);
+            EnterPartnerStage(partner, PartnerStage.Dressing);
             return;
         }
-        MeasurePartnerHeight();
-        var started = partnerPose is not null ? PosePartnerNow()
-            : playingEmote is { } play && brio.PlayEmoteTogether(play.Emote, PartnerMotion(play.ModDirectory, play.Emote));
+        MeasurePartnerHeight(partner);
+        var started = partnerPose is not null ? PosePartnerNow(partner)
+            : playingEmote is { } play && brio.PlayEmoteTogether(play.Emote, partner.Character, PartnerMotion(play.ModDirectory, play.Emote));
         if (started)
         {
-            // From here partnerStageFrame is when it started, so its picture waits for it to settle.
-            EnterPartnerStage(PartnerStage.Dancing);
-            var scale = PartnerScale();
-            brio.ScalePartner(scale);
+            // From here StageFrame is when it started, so its picture waits for it to settle.
+            EnterPartnerStage(partner, PartnerStage.Dancing);
+            var scale = PartnerScale(partner);
+            brio.ScalePartner(partner.Character, scale);
             Trace(partnerPose is null ? "partner.dancing" : "partner.posed", true,
-                $"Partner looks like {partnerLookChoice}: actor model c{brio.ActorRaceSexId():D4}, partner c{brio.PartnerRaceSexId():D4} at scale {scale:F3}.");
+                $"Partner {PartnerNumber(partner)} looks like {partner.LookChoice}: actor model c{brio.ActorRaceSexId():D4}, partner c{brio.PartnerRaceSexId(partner.Character):D4} at scale {scale:F3}.");
         }
     }
 
-    // Puts partnerState on the partner, its outfit hidden while the actor's is. The wish is recorded even on a refusal, so
-    // a refused change is not asked again every frame.
-    private bool WearPartnerState(int partnerIndex)
+    // From 1, as the cast row shows it.
+    private int PartnerNumber(CastPartner partner) => cast.IndexOf(partner) + 1;
+
+    // Puts the partner's look on it, its outfit hidden while the actor's is. The wish is recorded even on a refusal, so a
+    // refused change is not asked again every frame.
+    private bool WearPartnerState(CastPartner partner)
     {
-        partnerBare = WantsBareBody;
-        return partnerState is { } state && glamourer.WearOnPartner(partnerIndex, partnerBare ? glamourer.Unclothed(state) : state);
+        partner.Bare = WantsBareBody;
+        return partner.State is { } state && glamourer.WearOnPartner(partner.ObjectIndex, partner.Bare ? glamourer.Unclothed(state) : state);
     }
 
-    private void EnterPartnerStage(PartnerStage stage)
+    private void EnterPartnerStage(CastPartner partner, PartnerStage stage)
     {
-        partnerStage = stage;
-        partnerStageFrame = pluginInterface.UiBuilder.FrameCount;
+        partner.Stage = stage;
+        partner.StageFrame = pluginInterface.UiBuilder.FrameCount;
     }
 
     // Plays a mod's emote on the actor, and the partner's on the partner when it dances, in the same frame.
     private bool PlayWithPartner(EmoteMotion emote, string modDirectory)
-        => partnerStage == PartnerStage.Dancing && brio.Partner is not null
-            ? brio.PlayEmoteTogether(emote, PartnerMotion(modDirectory, emote))
+        => FirstPartner is { Stage: PartnerStage.Dancing } partner
+            ? brio.PlayEmoteTogether(emote, partner.Character, PartnerMotion(modDirectory, emote))
             : brio.PlayEmote(emote);
 }

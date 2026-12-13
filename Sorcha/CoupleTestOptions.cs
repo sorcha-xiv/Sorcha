@@ -4,14 +4,14 @@ namespace Sorcha;
 
 // What /sorcha test couple tries (SorchaWindow.CoupleTest.cs), from its arguments:
 //   <XIV Mod Archive id> [<actor pose #> <partner pose #>] [place <side> <up> <forward> <turn> <height>] [view <degrees>]
-//   [hold <seconds>] [relook]
+//   [hold <seconds>] [relook] [group]
 // Pose numbers count from 1 in the pack's order; place saves a partner placement for the test's card first
 // (PosePlacement: meters, degrees, and the height as a share of the actor's); view turns the pair by that many degrees
 // once both hold their poses, to see them from another side; hold is how long they are held for a recording; relook then
 // brings the partner back as a copy of the actor and then as the other gender again, as picks under Partner looks like
-// do, and checks it all again each time.
+// do, and checks it all again each time; group then adds everyone (SorchaWindow.PoseCast.cs) and checks each partner.
 internal sealed record CoupleTestOptions(string ModId, int? ActorPose, int? PartnerPose, PosePlacement? Placement, float ViewDegrees, int HoldSeconds,
-    bool Relook = false)
+    bool Relook = false, bool Group = false)
 {
     public const int DefaultHoldSeconds = 10;
     private const int MaxHoldSeconds = 60;
@@ -53,6 +53,10 @@ internal sealed record CoupleTestOptions(string ModId, int? ActorPose, int? Part
                     options = options with { Relook = true };
                     at++;
                     break;
+                case "group":
+                    options = options with { Group = true };
+                    at++;
+                    break;
                 default:
                     return null;
             }
@@ -80,8 +84,9 @@ internal sealed record CoupleTestOptions(string ModId, int? ActorPose, int? Part
         var full = Parse("16704 3 2 place 0 0 0.45 180 1.1 view 90 hold 20");
         if (Parse("164975") != new CoupleTestOptions("164975", null, null, null, 0f, DefaultHoldSeconds)
             || full != new CoupleTestOptions("16704", 3, 2, new PosePlacement(0f, 0f, 0.45f, 180f, 1.1f), 90f, 20)
-            || Parse("16704 view -90") is not { ActorPose: null, ViewDegrees: -90f, Relook: false }
-            || Parse("16704 hold 3 relook") is not { HoldSeconds: 3, Relook: true })
+            || Parse("16704 view -90") is not { ActorPose: null, ViewDegrees: -90f, Relook: false, Group: false }
+            || Parse("16704 hold 3 relook") is not { HoldSeconds: 3, Relook: true, Group: false }
+            || Parse("16704 1 2 group") is not { ActorPose: 1, PartnerPose: 2, Group: true })
             throw new InvalidOperationException("The couple test's options must be read from its arguments.");
         foreach (var refused in (string[])["", "abc", "1234567890", "16704 0 1", "16704 3", "16704 place 0 0 0 0", "16704 place 9 0 0 0 1",
             "16704 view 200", "16704 hold 0", "16704 hold 90", "16704 dance"])

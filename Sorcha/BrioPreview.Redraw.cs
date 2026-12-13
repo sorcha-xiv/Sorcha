@@ -124,7 +124,7 @@ internal sealed partial class BrioPreview
                 log.Information("[Redraw] Model drawn again after {Milliseconds:0} ms; animation speed restored.",
                     System.Diagnostics.Stopwatch.GetElapsedTime(catchUpStarted).TotalMilliseconds);
             }
-            if (HeldTransformGap(target) is not { } gap)
+            if (KeepMountTransform(target) || HeldTransformGap(target) is not { } gap)
                 return;
             if (!gap.Visible)
             {

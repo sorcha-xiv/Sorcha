@@ -276,7 +276,7 @@ internal sealed partial class SorchaWindow
                     return;
                 }
                 pairTestActorGender = brio.Actor is { } actor ? glamourer.ValueOf((int)actor.ObjectIndex, "Gender") : null;
-                if (!AddPartner(FindPairTestMod()!) || brio.Partner is null)
+                if (!AddPartner(FindPairTestMod()!) || brio.PartnerCount == 0)
                 {
                     KeepPairTestMeta();
                     FailPairTest($"Add partner failed: {actionStatus}");
@@ -289,12 +289,12 @@ internal sealed partial class SorchaWindow
                 break;
 
             case PairTestStep.WaitingForPartner:
-                if (partnerStage != PartnerStage.Dancing)
+                if (FirstPartner is not { Stage: PartnerStage.Dancing })
                 {
                     if (partnerMod is null)
                         FailPairTest($"The partner was removed: {actionStatus}");
                     else if (Stopwatch.GetElapsedTime(pairTestWaitStarted) > TimeSpan.FromSeconds(10))
-                        FailPairTest($"The partner did not start the emote ({partnerStage}, drawn {brio.IsPartnerDrawn()}, {DescribeStance(brio.ReadPartnerStance())}).");
+                        FailPairTest($"The partner did not start the emote ({FirstPartner?.Stage}, drawn {brio.IsPartnerDrawn(FirstPartner?.Character)}, {DescribeStance(brio.ReadPartnerStance(FirstPartner?.Character))}).");
                     return;
                 }
                 if (CheckPairTestPartner() is { } problem)
@@ -310,7 +310,7 @@ internal sealed partial class SorchaWindow
             case PairTestStep.Dancing:
                 if (Stopwatch.GetElapsedTime(pairTestWaitStarted) < PairTestHold)
                 {
-                    if (brio.PartnerOffset() is { } drift && (drift.Meters > PairTestMaxMeters || drift.Degrees > PairTestMaxDegrees))
+                    if (brio.PartnerOffset(FirstPartner?.Character) is { } drift && (drift.Meters > PairTestMaxMeters || drift.Degrees > PairTestMaxDegrees))
                         FailPairTest($"The partner drifted off the actor's spot while dancing ({drift.Meters:F3} m, {drift.Degrees:F1} degrees).");
                     return;
                 }
@@ -355,18 +355,25 @@ internal sealed partial class SorchaWindow
             case PairTestStep.WaitingForCopy:
                 if (!AdvancePairCopies())
                     return;
-                if (!RemovePartner() || brio.Partner is not null)
+                if (!RemovePartners() || brio.PartnerCount > 0)
                 {
                     FailPairTest("Remove partner left the partner or its collection.");
                     return;
                 }
                 Trace("test.pair.removed", true, "The partner and its collection are gone.");
+                if (pairTestKind == PairTestKind.Duet && !QueueDuetExitDownload())
+                {
+                    FailPairTest("The shared mod for the exit check could not be queued.");
+                    return;
+                }
                 Close();
                 pairTestStep = PairTestStep.WaitingForExit;
                 break;
 
             case PairTestStep.WaitingForExit:
                 if (isOpen || !IsSessionRestored || brio.IsGPosing)
+                    return;
+                if (pairTestKind == PairTestKind.Duet && !CheckDuetExitDownload())
                     return;
                 if (!pairTestInstalls)
                 {
@@ -436,7 +443,7 @@ internal sealed partial class SorchaWindow
     // What Add partner must have done, or why not.
     private string? CheckPairTestPartner()
     {
-        if (brio.Actor is not { } actor || brio.Partner is not { } partner)
+        if (brio.Actor is not { } actor || FirstPartner?.Character is not { } partner || !brio.IsOnStage(partner))
             return "The partner or the actor is gone.";
         var actorIndex = (int)actor.ObjectIndex;
         var partnerIndex = (int)partner.ObjectIndex;
@@ -451,17 +458,17 @@ internal sealed partial class SorchaWindow
         var partnerEmote = PartnerMotion(playingEmote.ModDirectory, emote);
         if (pairTestKind == PairTestKind.Duet && partnerEmote.Loop == emote.Loop)
             return $"Partner plays was set, yet the partner plays the actor's {emote.Command}.";
-        if (brio.ReadPartnerStance() is not { } stance || stance.BaseOverride != partnerEmote.Loop
+        if (brio.ReadPartnerStance(partner) is not { } stance || stance.BaseOverride != partnerEmote.Loop
             || brio.ReadLocalActorStance() is not { } actorStance || actorStance.BaseOverride != emote.Loop)
-            return $"Not on actor {emote.Command} and partner {partnerEmote.Command}: actor {DescribeStance(brio.ReadLocalActorStance())}, partner {DescribeStance(brio.ReadPartnerStance())}.";
-        if (brio.PartnerOffset() is not { } offset || offset.Meters > PairTestMaxMeters || offset.Degrees > PairTestMaxDegrees)
-            return $"The partner is not on the actor's spot ({(brio.PartnerOffset() is { } gap ? $"{gap.Meters:F3} m, {gap.Degrees:F1} degrees" : "unreadable")}).";
+            return $"Not on actor {emote.Command} and partner {partnerEmote.Command}: actor {DescribeStance(brio.ReadLocalActorStance())}, partner {DescribeStance(brio.ReadPartnerStance(partner))}.";
+        if (brio.PartnerOffset(partner) is not { } offset || offset.Meters > PairTestMaxMeters || offset.Degrees > PairTestMaxDegrees)
+            return $"The partner is not on the actor's spot ({(brio.PartnerOffset(partner) is { } gap ? $"{gap.Meters:F3} m, {gap.Degrees:F1} degrees" : "unreadable")}).";
         if (IsPartsTest && (brio.ActorRaceSexId() is not { } race || emotes.LoopFile(emote, race) is not { } loop
             || preview.ServedToPreviewActor(loop) is not { } actorServed || !ServedFrom(pairTestActorFiles, actorServed)))
             return $"The actor is not served its own option's file for {emote.Name}.";
         pairTestFindings.Add(partnerEmote == emote
-            ? $"actor model c{brio.ActorRaceSexId():D4}, partner c{brio.PartnerRaceSexId():D4}, both on {emote.Command}"
-            : $"actor model c{brio.ActorRaceSexId():D4} on {emote.Command}, partner c{brio.PartnerRaceSexId():D4} on {partnerEmote.Command}");
+            ? $"actor model c{brio.ActorRaceSexId():D4}, partner c{brio.PartnerRaceSexId(partner):D4}, both on {emote.Command}"
+            : $"actor model c{brio.ActorRaceSexId():D4} on {emote.Command}, partner c{brio.PartnerRaceSexId(partner):D4} on {partnerEmote.Command}");
         return null;
     }
 
@@ -469,7 +476,7 @@ internal sealed partial class SorchaWindow
     // hold, since the render skeleton takes the scale a frame after Brio sets it).
     private string? CheckPartnerHeight(string label)
     {
-        if (brio.Actor is not { } actor || brio.Partner is not { } partner
+        if (brio.Actor is not { } actor || FirstPartner?.Character is not { } partner || !brio.IsOnStage(partner)
             || CharacterHeight.Read(actor.Address) is not { } mine || CharacterHeight.Read(partner.Address) is not { } theirs)
             return $"{label}'s height or the actor's could not be read.";
         if (MathF.Abs(theirs.Meters - mine.Meters) > mine.Meters * PairTestHeightShare)
@@ -534,9 +541,9 @@ internal sealed partial class SorchaWindow
     private ModChoice? PairTestModNamed(string name)
         => preview.Mods.FirstOrDefault(mod => mod.Name.Trim().Equals(name.Trim(), StringComparison.OrdinalIgnoreCase));
 
-    // The test's packages: the mod, and for the duet the partner's second mod.
+    // The duet's last package joins cleanup only once the test queues it on exit.
     private IEnumerable<PreparedPackage> PairTestPackages()
-        => new[] { pairTestPackage, pairTestKind == PairTestKind.Duet ? duetTestPartnerPackage : null }.OfType<PreparedPackage>();
+        => new[] { pairTestPackage, duetTestPartnerPackage, duetExitPackage }.OfType<PreparedPackage>();
 
     // Their installed mods.
     private IEnumerable<ModChoice> PairTestMods()
@@ -585,10 +592,20 @@ internal sealed partial class SorchaWindow
     private void EndPairTest()
     {
         pairTestStep = PairTestStep.Idle;
+        if (duetExitPackage is not null && SharedDownloadBusy)
+        {
+            CancelTryout();
+            sharedDownload = null;
+            pendingSharedRefresh = null;
+            EndStudioBrowsing();
+        }
+        duetExitPackage = null;
+        duetSharedPartner = null;
         pairTestPage = null;
         pairTestLinked = null;
         pairTestEntry = null;
         pairTestPrepare = null;
+        RestorePairTestOutfit();
         DeletePairTestLook();
         try
         {

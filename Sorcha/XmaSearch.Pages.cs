@@ -297,6 +297,10 @@ internal sealed partial class XmaSearch
                 return ModCategory.Body;
             case 10:
                 return ModCategory.Tattoos;
+            case MinionType:
+                return ModCategory.Minions;
+            case MountType:
+                return ModCategory.Mounts;
             case AnimationType:
                 return ModCategory.Emotes;
             case PoseType:
@@ -315,6 +319,8 @@ internal sealed partial class XmaSearch
             4 => "Hair",
             10 => "Tattoo",
             12 => "Character Scaling",
+            MinionType => "Minion",
+            MountType => "Mount",
             AnimationType => "Animation",
             PoseType => "Pose",
             _ => "Other",

@@ -16,7 +16,8 @@ namespace Sorcha;
 // its look is worn or is the partner's. The menu, also opened by a right-click anywhere on the row, holds Rename (the
 // name becomes a text field), Copy macro command (SorchaWindow.WearCommand.cs), Use for partner on an own look that
 // kept its files, and Delete, which asks once more. A look with missing mods shows its name in the warning color with
-// a warning icon; its tooltip names what is missing.
+// a warning icon; its tooltip names what is missing. Above the tabs, the choice to share looks with sync pairs
+// (SorchaWindow.LookSharing.cs).
 internal sealed partial class SorchaWindow
 {
     private enum LooksTab
@@ -56,9 +57,13 @@ internal sealed partial class SorchaWindow
             shownLooks = null;
         var all = shownLooks ?? recipeStore.Recipes;
         var tabs = LookTabsOf(all);
+        DrawLookSharing();
         var partners = (tabs.Partners.Length > 0 || targetLook is not null) && DrawLooksTabs() == LooksTab.Partners;
         if (partners)
+        {
             DrawSaveTargetLook();
+            DrawGetSharedMods();
+        }
         var looks = partners ? tabs.Partners : tabs.Mine;
         if (looks.Length == 0)
         {

@@ -1,24 +1,36 @@
 namespace Sorcha;
 
-// Mods that land in Penumbra while the studio is open (its importer, its folder watcher, another plugin): the
+// Mods that land in Penumbra during a studio session or a shared download (importer, folder watcher, another plugin): the
 // catalog reloads at once, so the mod's card is listed under its part, and a tryout claims the mod it waits for.
 // Sorcha does not preview any other arrival, because a mod can arrive for reasons the player did not just trigger, such
 // as an update.
 internal sealed partial class SorchaWindow
 {
-    // Runs every studio frame; costs one flag read unless Penumbra's library changed.
-    private void AdvanceArrivals()
+    private void AdvanceDownloads()
     {
-        // Changes stay recorded until an actor is connected; StartActor then discards them with its own reload.
-        if (!brio.IsActive || !preview.TakeLibraryChanges(out var arrived))
+        AdvanceTryout();
+        AdvanceArrivals();
+        AdvanceSharedDownload();
+        AdvanceSharedDressing();
+    }
+
+    // An install can land without a GPose actor or exactly as one connects. Opening still forces a full reload
+    // but must pass arrivals through the same matching step as a regular library change.
+    private void AdvanceArrivals(bool opening = false)
+    {
+        if (!opening && !brio.IsActive && !SharedDownloadBusy)
+            return;
+        if (!preview.TakeLibraryChanges(out var arrived) && !opening)
             return;
 
-        SlowStep.Measure(log, "studio.library-refresh", () => preview.Refresh());
+        SlowStep.Measure(log, opening ? "open.penumbra-refresh" : "studio.library-refresh", () => preview.Refresh());
         FileLateTryouts();
+        if (arrived.Count == 0)
+            return;
         var mods = arrived.Select(FindInstalled).OfType<ModChoice>().ToArray();
         ClaimTryoutArrival(mods);
         if (mods.LastOrDefault() is { } newest)
-            Trace("library.arrival", true, $"A mod installed during the session is listed under {ModCatalog.Label(newest.Categories)}.");
+            Trace("library.arrival", true, $"An installed mod is listed under {ModCatalog.Label(newest.Categories)}.");
     }
 
     private ModChoice? FindInstalled(string directory)

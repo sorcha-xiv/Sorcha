@@ -19,12 +19,16 @@ internal sealed record ModChoice(
     uint[] EmoteIds,
     // The XIV Mod Archive mod its meta.json names as its page (XmaSearch.ModIdOf), else empty. Like ThumbnailPath, set
     // by the background pass over the packages.
-    string XmaId = "");
+    string XmaId = "")
+{
+    public CompanionChoice[] Companions { get; init; } = [];
+}
 
 internal sealed record ModOptionGroup(string Name, string[] Options, GroupType Type);
 
 // Owns every temporary Penumbra setting Sorcha makes: the studio's preview layers on the GPose actor's collection
-// (PreviewKey) and the worn recipe's layers on the player's own collection (WornKey, PenumbraPreview.Wear.cs).
+// (PreviewKey) and the worn recipe's layers on the player's own collection (WornKey, PenumbraPreview.Wear.cs), and the
+// shared look's temporary mod there (PenumbraPreview.Share.cs).
 // PenumbraPreview.Library.cs follows mods entering and leaving Penumbra's library.
 internal sealed partial class PenumbraPreview
 {
@@ -64,6 +68,8 @@ internal sealed partial class PenumbraPreview
     private IReadOnlyDictionary<string, string> modFolders = new Dictionary<string, string>();
     // Mod directory -> what its meta.json replaces (ReshapedModels), replaced on every refresh with the library it describes.
     private ConcurrentDictionary<string, ModFiles> modFiles = new(StringComparer.OrdinalIgnoreCase);
+    // Installs can overlap. Only the latest pass can signal that the library includes its page IDs.
+    private Task<bool>? readModFiles;
     // Mod directory -> files on screen, from the last measurement. Any layer change clears it (an old count may
     // describe a different stacking); a native change keeps it until the re-measurement replaces it.
     private IReadOnlyDictionary<string, int>? visibleFiles;
@@ -75,6 +81,7 @@ internal sealed partial class PenumbraPreview
         this.pluginInterface = pluginInterface;
         this.log = log;
         this.dataManager = dataManager;
+        Companions = new CompanionCatalog(ReadCompanions(dataManager));
         apiVersion = new ApiVersion(pluginInterface);
         getModList = new GetModListAdapterOld(pluginInterface);
         getChangedItems = new GetChangedItemAdapterList(pluginInterface);
@@ -101,6 +108,8 @@ internal sealed partial class PenumbraPreview
         convertTextureData = new ConvertTextureData(pluginInterface);
         createTemporaryCollection = new CreateTemporaryCollection(pluginInterface);
         addTemporaryMod = new AddTemporaryMod(pluginInterface);
+        removeTemporaryMod = new RemoveTemporaryMod(pluginInterface);
+        getModDirectory = new GetModDirectory(pluginInterface);
         assignTemporaryCollection = new AssignTemporaryCollection(pluginInterface);
         deleteTemporaryCollection = new DeleteTemporaryCollection(pluginInterface);
         getMetaManipulations = new GetMetaManipulations(pluginInterface);
@@ -125,6 +134,7 @@ internal sealed partial class PenumbraPreview
     public IReadOnlyList<RecipeLayer> ActiveLayers => activeCollectionId.HasValue ? activeLayers : wornLayers;
 
     public IReadOnlyDictionary<string, int>? VisibleFiles => visibleFiles;
+    public IReadOnlyDictionary<string, int>? CompanionFiles { get; private set; }
 
     // The game paths the actor had loaded at that measurement (PreviewCheck reads which gear models it asks for).
     public IReadOnlySet<string> MeasuredGamePaths { get; private set; } = new HashSet<string>();
@@ -164,15 +174,26 @@ internal sealed partial class PenumbraPreview
 
     // Reads which loaded files on the actor come from each active layer's folder. Runs on the framework thread
     // (Penumbra walks the actor's resource tree), only after a change has settled, never per frame.
-    public bool MeasureVisibleFiles(IGameObject? target)
+    public bool MeasureVisibleFiles(IGameObject? target, ushort? companionIndex = null)
     {
         measuredVersion = appearanceVersion;
+        CompanionFiles = null;
         var layers = ActiveLayers;
         if (target is null || layers.Count == 0)
             return false;
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         if (ReadLoaded((int)target.ObjectIndex) is not { } loaded)
             return false;
+        // A GPose companion owns a separate resource tree. A path shared with the rider counts once.
+        if (companionIndex is { } child && ReadLoaded(child) is { } companion)
+        {
+            var childCounts = CountLayerFiles(companion, layers);
+            CompanionFiles = layers.Select((layer, index) => (layer.ModDirectory, Count: childCounts[index]))
+                .ToDictionary(entry => entry.ModDirectory, entry => entry.Count, StringComparer.OrdinalIgnoreCase);
+            loaded = new Dictionary<string, HashSet<string>>(loaded, loaded.Comparer);
+            foreach (var (path, paths) in companion)
+                loaded.TryAdd(path, paths);
+        }
         var counts = CountLayerFiles(loaded, layers);
         MeasuredGamePaths = loaded.Values.SelectMany(paths => paths).ToHashSet(StringComparer.OrdinalIgnoreCase);
         visibleFiles = layers
@@ -253,6 +274,10 @@ internal sealed partial class PenumbraPreview
             return false;
         }
     }
+
+    // A recipient can still match by package and name if the scan failed. Publishing to every pair requires success.
+    public bool ReadingModFiles => readModFiles is { IsCompleted: false };
+    public bool ModFilesRead => readModFiles is { IsCompletedSuccessfully: true } read && read.Result;
 
     private bool HasSupportedApi() => apiVersion.Valid && apiVersion.Invoke().Breaking == SupportedApiBreaking;
 
@@ -423,7 +448,7 @@ internal sealed partial class PenumbraPreview
         IReadOnlyDictionary<string, (string Path, string Image)> packages,
         ConcurrentDictionary<string, ModFiles> files)
     {
-        _ = Task.Run(() =>
+        readModFiles = Task.Run(() =>
         {
             try
             {
@@ -439,16 +464,17 @@ internal sealed partial class PenumbraPreview
                         }
                         : mod)
                     .ToArray();
-                Interlocked.CompareExchange(ref mods, withThumbnails, published);
+                return ReferenceEquals(Interlocked.CompareExchange(ref mods, withThumbnails, published), published);
             }
             catch (Exception exception)
             {
-                log.Warning("Sorcha could not resolve mod thumbnails ({ErrorType}).", exception.GetType().Name);
+                log.Warning("Sorcha could not read mod pages and thumbnails ({ErrorType}).", exception.GetType().Name);
+                return false;
             }
         });
     }
 
-    private static ModChoice CreateMod(
+    private ModChoice CreateMod(
         string directory,
         string name,
         IReadOnlyDictionary<string, object?>? changedItems)
@@ -462,6 +488,9 @@ internal sealed partial class PenumbraPreview
                 categories |= ModCatalog.Classify(item.Key, item.Value);
         }
 
+        var companions = CompanionTargets(changedItems);
+        foreach (var companion in companions)
+            categories |= companion.Part;
         categories = ModCatalog.ClassifyMod(name, directory, categories, changedItems?.ContainsKey(ModCatalog.AnimationItem) == true);
         var hairstyles = changedItems?
             .Select(item => ModCatalog.HairstyleValue(item.Key, item.Value))
@@ -476,9 +505,12 @@ internal sealed partial class PenumbraPreview
             categories,
             affectedItems,
             changedItems?.Values.Select(ModCatalog.EquipmentItemId).OfType<uint>().Distinct().Order().ToArray() ?? [],
-            hairstyles.Length == 1 ? hairstyles[0] : null,
+            companions.Length == 0 && hairstyles.Length == 1 ? hairstyles[0] : null,
             null,
-            changedItems?.Values.Select(ModCatalog.EmoteId).OfType<uint>().Distinct().Order().ToArray() ?? []);
+            changedItems?.Values.Select(ModCatalog.EmoteId).OfType<uint>().Distinct().Order().ToArray() ?? [])
+        {
+            Companions = companions,
+        };
     }
 
     // The mod's folder on disk, from the last refresh.
@@ -633,6 +665,7 @@ internal sealed partial class PenumbraPreview
             activeObjectIndex = null;
             activeLayers = [];
             visibleFiles = null;
+            CompanionFiles = null;
             appearanceVersion++;
             RestoreWornLayers(collectionId);
             if (objectIndex.HasValue)

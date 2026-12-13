@@ -35,7 +35,7 @@ internal sealed class XmaBrowserStartException(Exception inner) : HttpRequestExc
 // own plus "Sorcha/<version>", so XMA can tell these requests apart.
 //
 // Lifetime: the browser starts on the first request (about a second) on its own STA thread with a WinForms message loop,
-// and Stop (studio closed, plugin unloaded) closes it with its browser processes. One request runs at a time. A request
+// and Stop closes it with its browser processes at session end or plugin unload. One request runs at a time. A request
 // in flight when the browser closes fails at once (BrowserWindow.Shutdown), and a browser whose processes ended on
 // their own is replaced by the next request (Forget).
 internal sealed partial class XmaBrowser

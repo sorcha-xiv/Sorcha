@@ -13,8 +13,8 @@ internal sealed record AppearanceSection(string Name, FontAwesomeIcon Icon, Appe
 
 // The studio's left-rail sections, their categories, and the camera frame each category uses.
 //
-// Mods and the game's own options live apart. Mod sections follow what XIV Mod Archive tells apart, one list each, so
-// no mod section has tabs: Face holds every face part (one tab per facial feature showed the same Face mods under each
+// Most mod sections follow what XIV Mod Archive tells apart. Companions also has a game model picker so the player
+// can see what a mod replaces. Face holds every face part (one tab per facial feature showed the same Face mods under each
 // name) and Body holds shape and skin (XMA's skin mods are Body Replacement mods, so a Skin tab listed Shape's mods
 // again). The game's options live in the Character section, so a mod list starts at the same height on every part.
 internal static class AppearanceNavigation
@@ -41,6 +41,11 @@ internal static class AppearanceNavigation
         [
             new("Dances and emotes", ModCategory.Emotes, CameraFrame.FullBody),
             new("Poses", ModCategory.Poses, CameraFrame.FullBody, OnlineOnly: true),
+        ]),
+        new("Companions", FontAwesomeIcon.Paw,
+        [
+            new("Mounts", ModCategory.Mounts, CameraFrame.Mount),
+            new("Minions", ModCategory.Minions, CameraFrame.FullBody),
         ]),
         // Every mod the other sections do not take (ModCatalog.ClassifyMod, Locate): skill and movement animations, weapons,
         // and mods Sorcha could not sort. Named Unsorted mods rather than Other, which does not say what it holds.

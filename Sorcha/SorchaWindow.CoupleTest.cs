@@ -12,7 +12,8 @@ namespace Sorcha;
 // the options' view angle. The partner's pose is read again as each hold ends, so a pose lost after it landed fails; a
 // redraw during the hold sends the partner back for its pose (KeepPartner), and the test waits and checks it again. With
 // relook, the partner then comes back in each of CoupleTestRelooks in turn, as picks under Partner looks like do, and is
-// checked the same way.
+// checked the same way. With group, Add everyone then fills the stage (SorchaWindow.PoseCast.cs), and every partner must
+// hold its own file (none twice while the pack has files no one holds) where its placement puts it.
 // Leaving Poses must bring the actor back to its standing idle with no partner; then it exits. It downloads a real mod,
 // so it runs only by name. Nothing is installed, and the test card's placement is forgotten.
 internal sealed partial class SorchaWindow
@@ -26,6 +27,7 @@ internal sealed partial class SorchaWindow
         WaitingForPose,
         WaitingForPartner,
         Holding,
+        WaitingForGroup,
         WaitingForIdle,
         WaitingForExit,
     }
@@ -206,48 +208,48 @@ internal sealed partial class SorchaWindow
                     FailCoupleTest("The test card's partner placement could not be saved.");
                     return;
                 }
-                if (coupleTestOptions.PartnerPose is { } partnerChoice)
-                    (partnerPoseIndex, partnerPosePicked) = (partnerChoice - 1, true);
-                if (!AddPosePartner(actorPose.Key))
+                if (AddPosePartner(actorPose.Key) is not { } added)
                 {
                     FailCoupleTest($"Add partner failed: {actionStatus}");
                     return;
                 }
+                if (coupleTestOptions.PartnerPose is { } partnerChoice)
+                    (added.PoseIndex, added.PosePicked) = (partnerChoice - 1, true);
                 coupleTestWaitStarted = Stopwatch.GetTimestamp();
                 coupleTestStep = CoupleTestStep.WaitingForPartner;
                 break;
 
             case CoupleTestStep.WaitingForPartner:
-                if (partnerStage != PartnerStage.Dancing)
+                if (FirstPartner is not { Stage: PartnerStage.Dancing, PoseIndex: { } partnerIndex } partner)
                 {
                     // A redraw that sends the partner back for its pose again restarts the wait for Brio to apply it.
                     coupleTestReadFrame = 0;
                     if (partnerPose is null)
                         FailCoupleTest($"The partner was removed: {actionStatus}");
                     else if (Stopwatch.GetElapsedTime(coupleTestWaitStarted) > TimeSpan.FromSeconds(10))
-                        FailCoupleTest($"The partner did not take its pose ({partnerStage}, drawn {brio.IsPartnerDrawn()}).");
+                        FailCoupleTest($"The partner did not take its pose ({FirstPartner?.Stage}, drawn {brio.IsPartnerDrawn(FirstPartner?.Character)}).");
                     return;
                 }
                 if (!CoupleTestSettled(frame))
                     return;
                 var held = posePacks[actorPose!.Key];
                 // The partner's file is picked once it is drawn (PoseNames.PartnerStart), so its spot is known only now.
-                var expected = CurrentPosePlacement(actorPose.Key, held, actorPose);
+                var expected = CurrentPosePlacement(actorPose.Key, held, actorPose, partner);
                 coupleTestPlacement = (expected.Offset.Length(), MathF.Abs(expected.Turn));
                 coupleTestFindings.Add(FormattableString.Invariant(
                     $"placed {expected.Side:F3} {expected.Up:F3} {expected.Forward:F3} {expected.Turn:F1} {expected.Height:F3} (side up forward turn height)"));
-                var partnerExport = brio.ReadPartnerPose();
-                if ((CheckCoupleTestBody("The partner", partnerExport) ?? CheckCoupleTestBone("The partner", partnerExport, held.Poses[partnerPoseIndex])) is { } partnerHead)
+                var partnerExport = brio.ReadPartnerPose(partner.Character);
+                if ((CheckCoupleTestBody("The partner", partnerExport) ?? CheckCoupleTestBone("The partner", partnerExport, held.Poses[partnerIndex])) is { } partnerHead)
                 {
                     FailCoupleTest(partnerHead);
                     return;
                 }
-                if (CheckCoupleTestSpot() is { } spot)
+                if (CheckCoupleTestSpot(partner, coupleTestPlacement) is { } spot)
                 {
                     FailCoupleTest(spot);
                     return;
                 }
-                coupleTestFindings.Add($"the partner on pose {partnerPoseIndex + 1} ({held.Poses[partnerPoseIndex].Label}), {coupleTestPlacement.Meters:F2} m from the actor and turned {coupleTestPlacement.Degrees:F0} degrees");
+                coupleTestFindings.Add($"the partner on pose {partnerIndex + 1} ({held.Poses[partnerIndex].Label}), {coupleTestPlacement.Meters:F2} m from the actor and turned {coupleTestPlacement.Degrees:F0} degrees");
                 if (coupleTestRelooks == 0 && coupleTestOptions.ViewDegrees != 0f && !brio.Rotate(coupleTestOptions.ViewDegrees * MathF.PI / 180f))
                 {
                     FailCoupleTest($"The pair could not be turned for the view: {brio.Status}");
@@ -262,7 +264,7 @@ internal sealed partial class SorchaWindow
                 break;
 
             case CoupleTestStep.Holding:
-                if (partnerStage != PartnerStage.Dancing)
+                if (FirstPartner is not { Stage: PartnerStage.Dancing, PoseIndex: { } heldIndex } heldPartner)
                 {
                     coupleTestWaitStarted = Stopwatch.GetTimestamp();
                     coupleTestStep = CoupleTestStep.WaitingForPartner;
@@ -270,21 +272,22 @@ internal sealed partial class SorchaWindow
                 }
                 if (Stopwatch.GetElapsedTime(coupleTestWaitStarted) < TimeSpan.FromSeconds(coupleTestOptions.HoldSeconds))
                 {
-                    if (CheckCoupleTestSpot() is { } drift)
+                    if (CheckCoupleTestSpot(heldPartner, coupleTestPlacement) is { } drift)
                         FailCoupleTest($"While held: {drift}");
                     return;
                 }
                 var heldPack = posePacks[actorPose!.Key];
-                if (CheckCoupleTestBone("The held partner", brio.ReadPartnerPose(), heldPack.Poses[partnerPoseIndex]) is { } lost)
+                if (CheckCoupleTestBone("The held partner", brio.ReadPartnerPose(heldPartner.Character), heldPack.Poses[heldIndex]) is { } lost)
                 {
-                    FailCoupleTest($"Looking like {partnerLookChoice}: {lost}");
+                    FailCoupleTest($"Looking like {heldPartner.LookChoice}: {lost}");
                     return;
                 }
                 if (coupleTestOptions.Relook && coupleTestRelooks < CoupleTestRelooks.Length)
                 {
                     // A new look for the partner, as a pick under Partner looks like brings one (DrawPartnerLook).
                     partnerLookChoice = CoupleTestRelooks[coupleTestRelooks++];
-                    if (!AddPosePartner(actorPose.Key))
+                    partnerSavedLookId = null;
+                    if (!RelookPosePartner(heldPartner))
                     {
                         FailCoupleTest($"The partner could not come back in a new look: {actionStatus}");
                         return;
@@ -294,21 +297,50 @@ internal sealed partial class SorchaWindow
                     coupleTestStep = CoupleTestStep.WaitingForPartner;
                     return;
                 }
-                // Leaving Poses for the part beside it, as the player's click does.
-                selectedCategory = 0;
-                SelectCategory();
-                coupleTestWaitStarted = Stopwatch.GetTimestamp();
-                coupleTestStep = CoupleTestStep.WaitingForIdle;
+                if (coupleTestOptions.Group && cast.Count == 1)
+                {
+                    AddEveryone(actorPose.Key, heldPack);
+                    if (cast.Count < 2)
+                    {
+                        FailCoupleTest(heldPack.Poses.Count > 2 ? $"Add everyone brought no partner: {actionStatus}" : "The pack holds two poses, so Add everyone has no one to add.");
+                        return;
+                    }
+                    Trace("test.couple.group", true, $"Add everyone brought {cast.Count - 1} more partner(s).");
+                    coupleTestWaitStarted = Stopwatch.GetTimestamp();
+                    coupleTestStep = CoupleTestStep.WaitingForGroup;
+                    return;
+                }
+                LeaveCoupleTestPoses();
+                break;
+
+            case CoupleTestStep.WaitingForGroup:
+                if (cast.Any(partner => partner.Stage != PartnerStage.Dancing) || cast.Count < 2)
+                {
+                    coupleTestReadFrame = 0;
+                    if (cast.Count < 2)
+                        FailCoupleTest($"The group lost its partners: {actionStatus}");
+                    else if (Stopwatch.GetElapsedTime(coupleTestWaitStarted) > TimeSpan.FromSeconds(30))
+                        FailCoupleTest($"Not every partner took its pose ({string.Join(", ", cast.Select(partner => partner.Stage))}).");
+                    return;
+                }
+                if (!CoupleTestSettled(frame))
+                    return;
+                if (CheckCoupleTestGroup() is { } group)
+                {
+                    FailCoupleTest(group);
+                    return;
+                }
+                LeaveCoupleTestPoses();
                 break;
 
             case CoupleTestStep.WaitingForIdle:
-                if (brio.IsActorPosed || brio.Partner is not null || brio.ActorSpeed() is not > 0f || !brio.IsActorStanding)
+                if (brio.IsActorPosed || brio.PartnerCount > 0 || cast.Count > 0 || brio.ActorSpeed() is not > 0f || !brio.IsActorStanding)
                 {
                     if (Stopwatch.GetElapsedTime(coupleTestWaitStarted) > TimeSpan.FromSeconds(3))
-                        FailCoupleTest($"Leaving Poses did not bring the standing idle back (posed {brio.IsActorPosed}, partner {brio.Partner is not null}, speed {brio.ActorSpeed()}, {DescribeStance(brio.ReadLocalActorStance())}).");
+                        FailCoupleTest($"Leaving Poses did not bring the standing idle back (posed {brio.IsActorPosed}, partners {brio.PartnerCount}, speed {brio.ActorSpeed()}, {DescribeStance(brio.ReadLocalActorStance())}).");
                     return;
                 }
-                Trace("test.couple.idle", true, "Leaving Poses brought the actor back to its standing idle without the partner.");
+                Trace("test.couple.idle", true, "Leaving Poses brought the actor back to its standing idle without partners.");
                 Close();
                 coupleTestStep = CoupleTestStep.WaitingForExit;
                 break;
@@ -384,11 +416,47 @@ internal sealed partial class SorchaWindow
         return distance <= CoupleTestMaxRotation ? null : $"{label}'s {bone} bone is not turned as its file says (distance {distance:F4}).";
     }
 
-    private string? CheckCoupleTestSpot()
-        => brio.PartnerOffset() is not { } gap ? "The partner's or the actor's model could not be read."
-            : MathF.Abs(gap.Meters - coupleTestPlacement.Meters) > CoupleTestMaxMeters || MathF.Abs(gap.Degrees - coupleTestPlacement.Degrees) > CoupleTestMaxDegrees
-                ? $"The partner stands {gap.Meters:F2} m away turned {gap.Degrees:F1} degrees; its placement says {coupleTestPlacement.Meters:F2} m and {coupleTestPlacement.Degrees:F1} degrees."
+    // Leaving Poses for the part beside it, as the player's click does.
+    private void LeaveCoupleTestPoses()
+    {
+        selectedCategory = 0;
+        SelectCategory();
+        coupleTestWaitStarted = Stopwatch.GetTimestamp();
+        coupleTestStep = CoupleTestStep.WaitingForIdle;
+    }
+
+    // placement: meters from the actor and degrees turned from its facing.
+    private string? CheckCoupleTestSpot(CastPartner partner, (float Meters, float Degrees) placement)
+        => brio.PartnerOffset(partner.Character) is not { } gap ? $"Partner {PartnerNumber(partner)}'s or the actor's model could not be read."
+            : MathF.Abs(gap.Meters - placement.Meters) > CoupleTestMaxMeters || MathF.Abs(gap.Degrees - placement.Degrees) > CoupleTestMaxDegrees
+                ? $"Partner {PartnerNumber(partner)} stands {gap.Meters:F2} m away turned {gap.Degrees:F1} degrees; its placement says {placement.Meters:F2} m and {placement.Degrees:F1} degrees."
             : null;
+
+    // Every partner of the group on its own file while the pack has files no one holds, its body whole, its checked bone
+    // turned as its file says, and standing where its placement puts it.
+    private string? CheckCoupleTestGroup()
+    {
+        var pack = posePacks[actorPose!.Key];
+        var held = new List<int> { actorPose.Index };
+        foreach (var partner in cast)
+        {
+            var number = PartnerNumber(partner);
+            if (partner.PoseIndex is not { } index)
+                return $"Partner {number} holds no pose.";
+            if (held.Contains(index) && held.Count < pack.Poses.Count)
+                return $"Partner {number} holds pose {index + 1}, which another character holds, while the pack has free ones.";
+            held.Add(index);
+            var export = brio.ReadPartnerPose(partner.Character);
+            if ((CheckCoupleTestBody($"Partner {number}", export) ?? CheckCoupleTestBone($"Partner {number}", export, pack.Poses[index])) is { } pose)
+                return pose;
+            var placement = CurrentPosePlacement(actorPose.Key, pack, actorPose, partner);
+            if (CheckCoupleTestSpot(partner, (placement.Offset.Length(), MathF.Abs(placement.Turn))) is { } spot)
+                return spot;
+        }
+        coupleTestFindings.Add($"a group of {cast.Count} partners on poses {string.Join(", ", cast.Select(partner => partner.PoseIndex!.Value + 1))}");
+        Trace("test.couple.group", true, $"All {cast.Count} partners hold their own poses where their placements put them.");
+        return null;
+    }
 
     private void FailCoupleTest(string detail)
     {

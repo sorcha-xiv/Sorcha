@@ -105,7 +105,7 @@ internal sealed partial class SorchaWindow
             UndoLastStep();
         ImGui.EndDisabled();
         ImGui.SameLine();
-        ImGui.BeginDisabled(busy || !changed);
+        ImGui.BeginDisabled(busy || (!changed && brio.ShownCompanion is null));
         if (IconButton(FontAwesomeIcon.History, "Undo every change"))
         {
             var restored = RestorePreview();

@@ -100,6 +100,7 @@ internal sealed partial class SorchaWindow
         recolorTestStep != RecolorTestStep.Idle ||
         clothesTestStep != ClothesTestStep.Idle ||
         emoteTestStep != EmoteTestStep.Idle ||
+        companionTest != CompanionTestStep.Idle ||
         animationTestStep != AnimationTestStep.Idle ||
         pairTestStep != PairTestStep.Idle ||
         coupleTestStep != CoupleTestStep.Idle ||
@@ -117,6 +118,8 @@ internal sealed partial class SorchaWindow
         var refusal =
             IsTestRunning
                 ? "A Sorcha test is already running."
+            : SharedDownloadBusy || RecipeBusy
+                ? "Wait for the current download or save to finish before starting a clean test."
             : isOpen || brio.IsGPosing || preview.IsActive || glamourer.IsActive
                 ? "Close the current Sorcha/GPose session before starting a clean test."
             : brio.NativeUiHidden

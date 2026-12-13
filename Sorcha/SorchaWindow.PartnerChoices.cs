@@ -10,7 +10,8 @@ namespace Sorcha;
 // Every known couple mod is one of these choices on the same path (Add partner, DressPartner with the chosen mod and
 // options, both motions started in one frame): the mod, the motion and the options.
 // - Partner looks like: the other gender, the actor with its mods, the player's target when the studio opened, or a saved
-//   look that kept its files; a pick brings a new partner. The target's copy is saved as a partner look from Saved looks
+//   look that kept its files; a pick brings a new partner (for a pose, the partner picked in the cast row, or the next
+//   partner's look while the player is picked there). The target's copy is saved as a partner look from Saved looks
 //   (SorchaWindow.PartnerLookSave.cs), so a friend can be the partner while offline.
 // - Partner height: the actor's or its own (SorchaWindow.PartnerHeight.cs); a pick rescales the partner on stage.
 // - Partner placement, while the partner dances: on the actor's spot or moved, saved for the mod
@@ -108,9 +109,9 @@ internal sealed partial class SorchaWindow
             partnerOptionsOpen = !partnerOptionsOpen;
         if (!partnerOptionsOpen)
             return;
-        DrawPartnerLook(HasPartnerFor(mod) ? () => AddPartner(mod) : null);
+        DrawPartnerLook("Partner looks like", null, HasPartnerFor(mod) ? () => AddPartner(mod) : null);
         DrawPartnerHeight();
-        if (HasPartnerFor(mod) && partnerStage == PartnerStage.Dancing)
+        if (HasPartnerFor(mod) && FirstPartner is { Stage: PartnerStage.Dancing })
             DrawEmotePlacement(mod);
         DrawPartnerEmote(mod, actorMotion, siblings);
         DrawPartnerParts(mod, PartnerSourceMod(mod));
@@ -144,9 +145,26 @@ internal sealed partial class SorchaWindow
         return clicked;
     }
 
-    // The choices that differ from their defaults, in the order they are drawn, or null when none does. mod and
-    // actorMotion: the emote the partner plays beside, or null for a pose, which has no emote choices.
-    private string? PartnerChoicesSummary(ModChoice? mod, EmoteMotion? actorMotion)
+    // A look picked under Partner looks like, in a fold's summary: null for the default, the other gender.
+    private string? PartnerLookSummary(PartnerLookChoice choice, string? savedLookId) => choice switch
+    {
+        PartnerLookChoice.Actor => "Copy of you",
+        PartnerLookChoice.Target => targetLook?.Name,
+        PartnerLookChoice.Saved => recipeStore.Recipes.FirstOrDefault(recipe => recipe.Id == savedLookId)?.Name,
+        _ => null,
+    };
+
+    // A look as Partner looks like names it.
+    private string PartnerLookLabel(PartnerLookChoice choice, string? savedLookId) => choice switch
+    {
+        PartnerLookChoice.Actor => "You, with your mods",
+        PartnerLookChoice.Target => targetLook is { } target ? $"{target.Name}, with their mods" : "Your target",
+        PartnerLookChoice.Saved => recipeStore.Recipes.FirstOrDefault(recipe => recipe.Id == savedLookId)?.Name ?? "A saved look",
+        _ => "You, as the other gender",
+    };
+
+    // An emote's choices that differ from their defaults, in the order they are drawn, or null when none does.
+    private string? PartnerChoicesSummary(ModChoice mod, EmoteMotion actorMotion)
     {
         string? summary = null;
         void Add(string? choice)
@@ -154,17 +172,9 @@ internal sealed partial class SorchaWindow
             if (choice is not null)
                 summary = summary is null ? choice : $"{summary}, {choice}";
         }
-        Add(partnerLookChoice switch
-        {
-            PartnerLookChoice.Actor => "Copy of you",
-            PartnerLookChoice.Target => targetLook?.Name,
-            PartnerLookChoice.Saved => recipeStore.Recipes.FirstOrDefault(recipe => recipe.Id == partnerSavedLookId)?.Name,
-            _ => null,
-        });
+        Add(PartnerLookSummary(partnerLookChoice, partnerSavedLookId));
         if (partnerOwnHeight)
             Add("own height");
-        if (mod is null || actorMotion is null)
-            return summary;
         if (posePlacements.Get(EmotePlacementKey(mod.Directory)) is not null)
             Add("saved placement");
         var source = PartnerSourceMod(mod);
@@ -176,31 +186,28 @@ internal sealed partial class SorchaWindow
         return summary;
     }
 
-    // bringAgain: brings a new partner in the picked look, when a partner is on stage for these details; null otherwise.
-    private void DrawPartnerLook(Func<bool>? bringAgain)
+    // title: the row's name; partner: the partner whose look it shows, or null for the look the next partner comes in;
+    // bringAgain: brings that partner again in the picked look, null when there is none to bring. A pick becomes the next
+    // partner's look too.
+    private void DrawPartnerLook(string title, CastPartner? partner, Func<bool>? bringAgain)
     {
         ImGui.Spacing();
-        WrappedText(Muted, "Partner looks like");
-        string Label(PartnerLookChoice choice) => choice switch
-        {
-            PartnerLookChoice.Actor => "You, with your mods",
-            PartnerLookChoice.Target => targetLook is { } target ? $"{target.Name}, with their mods" : "Your target",
-            PartnerLookChoice.Saved => recipeStore.Recipes.FirstOrDefault(recipe => recipe.Id == partnerSavedLookId)?.Name ?? "A saved look",
-            _ => "You, as the other gender",
-        };
+        WrappedText(Muted, title);
+        var shown = partner?.LookChoice ?? partnerLookChoice;
+        var shownId = partner is not null ? partner.SavedLookId : partnerSavedLookId;
         (PartnerLookChoice Choice, string? LookId)? picked = null;
         ImGui.SetNextItemWidth(-1);
-        if (ImGui.BeginCombo("##SorchaPartnerLook", Label(partnerLookChoice)))
+        if (ImGui.BeginCombo("##SorchaPartnerLook", PartnerLookLabel(shown, shownId)))
         {
             CloseOnEscape();
             foreach (var choice in (ReadOnlySpan<PartnerLookChoice>)[PartnerLookChoice.OtherGender, PartnerLookChoice.Actor, PartnerLookChoice.Target])
                 if ((choice != PartnerLookChoice.Target || targetLook is not null)
-                    && ImGui.Selectable(Label(choice), choice == partnerLookChoice) && choice != partnerLookChoice)
+                    && ImGui.Selectable(PartnerLookLabel(choice, null), choice == shown) && choice != shown)
                     picked = (choice, null);
             // Saved looks kept before looks recorded their files cannot dress the partner; saving one again adds them.
             foreach (var recipe in recipeStore.Recipes.Where(recipe => recipe.Partner is not null))
             {
-                var current = partnerLookChoice == PartnerLookChoice.Saved && partnerSavedLookId == recipe.Id;
+                var current = shown == PartnerLookChoice.Saved && shownId == recipe.Id;
                 ImGui.PushID(recipe.Id);
                 if (ImGui.Selectable(recipe.Name, current) && !current)
                     picked = (PartnerLookChoice.Saved, recipe.Id);
@@ -210,6 +217,9 @@ internal sealed partial class SorchaWindow
         }
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("To copy someone, target them before opening the studio.\nSaved looks show here once saved again.");
+        // Opening Saved looks would end the emote or pose and remove the partner.
+        if (shown == PartnerLookChoice.Target && bringAgain is not null)
+            DrawGetSharedMods();
         if (picked is not { } pick)
             return;
         partnerLookChoice = pick.Choice;
@@ -255,7 +265,7 @@ internal sealed partial class SorchaWindow
             return;
         if (!IsSelectedMod(partnerSource ?? string.Empty, pick.Mod.Directory))
             AddPartner(mod);
-        else if (partnerStage == PartnerStage.Dancing && PlayWithPartner(actorMotion, mod.Directory))
+        else if (FirstPartner is { Stage: PartnerStage.Dancing } && PlayWithPartner(actorMotion, mod.Directory))
             playingEmote = new EmotePlay(actorMotion, mod.Directory);
     }
 

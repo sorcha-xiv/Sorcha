@@ -8,9 +8,12 @@ namespace Sorcha;
 // and a "Top Loop" mod) gives the partner a mod the actor does not wear. Files resolves them the way Penumbra 1.7.2.1's
 // Mod.GetData does (decompiled): groups from the highest Priority down, a later group first on a tie, each group's
 // enabled options (a multi-choice group's from its options' highest Priority down), then the default files, the first
-// file for a game path winning, a container's files before its swaps. Combining groups and option conditions are not
-// modelled (none seen in emote mods). Swaps to other game files (FileSwaps: an NPC's or another emote's animation) count
-// too: the partner does not wear the mod, so without them it plays the game's own emote.
+// file for a game path winning, a container's files before its swaps. A Combining group's options are flags, and its
+// container at the bit mask of the enabled ones (option i is bit i) holds the files (CombiningModGroup.AddData). Option
+// conditions and Imc groups (which carry no files) are not modelled. Swaps to other game files (FileSwaps: an NPC's or another emote's animation) count
+// too: the partner does not wear the mod, so without them it plays the game's own emote. ReadLook keeps a look's files
+// instead (every chara/ file but animations), the same way, for a shared look's mods on the partner
+// (PenumbraPreview.SharedLookFiles); its "animations" are then those files, and Parts and FirstAnimations mean nothing.
 internal sealed record AnimationLayout(IReadOnlyDictionary<string, string> Default, IReadOnlyDictionary<string, string> DefaultSwaps, AnimationGroup[] Groups)
 {
     public static readonly AnimationLayout None = new(new Dictionary<string, string>(), new Dictionary<string, string>(), []);
@@ -30,6 +33,15 @@ internal sealed record AnimationLayout(IReadOnlyDictionary<string, string> Defau
         foreach (var group in Groups.Reverse().OrderByDescending(group => group.Priority))
         {
             var enabled = choices.GetValueOrDefault(group.Name) ?? defaults.GetValueOrDefault(group.Name) ?? [];
+            if (group.Containers is { } containers)
+            {
+                var mask = 0;
+                for (var index = 0; index < group.Options.Length; index++)
+                    if (enabled.Contains(group.Options[index].Name, StringComparer.Ordinal))
+                        mask |= 1 << index;
+                Add(containers[mask].Animations, containers[mask].Swaps);
+                continue;
+            }
             var options = group.Options.Where(option => enabled.Contains(option.Name, StringComparer.Ordinal));
             foreach (var option in group.Single ? options.Take(1) : options.OrderByDescending(option => option.Priority))
                 Add(option.Animations, option.Swaps);
@@ -91,29 +103,52 @@ internal sealed record AnimationLayout(IReadOnlyDictionary<string, string> Defau
         return file.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? file : null;
     }
 
-    public static AnimationLayout Read(JsonElement root)
+    public static AnimationLayout Read(JsonElement root) => Read(root, IsAnimationPath);
+
+    public static AnimationLayout ReadLook(JsonElement root) => Read(root, IsLookPath);
+
+    // The options of choices (group -> enabled options) this layout has no such group or option for: a sender's copy of
+    // the mod that differs from this one.
+    public int UnknownChoices(IReadOnlyDictionary<string, string[]> choices)
+        => choices.Sum(choice => Groups.FirstOrDefault(group => group.Name == choice.Key) is { } group
+            ? choice.Value.Count(option => !group.Options.Any(known => known.Name == option))
+            : choice.Value.Length);
+
+    // keep: the game paths (lower case, forward slashes) kept, for files and for both ends of a swap.
+    private static AnimationLayout Read(JsonElement root, Func<string, bool> keep)
     {
         if (root.ValueKind != JsonValueKind.Object)
             return None;
         var hasData = root.TryGetProperty("DefaultData", out var data);
-        var defaults = hasData ? Animations(data) : new Dictionary<string, string>();
-        var defaultSwaps = hasData ? Swaps(data) : new Dictionary<string, string>();
+        var defaults = hasData ? Animations(data, keep) : new Dictionary<string, string>();
+        var defaultSwaps = hasData ? Swaps(data, keep) : new Dictionary<string, string>();
         var groups = new List<AnimationGroup>();
         if (root.TryGetProperty("Groups", out var list) && list.ValueKind == JsonValueKind.Array)
             foreach (var group in list.EnumerateArray())
             {
                 if (group.ValueKind != JsonValueKind.Object
                     || !group.TryGetProperty("Name", out var name) || name.ValueKind != JsonValueKind.String
-                    || !group.TryGetProperty("Type", out var type) || type.GetString() is not ("Single" or "Multi")
+                    || !group.TryGetProperty("Type", out var type) || type.GetString() is not ("Single" or "Multi" or "Combining")
                     || !group.TryGetProperty("Options", out var options) || options.ValueKind != JsonValueKind.Array)
                     continue;
                 var read = options.EnumerateArray()
                     .Where(option => option.ValueKind == JsonValueKind.Object && option.TryGetProperty("Name", out var optionName)
                         && optionName.ValueKind == JsonValueKind.String)
-                    .Select(option => new AnimationOption(option.GetProperty("Name").GetString()!, Priority(option), Animations(option), Swaps(option)))
+                    .Select(option => new AnimationOption(option.GetProperty("Name").GetString()!, Priority(option), Animations(option, keep), Swaps(option, keep)))
                     .ToArray();
+                AnimationOption[]? containers = null;
+                if (type.GetString() == "Combining")
+                {
+                    // One container per combination of its options (Penumbra allows at most 8); any other count is not
+                    // a group Penumbra would load.
+                    containers = group.TryGetProperty("Containers", out var containerList) && containerList.ValueKind == JsonValueKind.Array
+                        ? [.. containerList.EnumerateArray().Select(container => new AnimationOption(string.Empty, 0, Animations(container, keep), Swaps(container, keep)))]
+                        : [];
+                    if (read.Length > 8 || containers.Length != 1 << read.Length)
+                        continue;
+                }
                 // Kept in the file's order even without animations: priorities and ties depend on it, and Off is a choice.
-                groups.Add(new AnimationGroup(name.GetString()!, type.GetString() == "Single", Priority(group), read));
+                groups.Add(new AnimationGroup(name.GetString()!, type.GetString() == "Single", Priority(group), read, containers));
             }
         return new AnimationLayout(defaults, defaultSwaps, [.. groups]);
     }
@@ -121,7 +156,7 @@ internal sealed record AnimationLayout(IReadOnlyDictionary<string, string> Defau
     private static int Priority(JsonElement element)
         => element.TryGetProperty("Priority", out var priority) && priority.TryGetInt32(out var value) ? value : 0;
 
-    private static Dictionary<string, string> Animations(JsonElement container)
+    private static Dictionary<string, string> Animations(JsonElement container, Func<string, bool> keep)
     {
         var animations = new Dictionary<string, string>(StringComparer.Ordinal);
         if (container.ValueKind != JsonValueKind.Object || !container.TryGetProperty("Files", out var files) || files.ValueKind != JsonValueKind.Object)
@@ -129,14 +164,14 @@ internal sealed record AnimationLayout(IReadOnlyDictionary<string, string> Defau
         foreach (var file in files.EnumerateObject())
         {
             var path = file.Name.Replace('\\', '/').ToLowerInvariant();
-            if (IsAnimationPath(path) && file.Value.ValueKind == JsonValueKind.String && file.Value.GetString() is { Length: > 0 } relative)
+            if (keep(path) && file.Value.ValueKind == JsonValueKind.String && file.Value.GetString() is { Length: > 0 } relative)
                 animations[path] = relative;
         }
         return animations;
     }
 
     // A container's swaps of an animation to another game animation: game path -> the game path served in its place.
-    private static Dictionary<string, string> Swaps(JsonElement container)
+    private static Dictionary<string, string> Swaps(JsonElement container, Func<string, bool> keep)
     {
         var swaps = new Dictionary<string, string>(StringComparer.Ordinal);
         if (container.ValueKind != JsonValueKind.Object || !container.TryGetProperty("FileSwaps", out var list) || list.ValueKind != JsonValueKind.Object)
@@ -144,8 +179,8 @@ internal sealed record AnimationLayout(IReadOnlyDictionary<string, string> Defau
         foreach (var swap in list.EnumerateObject())
         {
             var path = swap.Name.Replace('\\', '/').ToLowerInvariant();
-            if (IsAnimationPath(path) && swap.Value.ValueKind == JsonValueKind.String
-                && swap.Value.GetString()?.Replace('\\', '/').ToLowerInvariant() is { } target && IsAnimationPath(target)
+            if (keep(path) && swap.Value.ValueKind == JsonValueKind.String
+                && swap.Value.GetString()?.Replace('\\', '/').ToLowerInvariant() is { } target && keep(target)
                 && !target.StartsWith('/') && !target.Contains(':', StringComparison.Ordinal) && !target.Split('/').Contains(".."))
                 swaps[path] = target;
         }
@@ -154,6 +189,10 @@ internal sealed record AnimationLayout(IReadOnlyDictionary<string, string> Defau
 
     private static bool IsAnimationPath(string path)
         => path.EndsWith(".pap", StringComparison.Ordinal) || path.EndsWith(".tmb", StringComparison.Ordinal);
+
+    // A character's own files, the part of a look the partner can show: animations stay the emote's (PartnerLook.Redirects
+    // leaves them out of a copy too), and UI, sound or world files never show on a character.
+    private static bool IsLookPath(string path) => path.StartsWith("chara/", StringComparison.Ordinal) && !IsAnimationPath(path);
 
 #if DEBUG
     public static void SelfCheck()
@@ -243,6 +282,26 @@ internal sealed record AnimationLayout(IReadOnlyDictionary<string, string> Defau
             || both.GetValueOrDefault(sit) != Path.Combine(folder, "partner 1", "a.pap"))
             throw new InvalidOperationException("Animation file resolving failed.");
 
+        var look = ReadLook(document.RootElement).Files(new Dictionary<string, string[]> { ["I Am Kissing Partner:"] = ["Partner 2"] }, defaults, folder);
+        if (look.Count != 1 || look.GetValueOrDefault("chara/human/c1801/obj/body/b0001/texture/c1801b0001_base.tex") != Path.Combine(folder, "skin.tex")
+            || layout.UnknownChoices(new Dictionary<string, string[]> { ["I Am Kissing Partner:"] = ["Off", "Partner 9"], ["Gone"] = ["X"] }) != 2)
+            throw new InvalidOperationException("A look's layout keeps a character's files but animations, and counts the choices this copy of the mod lacks.");
+
+        // Rue+'s Combining groups, trimmed: two flags and a container per combination, beside one with a container missing.
+        const string combiningMeta = """
+            { "Groups": [
+              { "Type": "Combining", "Name": "Body", "Options": [ { "Name": "Soft" }, { "Name": "Big" } ], "Containers": [ { },
+                { "Files": { "chara/a.mdl": "soft.mdl" } }, { "Files": { "chara/a.mdl": "big.mdl" } }, { "Files": { "chara/a.mdl": "both.mdl" } } ] },
+              { "Type": "Combining", "Name": "Broken", "Options": [ { "Name": "X" } ], "Containers": [ { } ] } ] }
+            """;
+        using var combiningDocument = JsonDocument.Parse(combiningMeta);
+        var combining = ReadLook(combiningDocument.RootElement);
+        string? BodyFile(params string[] flags)
+            => combining.Files(new Dictionary<string, string[]> { ["Body"] = flags }, new Dictionary<string, string[]>(), folder).GetValueOrDefault("chara/a.mdl");
+        if (combining.Groups.Length != 1 || BodyFile("Big", "Soft") != Path.Combine(folder, "both.mdl") || BodyFile("Big") != Path.Combine(folder, "big.mdl")
+            || BodyFile() is not null)
+            throw new InvalidOperationException("A Combining group serves the container at the bit mask of its enabled options.");
+
         const string male = "chara/human/c1301/animation/a0001/bt_common/emote/dance05_loop.pap";
         const string female = "chara/human/c1401/animation/a0001/bt_common/emote/dance05_loop.pap";
         const string viera = "chara/human/c1801/animation/a0001/bt_common/emote/dance05_loop.pap";
@@ -255,9 +314,10 @@ internal sealed record AnimationLayout(IReadOnlyDictionary<string, string> Defau
 #endif
 }
 
-// A Single or Multi option group, in meta.json's order. Its options' Animations: game path (lower case, forward slashes)
-// -> file inside the mod's folder, as meta.json gives it (untrusted; AnimationLayout.Files keeps only files inside it).
-internal sealed record AnimationGroup(string Name, bool Single, int Priority, AnimationOption[] Options);
+// A Single, Multi or Combining option group, in meta.json's order. Its options' Animations: game path (lower case,
+// forward slashes) -> file inside the mod's folder, as meta.json gives it (untrusted; AnimationLayout.Files keeps only
+// files inside it). Containers: a Combining group's files, one per bit mask of its options (which then carry none).
+internal sealed record AnimationGroup(string Name, bool Single, int Priority, AnimationOption[] Options, AnimationOption[]? Containers = null);
 
 // Swaps: game path -> the game animation served in its place (FileSwaps).
 internal sealed record AnimationOption(string Name, int Priority, IReadOnlyDictionary<string, string> Animations, IReadOnlyDictionary<string, string> Swaps)

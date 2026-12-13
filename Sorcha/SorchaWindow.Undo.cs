@@ -11,7 +11,8 @@ internal sealed partial class SorchaWindow
 {
     private const int MaxUndoSteps = 50;
 
-    private sealed record UndoStep(string NativeState, bool HadNativePreview, bool HadLookChanges, RecipeLayer[] Layers, int Butt);
+    private sealed record UndoStep(string NativeState, bool HadNativePreview, bool HadLookChanges, RecipeLayer[] Layers, int Butt,
+        ModCategory CompanionPart, CompanionChoice? Companion);
 
     private readonly List<UndoStep> undoSteps = [];
     // Set for the next RunPreview by a slider whose drag already pushed its step, so the drag's later values join it.
@@ -54,6 +55,8 @@ internal sealed partial class SorchaWindow
         var nativeRestored = step.HadNativePreview ? glamourer.ApplySavedState(step.NativeState, step.HadLookChanges) : glamourer.Cancel();
         // ApplyLayers cancels and redraws every time, so a step that changed only Glamourer leaves the mods alone.
         var modsRestored = SameLayers(layers, preview.ActiveLayers) || preview.ApplyLayers(layers, brio.Actor);
+        // A companion belongs to its page. Undoing a layer elsewhere must not remount the actor.
+        var companionRestored = step.CompanionPart == ModCategory.None || step.CompanionPart != CompanionPart || ChangeCompanion(step.Companion);
         var buttRestored = brio.Actor is { } actor && butt.Preview(actor, step.Butt);
         preview.InvalidateVisibleFiles();
         NoteActorChanged();
@@ -64,7 +67,7 @@ internal sealed partial class SorchaWindow
         if (selected.Length > 0 && FindInstalled(selected) is { } mod)
             SelectMod(mod);
 
-        var restored = nativeRestored && modsRestored && buttRestored;
+        var restored = nativeRestored && modsRestored && companionRestored && buttRestored;
         if (!restored)
             SetAction("The last change could not be fully undone. Use Reset or Exit to go back to the start.", false);
         else

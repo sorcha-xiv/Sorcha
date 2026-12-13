@@ -34,7 +34,7 @@ internal sealed record AppearanceRecipe(
 // (not a character name) decides whether a later login is the same character, so it can be worn again.
 internal sealed record WornRecipe(string RecipeId, Guid CollectionId);
 
-internal sealed class RecipeStore
+internal sealed partial class RecipeStore
 {
     private const int SchemaVersion = 2;
     private const int MaximumStateLength = 4 * 1024 * 1024;
@@ -105,13 +105,9 @@ internal sealed class RecipeStore
     }
 
     public AppearanceRecipe Save(string name, string glamourerState, IReadOnlyList<RecipeLayer> layers, int buttPercent, LookFiles? partner)
-        => SaveNew(new AppearanceRecipe(SchemaVersion, Guid.NewGuid().ToString("N"), CleanName(name), glamourerState, layers.ToArray(), buttPercent, partner));
+        => WriteRecipe(new AppearanceRecipe(SchemaVersion, Guid.NewGuid().ToString("N"), CleanName(name), glamourerState, layers.ToArray(), buttPercent, partner));
 
-    // A copied character saved for the partner (Saved looks' Save <name> as a partner look, SorchaWindow.PartnerLookSave.cs).
-    public AppearanceRecipe SavePartnerLook(string name, string glamourerState, LookFiles partner)
-        => SaveNew(new AppearanceRecipe(SchemaVersion, Guid.NewGuid().ToString("N"), CleanName(name), glamourerState, [], ButtSize.Default, partner, PartnerOnly: true));
-
-    private AppearanceRecipe SaveNew(AppearanceRecipe recipe)
+    private AppearanceRecipe WriteRecipe(AppearanceRecipe recipe)
     {
         Validate(recipe);
         WriteAtomic(RecipePath(recipe.Id), recipe);
@@ -312,6 +308,10 @@ internal sealed class RecipeStore
     internal static void WriteAtomicText(string path, string text)
         => WriteAtomic(path, stream => stream.Write(Encoding.UTF8.GetBytes(text)));
 
+    // Bytes already built by their owner (LookShare's carrier).
+    internal static void WriteAtomicBytes(string path, byte[] bytes)
+        => WriteAtomic(path, stream => stream.Write(bytes));
+
     // The one atomic write: a temporary file next to the target, flushed to disk, then renamed over it.
     private static void WriteAtomic(string path, Action<Stream> write)
     {
@@ -362,19 +362,7 @@ internal sealed class RecipeStore
             if (JsonSerializer.Deserialize<LookFiles>("{\"files\":{},\"meta\":\"\"}", JsonOptions) is not { WithBody: false })
                 throw new InvalidOperationException("Partner files kept before the body step must read as without the body.");
 
-            // A partner look keeps its files and no layers; one without files is refused.
-            var partnerLook = reloaded.SavePartnerLook("Friend", "{}", files);
-            if (new RecipeStore(temporaryRoot).Recipes.SingleOrDefault(look => look.Id == partnerLook.Id) is not { PartnerOnly: true, Layers.Length: 0, Partner: not null })
-                throw new InvalidOperationException("A partner look did not round-trip.");
-            reloaded.Delete(partnerLook.Id);
-            try
-            {
-                Validate(partnerLook with { Partner = null });
-                throw new InvalidOperationException("A partner look without files was accepted.");
-            }
-            catch (InvalidDataException)
-            {
-            }
+            reloaded.CheckPartnerLooks(temporaryRoot, recipe.Id, files);
             Validate(JsonSerializer.Deserialize<AppearanceRecipe>(
                 "{\"schemaVersion\":2,\"id\":\"" + recipe.Id + "\",\"name\":\"Scaled\",\"glamourerState\":\"{}\",\"layers\":[],\"bodyScalePercent\":139}", JsonOptions)!);
 

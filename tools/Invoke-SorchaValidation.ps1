@@ -15,7 +15,7 @@ Live checks need FFXIV running, logged in, outside GPose, with Chat 2's web inte
 #>
 param(
     [switch]$Live,
-    [ValidateSet('doctor', 'presentation', 'recipe', 'pose', 'open', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'dawntrail', 'ears', 'outfit', 'tattoo', 'xma', 'recolor', 'wear', 'edit', 'command', 'emote', 'all')]
+    [ValidateSet('doctor', 'presentation', 'recipe', 'pose', 'open', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'dawntrail', 'ears', 'outfit', 'tattoo', 'xma', 'recolor', 'wear', 'edit', 'command', 'emote', 'companions', 'all')]
     [string]$LiveTest = 'all'
 )
 

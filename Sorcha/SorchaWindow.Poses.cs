@@ -1,6 +1,5 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
-using Dalamud.Interface;
 using Dalamud.Utility;
 using static Sorcha.StudioTheme;
 
@@ -10,9 +9,10 @@ namespace Sorcha;
 // (OnlineLibrary.ReadPosesAsync, PosePack) and held on the studio actor through Brio (BrioPreview.Poses.cs). Nothing is
 // installed in Penumbra, so the part has no Installed tab. A card's action downloads its file once, then poses the
 // character with the file whose name gives its gender and race (PoseNames), else the first; its details list the pack's
-// poses. Add partner brings the emote partner (SorchaWindow.Partner.cs) on the file whose name suits it beside the
-// actor's, else the pack's next one, standing where that pose's character stood beside the actor's (PosePack.Placement). Leaving Poses, the card's take-off and Exit (BrioPreview.Stop) put the studio's idle back. One
-// download runs at a time. A frozen GPose pose the studio keeps (BrioPreview.KeepsPlayerPose) takes no pose.
+// poses. The cast row under them (SorchaWindow.PoseCast.cs) brings partners (SorchaWindow.Partner.cs), each on the file
+// whose name suits it among those no one holds, else the pack's next free one, standing where that pose's character stood
+// beside the actor's (PosePack.Placement). A row's click gives its pose to the character picked in the cast row. Leaving
+// Poses, the card's take-off and Exit (BrioPreview.Stop) put the studio's idle back. One download runs at a time. A frozen GPose pose the studio keeps (BrioPreview.KeepsPlayerPose) takes no pose.
 internal sealed partial class SorchaWindow
 {
     private sealed class PoseFetch(OnlineEntry entry)
@@ -31,18 +31,12 @@ internal sealed partial class SorchaWindow
     private readonly Dictionary<string, PosePack> posePacks = new(StringComparer.Ordinal);
     private PoseFetch? poseFetch;
     private HeldPose? actorPose;
-    // The partner's pose in the held pack; a new partner starts on the one its name suits (PoseNames.PartnerStart), else
-    // the pack's next pose (PosePack.PartnerStart), until the player gives it one (partnerPosePicked).
-    private int partnerPoseIndex;
-    private bool partnerPosePicked;
 
     private void ResetPoses()
     {
         CancelPoseFetch();
         posePacks.Clear();
         actorPose = null;
-        partnerPoseIndex = 0;
-        partnerPosePicked = false;
     }
 
     private void CancelPoseFetch()
@@ -151,8 +145,8 @@ internal sealed partial class SorchaWindow
     private int ActorStartPose(PosePack pack)
         => brio.ActorRaceSexId() is { } actor ? PoseNames.ActorStart(pack.Poses, actor) ?? 0 : 0;
 
-    // The character on the pack's pose at index. A partner on stage for the same pack stays, moved to where its pose's
-    // character stood beside this one; another card's partner leaves (KeepPartner).
+    // The character on the pack's pose at index. Partners on stage for the same pack stay, moved to where their poses'
+    // characters stood beside this one; another card's partners leave (KeepPartner).
     private bool PoseActor(string key, int index)
     {
         if (posePacks.GetValueOrDefault(key) is not { } pack || index < 0 || index >= pack.Poses.Count)
@@ -166,133 +160,159 @@ internal sealed partial class SorchaWindow
             return false;
         }
         actorPose = new HeldPose(key, index);
-        if (!samePack)
-        {
-            partnerPoseIndex = PosePack.PartnerStart(index, pack.Poses.Count);
-            partnerPosePicked = false;
-        }
-        else if (partnerPose == key && partnerStage == PartnerStage.Dancing)
-            PlacePosePartner(pack, actorPose);
+        if (samePack && partnerPose == key)
+            PlacePosePartners(pack, actorPose);
         SetAction(string.Empty, true);
         Trace("poses.actor", true, $"Mod {key}: pose {index + 1} of {pack.Poses.Count} on the actor.");
         return true;
     }
 
-    // Back to the studio's idle, without the pose's partner.
+    // Back to the studio's idle, without the pose's partners.
     private bool TakePoseOff()
     {
         actorPose = null;
         if (partnerPose is not null)
-            RemovePartner();
+            RemovePartners();
         if (brio.UnposeActor())
             return true;
         SetAction("Brio could not take the pose off your character.", false);
         return false;
     }
 
-    // A partner for the pose the actor holds, dressed in the picked look; KeepPartner poses it once it is drawn.
-    private bool AddPosePartner(string key)
+    // One more partner for the pose the actor holds, in the look picked for the next partner; KeepPartner poses it once it
+    // is drawn. Another card's partners leave first.
+    private CastPartner? AddPosePartner(string key)
     {
-        RemovePartner();
         if (!ActorHoldsPose(key))
         {
             SetAction("Pose your character before adding a partner.", false);
-            return false;
+            return null;
         }
-        if (!BringPartner((index, look, _) => preview.DressPosePartner(index, look) ? null : "Penumbra could not give the partner its own collection."))
-            return false;
+        if (partnerPose != key)
+            RemovePartners();
+        return BringPosePartner(key, partnerLookChoice, partnerSavedLookId, cast.Count);
+    }
+
+    // A pose partner in a look, at position at among the cast.
+    private CastPartner? BringPosePartner(string key, PartnerLookChoice choice, string? savedLookId, int at)
+    {
+        if (BringPartner(choice, savedLookId, at, (index, look, _) => preview.DressPosePartner(index, look) ? null : "Penumbra could not give the partner its own collection.") is not { } partner)
+            return null;
         partnerPose = key;
+        return partner;
+    }
+
+    // A pose partner brought again in the look just picked for it, in its place in the cast and on the pose it held.
+    private bool RelookPosePartner(CastPartner partner)
+    {
+        var at = cast.IndexOf(partner);
+        if (partnerPose is not { } key || at < 0)
+            return false;
+        var selected = selectedCast;
+        RemoveCastPartner(partner);
+        if (BringPosePartner(key, partnerLookChoice, partnerSavedLookId, at) is not { } relooked)
+            return false;
+        (relooked.PoseIndex, relooked.PosePicked) = (partner.PoseIndex, partner.PosePicked);
+        selectedCast = selected;
         return true;
     }
 
-    // KeepPartner's last stage for a pose: the partner on its pose, at its spot beside the actor.
-    private bool PosePartnerNow()
+    // KeepPartner's last stage for a pose: the partner on its pose, at its spot beside the actor. Its first pose is the
+    // file its name suits among those no other character holds (PoseNames.PartnerStart), else the next free one.
+    private bool PosePartnerNow(CastPartner partner)
     {
         if (actorPose is not { } held || posePacks.GetValueOrDefault(held.Key) is not { } pack)
             return false;
-        if (!partnerPosePicked && brio.PartnerRaceSexId() is { } partner)
-            partnerPoseIndex = PoseNames.PartnerStart(pack.Poses, held.Index, partner, brio.ActorRaceSexId()) ?? partnerPoseIndex;
-        partnerPoseIndex = Math.Clamp(partnerPoseIndex, 0, pack.Poses.Count - 1);
-        if (!brio.PosePartner(pack.Poses[partnerPoseIndex]))
+        if (partner.PoseIndex is null)
+        {
+            var taken = new HashSet<int> { held.Index };
+            foreach (var other in cast)
+                if (other.PoseIndex is { } index && !ReferenceEquals(other, partner))
+                    taken.Add(index);
+            partner.PoseIndex = (brio.PartnerRaceSexId(partner.Character) is { } race
+                    ? PoseNames.PartnerStart(pack.Poses, taken, held.Index, race, brio.ActorRaceSexId())
+                    : null)
+                ?? PosePack.PartnerStart(held.Index, pack.Poses.Count, taken);
+        }
+        var poseIndex = Math.Clamp(partner.PoseIndex.Value, 0, pack.Poses.Count - 1);
+        partner.PoseIndex = poseIndex;
+        if (!brio.PosePartner(partner.Character, pack.Poses[poseIndex]))
             return false;
-        PlacePosePartner(pack, held);
+        PlacePosePartner(pack, held, partner);
         return true;
     }
 
     // A pose card's details under its main button, once its poses were read: the pack's poses as rows, then, while the
-    // character holds one of them, Add partner and the Partner options fold shared with emotes: the partner's look, and its
-    // placement while it holds a pose (SorchaWindow.PosePlacement.cs). A pose partner's height is part of its placement,
-    // so the emotes' Partner height is not shown. Folded, the header also says when the mod has a saved placement.
+    // character holds one of them, the cast row (SorchaWindow.PoseCast.cs) and the Partner options fold shared with
+    // emotes, for the character picked in the cast row: a partner's look and its placement while it holds a pose
+    // (SorchaWindow.PosePlacement.cs), or with the player picked, the look the next partner comes in. A pose partner's
+    // height is part of its placement, so the emotes' Partner height is not shown. Folded, the header also says when the
+    // picked partner has a saved placement.
     private void DrawPoseDetail(OnlineEntry entry)
     {
         var key = entry.Mod.Key;
         if (posePacks.GetValueOrDefault(key) is not { } pack)
             return;
         var held = HoldsPoseOf(entry) ? actorPose : null;
-        var partnerHere = partnerPose == key;
+        var castHere = partnerPose == key;
         if (pack.Poses.Count > 1)
-            DrawPoseRows(key, pack, held, partnerHere && partnerStage == PartnerStage.Dancing);
+            DrawPoseRows(key, pack, held, castHere);
         if (held is null || !brio.CanPose)
             return;
         ImGui.Spacing();
-        ImGui.BeginDisabled(!brio.CanSpawnPartner);
-        if (SecondaryButton(partnerHere ? "Remove partner" : "Add partner", ButtonHeight.Row))
-        {
-            if (partnerHere)
-                RemovePartner();
-            else
-                AddPosePartner(key);
-        }
-        ImGui.EndDisabled();
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("For poses made for two\nAdds a partner of the other gender");
+        DrawPoseCast(key, pack, castHere);
         ImGui.Spacing();
-        if (DrawFoldHeader("Partner options", partnerOptionsOpen, partnerOptionsOpen ? null : PosePartnerSummary(key)))
+        var selected = castHere ? SelectedPartner : null;
+        if (DrawFoldHeader("Partner options", partnerOptionsOpen, partnerOptionsOpen ? null : PosePartnerSummary(key, selected)))
             partnerOptionsOpen = !partnerOptionsOpen;
         if (!partnerOptionsOpen)
             return;
-        DrawPartnerLook(partnerHere ? () => AddPosePartner(key) : null);
-        if (partnerHere && partnerStage == PartnerStage.Dancing)
-            DrawPosePlacement(key, pack, held);
+        DrawPartnerLook(selected is null && castHere ? "Next partner looks like" : "Partner looks like", selected,
+            selected is null ? null : () => RelookPosePartner(selected));
+        if (selected is { Stage: PartnerStage.Dancing })
+            DrawPosePlacement(key, pack, held, selected);
     }
 
-    private string? PosePartnerSummary(string key)
+    // The picked partner's look and saved placement, or with the player picked, the next partner's look and the first
+    // partner's saved placement.
+    private string? PosePartnerSummary(string key, CastPartner? selected)
     {
-        var summary = PartnerChoicesSummary(null, null);
-        if (posePlacements.Get(key) is null)
-            return summary;
-        return summary is null ? "saved placement" : $"{summary}, saved placement";
+        var look = selected is null ? PartnerLookSummary(partnerLookChoice, partnerSavedLookId) : PartnerLookSummary(selected.LookChoice, selected.SavedLookId);
+        if (posePlacements.Get(PosePlacementKey(key, selected is null ? 1 : PartnerNumber(selected))) is null)
+            return look;
+        return look is null ? "saved placement" : $"{look}, saved placement";
     }
 
     // The pack's poses as framed rows, like a bundle's versions: the pose's name on the left, cut to fit, and who holds it
-    // on the right. A click poses the character with it; with a partner on stage, the icon at the row's right gives it to
-    // the partner instead.
-    private void DrawPoseRows(string key, PosePack pack, HeldPose? held, bool partnerPosed)
+    // on the right. A click gives the pose to the character picked in the cast row; the rows that character holds are
+    // highlighted.
+    private void DrawPoseRows(string key, PosePack pack, HeldPose? held, bool castHere)
     {
         ImGui.Spacing();
         var height = HeightOf(ButtonHeight.Row);
         var spacing = ImGui.GetStyle().ItemSpacing.X;
         var padding = ImGui.GetStyle().FramePadding;
         var draw = ImGui.GetWindowDrawList();
+        var selected = castHere && held is not null ? SelectedPartner : null;
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(spacing, RowGap));
         for (var index = 0; index < pack.Poses.Count; index++)
         {
             var pose = pack.Poses[index];
             var yours = held?.Index == index;
-            var partners = partnerPosed && partnerPoseIndex == index;
-            var state = yours && partners ? "you and partner" : yours ? "you" : partners ? "partner" : string.Empty;
-            var width = ImGui.GetContentRegionAvail().X - (partnerPosed ? height + spacing : 0f);
+            var picked = selected is null ? yours : selected.PoseIndex == index;
+            var state = PoseHolders(index, yours, castHere);
+            var width = ImGui.GetContentRegionAvail().X;
             ImGui.PushID(index);
             var start = ImGui.GetCursorScreenPos();
-            if (yours)
+            if (picked)
                 ImGui.PushStyleColor(ImGuiCol.Button, SelectionBackground);
             var clicked = SurfaceButton("##Pose", new Vector2(width, height));
-            if (yours)
+            if (picked)
                 ImGui.PopStyleColor();
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip(yours ? pose.Label : $"{pose.Label}\nPose your character");
-            if (clicked && !yours)
-                PoseActor(key, index);
+                ImGui.SetTooltip(picked ? pose.Label : selected is null ? $"{pose.Label}\nPose your character" : $"{pose.Label}\nPose partner {PartnerNumber(selected)}");
+            if (clicked && !picked)
+                GivePose(key, index, selected);
             var stateSize = ImGui.CalcTextSize(state);
             var stateStart = new Vector2(start.X + width - padding.X - stateSize.X, start.Y + padding.Y);
             if (state.Length > 0)
@@ -300,19 +320,37 @@ internal sealed partial class SorchaWindow
             draw.PushClipRect(start, new Vector2(stateStart.X - padding.X, start.Y + height), true);
             draw.AddText(start + padding, ImGui.GetColorU32(ImGuiCol.Text), pose.Label);
             draw.PopClipRect();
-            if (partnerPosed)
-            {
-                ImGui.SameLine(0, spacing);
-                if (IconButton(FontAwesomeIcon.UserFriends, $"{pose.Label}\nGive this pose to the partner", partners ? Success : null) && !partners)
-                {
-                    partnerPoseIndex = index;
-                    partnerPosePicked = true;
-                    if (!PosePartnerNow())
-                        SetAction("Brio could not load this pose on the partner.", false);
-                }
-            }
             ImGui.PopID();
         }
         ImGui.PopStyleVar();
+    }
+
+    // Who holds a row's pose, as its right-hand text: "you", the numbers of the partners holding it, or both ("you, 2").
+    // Built only for a row someone holds, so a long pack's rows allocate nothing.
+    private string PoseHolders(int index, bool yours, bool castHere)
+    {
+        var holders = yours ? "you" : null;
+        if (castHere)
+        {
+            for (var number = 1; number <= cast.Count; number++)
+            {
+                if (cast[number - 1] is { Stage: PartnerStage.Dancing } partner && partner.PoseIndex == index)
+                    holders = holders is null ? CastNumbers[number - 1] : $"{holders}, {CastNumbers[number - 1]}";
+            }
+        }
+        return holders ?? string.Empty;
+    }
+
+    // A row's click: the pose on the actor, or on the picked partner, which keeps it from then on.
+    private void GivePose(string key, int index, CastPartner? partner)
+    {
+        if (partner is null)
+        {
+            PoseActor(key, index);
+            return;
+        }
+        (partner.PoseIndex, partner.PosePicked) = (index, true);
+        if (partner.Stage == PartnerStage.Dancing && !PosePartnerNow(partner))
+            SetAction("Brio could not load this pose on the partner.", false);
     }
 }

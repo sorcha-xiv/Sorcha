@@ -12,8 +12,8 @@ internal sealed partial class GlamourerPreview
 {
     // The Emperor's New Robe, Gloves, Breeches and Boots share one model, set 279 variant 1 (Brio 0.8's
     // SpecialAppearances.EmperorsMainSlotsEquipment). Found by model rather than by name, so every client language
-    // finds them.
-    private const ushort BareModelSet = 279;
+    // finds them. Body mods replace these models too, so a copied look asks for them (PartnerLook.ModelsUnderGear).
+    internal const ushort BareModelSet = 279;
     private const byte BareModelVariant = 1;
     private static readonly ApiEquipSlot[] BareSlots = [ApiEquipSlot.Body, ApiEquipSlot.Hands, ApiEquipSlot.Legs, ApiEquipSlot.Feet];
 

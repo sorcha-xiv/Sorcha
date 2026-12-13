@@ -10,9 +10,6 @@ namespace Sorcha;
 // The look gets its picture the first time the studio's partner wears it (SorchaWindow.LookPictures.cs).
 internal sealed partial class SorchaWindow
 {
-    // The partner look saved from targetLook this session; the button comes back once that look is deleted.
-    private string? targetSavedLookId;
-
     // Saves look in the background as a partner look; AdvanceRecipeIo hands the saved look to afterSave.
     private bool QueuePartnerLookSave(PartnerLook look, Action<AppearanceRecipe> afterSave)
     {
@@ -28,17 +25,31 @@ internal sealed partial class SorchaWindow
         return true;
     }
 
+    private void TargetLookSaved(AppearanceRecipe recipe)
+    {
+        studioTarget.SavedLookId = recipe.Id;
+        Trace("partner.look.saved", true, $"A copied look was saved for the partner with {recipe.Partner!.Files.Count} files.");
+    }
+
+    // AdvanceSharedDressing waits for the original save, rename or deletion to finish before checking this id.
+    private void RefreshSavedTarget(SharedTarget target, PartnerLook look)
+    {
+        if (target.SavedLookId is not { } id
+            || recipeStore.Recipes.FirstOrDefault(recipe => recipe.Id == id) is not { PartnerOnly: true, Partner: { } saved }
+            || look.HasSameFiles(saved.Files))
+            return;
+
+        afterRecipeSave = _ => Trace("partner.look.updated", true, $"The saved partner look now has {look.Files.Count} files.");
+        pendingRecipeSave = Task.Run(() => recipeStore.RefreshPartnerLook(id, look.Files));
+    }
+
     private void DrawSaveTargetLook()
     {
         if (targetLook is not { } target
-            || targetSavedLookId is { } savedId && recipeStore.Recipes.Any(recipe => recipe.Id == savedId))
+            || studioTarget.SavedLookId is { } savedId && recipeStore.Recipes.Any(recipe => recipe.Id == savedId))
             return;
         if (SecondaryButton($"Save {target.Name} as a partner look", ButtonHeight.Row))
-            QueuePartnerLookSave(target, recipe =>
-            {
-                targetSavedLookId = recipe.Id;
-                Trace("partner.look.saved", true, $"A copied look was saved for the partner with {target.Files.Count} files.");
-            });
+            QueuePartnerLookSave(target, TargetLookSaved);
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip("Keeps your target's look for couple emotes and poses.\nWorks offline while their mod files stay on your PC.");
     }

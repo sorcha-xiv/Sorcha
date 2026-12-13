@@ -440,12 +440,16 @@ internal sealed partial class BrioPreview
 
     public unsafe bool Stop()
     {
+        var restored = RestoreCompanion();
         RestoreCrowd();
+        if (!restored)
+            return false;
+        waitingForChildDraw = null;
         // Check GPose first: outside GPose the saved camera values belong to the GPose camera
         // and must be discarded, never written into the gameplay camera.
         if (!IsGPosing)
         {
-            DespawnPartner();
+            DespawnPartners();
             leavingPartners.Clear();
             actor = null;
             originalStance = null;
@@ -469,16 +473,16 @@ internal sealed partial class BrioPreview
 
         try
         {
-            if (!DespawnPartner())
+            if (!DespawnPartners())
             {
-                Status = "Brio could not remove the partner. Retry Exit and restore.";
+                Status = "Brio could not remove a partner. Retry Exit and restore.";
                 RestoreNativeUi();
                 return false;
             }
             // Leaving GPose deletes a partner Brio is still posing (BrioPreview.Partner.cs).
             if (leavingPartners.Count > 0)
             {
-                Status = "Brio is still posing the partner. Retry Exit and restore.";
+                Status = "Brio is still posing a partner. Retry Exit and restore.";
                 RestoreNativeUi();
                 return false;
             }

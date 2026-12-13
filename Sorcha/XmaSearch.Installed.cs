@@ -155,7 +155,7 @@ internal sealed partial class XmaSearch
 
     // A title as compared across Penumbra and XMA: creator tags off, letters and digits only, lowercase, so "[alee] Sloppy
     // Fiend- Rue SML" is XMA's "Sloppy Fiend - Rue SML".
-    private static string TitleKey(string name)
+    internal static string TitleKey(string name)
         => string.Concat(ModCatalog.WithoutCreatorTags(name).Where(char.IsLetterOrDigit)).ToLowerInvariant();
 
     // A found picture as a card's mod, enough for OnlineLibrary's picture fetch.

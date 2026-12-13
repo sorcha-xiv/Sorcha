@@ -167,6 +167,8 @@ internal static class OnlineCatalog
     {
         if ((mod.Parts & category) == 0)
             return false;
+        if ((mod.Parts & ModCatalog.Companions) != 0)
+            filter = new OnlineFilter(filter.Search, string.Empty, string.Empty);
         // A unisex mod fits either body; a female or male one only fits its own.
         if (filter.BaseModel.Length > 0 && mod.BaseModel != filter.BaseModel && mod.BaseModel != "Unisex")
             return false;
@@ -343,6 +345,11 @@ internal static class OnlineCatalog
             || mods[1].File.Sha256 != hash || mods[0].File.Name != "[DVNO] 5：15.pmp"
             || mods[0].PageUrl != "https://www.xivmodarchive.com/modid/1" || mods[0].Key != "xma/1" || mods[0].Source != ModSources.XivModArchive)
             throw new InvalidOperationException("The online listing must keep only well-formed entries.");
+        var mount = mods[0] with { Parts = ModCategory.Mounts, Affects = "Magitek armor" };
+        if (!Matches(mount, ModCategory.Mounts, new OnlineFilter("magitek", "Male", "Viera"))
+            || Matches(mount, ModCategory.Minions, new OnlineFilter("", "", ""))
+            || Matches(mount, ModCategory.Mounts, new OnlineFilter("unrelated", "", "")))
+            throw new InvalidOperationException("Companion searches must use the model name and category independently of the rider.");
         foreach (var header in new[] { "\"version\": 1, \"source\": \"xma\"", "\"version\": 2, \"source\": \"heliosphere\"", "\"version\": 2" })
         {
             try

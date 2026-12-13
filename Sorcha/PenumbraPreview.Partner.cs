@@ -3,7 +3,8 @@ using Penumbra.Api.IpcSubscribers;
 
 namespace Sorcha;
 
-// The studio partner's mods (SorchaWindow.Partner.cs): a temporary collection assigned to the partner alone. Penumbra
+// The studio partners' mods (SorchaWindow.Partner.cs): a temporary collection for each partner, assigned to it alone and
+// kept by its object index. Penumbra
 // refuses mod settings on a temporary collection (its SetTemporaryModSettings looks in the saved collections only,
 // CollectionMissing), so the collection holds a temporary mod instead: the animation and timeline files of the mod the
 // partner plays from, resolved from its meta.json for the partner's choices (AnimationLayout.Files). That mod may not be
@@ -14,7 +15,7 @@ namespace Sorcha;
 // first counts
 // as a copy of the player in Penumbra's cutscene table (the copy's parent); a copy resolves to its parent's collection
 // and Glamourer identity, so the partner is cut loose from it (parent -1) before anything is assigned. Release deletes
-// the collection, which also ends its assignment.
+// a partner's collection, which also ends its assignment.
 internal sealed partial class PenumbraPreview
 {
     private const string PartnerIdentity = "Sorcha";
@@ -27,7 +28,9 @@ internal sealed partial class PenumbraPreview
     private readonly GetMetaManipulations getMetaManipulations;
     private readonly GetCutsceneParentIndex getCutsceneParent;
     private readonly SetCutsceneParentIndex setCutsceneParent;
-    private Guid? partnerCollection;
+    // Keep the exact animation choices at spawn, even if the next partner's choices change during a download.
+    private sealed record PartnerCollection(Guid Id, IReadOnlyDictionary<string, string> Animations);
+    private readonly Dictionary<int, PartnerCollection> partnerCollections = [];
 
     // The cutscene parent Penumbra had for the partner before Sorcha cut it loose (-1 for none), for the pair test's trace.
     public int PartnerParentBefore { get; private set; } = -1;
@@ -53,8 +56,8 @@ internal sealed partial class PenumbraPreview
                 : null,
             null, "copy a character's files");
 
-    // CopyLook for the studio's partner: the files a character is served now plus the body models under its gear that its
-    // own collection serves (PartnerLook.BodyModelsUnder), so a partner in the copy shows that body with its outfit hidden.
+    // CopyLook for the studio's partner: the files a character is served now plus the models under its gear that its own
+    // collection serves (PartnerLook.ModelsUnderGear), so a partner in the copy shows that body with its outfit hidden.
     // Penumbra answers without loading anything; a model its collection does not change is left to the game.
     public (Dictionary<string, string> Files, string Meta)? CopyCharacter(int objectIndex)
     {
@@ -62,7 +65,7 @@ internal sealed partial class PenumbraPreview
             return null;
         Guarded(() =>
         {
-            foreach (var model in PartnerLook.BodyModelsUnder(copied.Files.Keys))
+            foreach (var model in PartnerLook.ModelsUnderGear(copied.Files.Keys))
                 if (!copied.Files.ContainsKey(model) && resolveGameObjectPath.Invoke(model, objectIndex) is { Length: > 0 } file
                     && (Path.IsPathRooted(file) ? file : file.Replace('\\', '/')) is var served
                     && !string.Equals(served, model, StringComparison.OrdinalIgnoreCase))
@@ -72,6 +75,27 @@ internal sealed partial class PenumbraPreview
         return copied;
     }
 
+    // A shared look's installed mods as files (game path -> a file in the mod's folder, or a swapped game file), since
+    // their settings cannot go on a temporary collection: each mod's look files for the sender's options
+    // (AnimationLayout.ReadLook; a group the sender sent no choice for takes this copy's defaults), the higher priority
+    // winning where two serve one path, as in the sender's collection, and a tie keeping the share's order. Unknown counts
+    // the sender's options this library's copies lack. Reads each mod's meta.json, so it runs off the frame thread.
+    public (Dictionary<string, string> Files, int Unknown) SharedLookFiles(IEnumerable<(string Directory, SharedMod Mod)> mods)
+    {
+        var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var unknown = 0;
+        foreach (var (directory, mod) in mods.OrderByDescending(mod => mod.Mod.Priority))
+        {
+            if (FolderOf(directory) is not { } folder)
+                continue;
+            var layout = ReshapedModels.ReadLook(folder);
+            unknown += layout.UnknownChoices(mod.Options);
+            foreach (var (gamePath, file) in layout.Files(mod.Options, FilesOf(directory).Defaults, folder))
+                files.TryAdd(gamePath, file);
+        }
+        return (files, unknown);
+    }
+
     // How many animation files the partner got from the mod, or 0 when Penumbra refused or the choices give none (options
     // that change no animation, or a part of Off). choices: option group -> enabled options; others take their defaults.
     // look: a copied character's files and meta, under the mod's animations. otherGendersPart: the partner has the actor's
@@ -79,7 +103,7 @@ internal sealed partial class PenumbraPreview
     public int DressPartner(int partnerIndex, ModChoice mod, IReadOnlyDictionary<string, string[]> choices, PartnerLook? look, bool otherGendersPart)
         => Guarded(() =>
         {
-            ReleasePartner();
+            ReleasePartner(partnerIndex);
             var files = FilesOf(mod);
             var animations = FolderOf(mod.Directory) is { } folder
                 ? files.Layout.Files(choices, files.Defaults, folder)
@@ -99,43 +123,78 @@ internal sealed partial class PenumbraPreview
     public bool DressPosePartner(int partnerIndex, PartnerLook? look)
         => Guarded(() =>
         {
-            ReleasePartner();
+            ReleasePartner(partnerIndex);
             return GivePartner(partnerIndex, new Dictionary<string, string>(StringComparer.Ordinal), look);
         }, false, "give the partner its own collection");
 
     // The partner's collection with the animations over the look's files; nothing is added when both are empty.
     private bool GivePartner(int partnerIndex, IReadOnlyDictionary<string, string> animations, PartnerLook? look)
     {
-        var redirects = new Dictionary<string, string>(look?.Files ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
-        foreach (var (gamePath, file) in animations)
-            redirects[gamePath] = file;
-        var meta = look?.Meta ?? string.Empty;
-        if (createTemporaryCollection.Invoke(PartnerIdentity, PartnerCollectionName, out var collection) != PenumbraApiEc.Success)
+        if (createTemporaryCollection.Invoke(PartnerIdentity, PartnerCollectionName, out var id) != PenumbraApiEc.Success)
             return false;
-        partnerCollection = collection;
-        var assigned = assignTemporaryCollection.Invoke(collection, partnerIndex, forceAssignment: true);
-        var added = redirects.Count == 0 && meta.Length == 0 ? PenumbraApiEc.Success
-            : addTemporaryMod.Invoke(PartnerCollectionName, collection, redirects, meta, 0);
+        var collection = new PartnerCollection(id, animations);
+        partnerCollections[partnerIndex] = collection;
+        var assigned = assignTemporaryCollection.Invoke(id, partnerIndex, forceAssignment: true);
+        var added = animations.Count == 0 && look is null or { Files.Count: 0, Meta.Length: 0 }
+            ? PenumbraApiEc.Success : SetPartnerFiles(collection, look);
         if (assigned != PenumbraApiEc.Success || added != PenumbraApiEc.Success)
         {
             log.Warning("Penumbra refused the partner's collection (assign {Assigned}, files {Added}).", assigned, added);
-            ReleasePartner();
+            ReleasePartner(partnerIndex);
             return false;
         }
         redrawObject.Invoke(partnerIndex, RedrawType.Redraw);
         return true;
     }
 
-    // Deletes the partner's collection; true when none is left.
-    public bool ReleasePartner()
+    // Penumbra replaces the temporary mod with the same tag and priority after validating its files. Keep the
+    // collection assigned throughout so a refused update leaves the partner wearing its previous look.
+    private PenumbraApiEc SetPartnerFiles(PartnerCollection collection, PartnerLook? look)
     {
-        if (partnerCollection is not { } collection)
+        var redirects = new Dictionary<string, string>(collection.Animations, StringComparer.OrdinalIgnoreCase);
+        if (look is not null)
+            foreach (var (gamePath, file) in look.Files)
+                redirects.TryAdd(gamePath, file);
+        return addTemporaryMod.Invoke(PartnerCollectionName, collection.Id, redirects, look?.Meta ?? string.Empty, 0);
+    }
+
+    public bool RefreshPartner(int partnerIndex, PartnerLook previous, PartnerLook look)
+        => Guarded(() =>
+        {
+            if (!partnerCollections.TryGetValue(partnerIndex, out var collection) || SetPartnerFiles(collection, look) != PenumbraApiEc.Success)
+                return false;
+            try
+            {
+                redrawObject.Invoke(partnerIndex, RedrawType.Redraw);
+                return true;
+            }
+            catch
+            {
+                if (SetPartnerFiles(collection, previous) != PenumbraApiEc.Success)
+                    log.Warning("Penumbra could not restore the partner's files after a failed redraw.");
+                throw;
+            }
+        }, false, "refresh the partner's shared look");
+
+    // Deletes the partner's collection; true when none is left.
+    public bool ReleasePartner(int partnerIndex)
+    {
+        if (!partnerCollections.TryGetValue(partnerIndex, out var collection))
             return true;
-        var deleted = Guarded(() => deleteTemporaryCollection.Invoke(collection) is PenumbraApiEc.Success or PenumbraApiEc.CollectionMissing,
+        var deleted = Guarded(() => deleteTemporaryCollection.Invoke(collection.Id) is PenumbraApiEc.Success or PenumbraApiEc.CollectionMissing,
             false, "delete the partner's collection");
         if (deleted)
-            partnerCollection = null;
+            partnerCollections.Remove(partnerIndex);
         return deleted;
+    }
+
+    // Every partner's collection, for the studio's cleanup; true when none is left.
+    public bool ReleasePartners()
+    {
+        var released = true;
+        foreach (var partnerIndex in partnerCollections.Keys.ToArray())
+            released &= ReleasePartner(partnerIndex);
+        return released;
     }
 
     // Test support: whether the partner resolves to its own collection and the actor still to its own.
@@ -144,6 +203,6 @@ internal sealed partial class PenumbraPreview
         {
             var (_, _, partnerSees) = getCollectionForObject.Invoke(partnerIndex);
             var (valid, _, actorSees) = getCollectionForObject.Invoke(actorIndex);
-            return (partnerSees.Id == partnerCollection, valid && actorSees.Id == activeCollectionId);
+            return (partnerCollections.TryGetValue(partnerIndex, out var own) && partnerSees.Id == own.Id, valid && actorSees.Id == activeCollectionId);
         }, (false, false), "read the partner's collection");
 }

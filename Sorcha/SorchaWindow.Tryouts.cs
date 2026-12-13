@@ -10,7 +10,9 @@ namespace Sorcha;
 // the click. A mod already installed under that name is previewed at once instead, so going back and forth between
 // two mods costs one install each. One tryout runs at a time. Only an arrival claimed here enters the TryoutLedger,
 // which is what lets the player remove it again (SorchaWindow.TryoutRemoval.cs). A mod made before Dawntrail is updated
-// and installed again before it is shown (SorchaWindow.TryoutUpdate.cs).
+// and installed again before it is shown (SorchaWindow.TryoutUpdate.cs). A shared look's download
+// (SorchaWindow.SharedDownloads.cs) runs the same way but is only installed and filed, never previewed: its
+// TryoutFinish hears the outcome instead.
 // Penumbra reports neither a rejected package nor progress over IPC: the install part of the bar is an estimate from
 // the package size, and every install has a time limit.
 internal sealed partial class SorchaWindow
@@ -23,12 +25,17 @@ internal sealed partial class SorchaWindow
         Updating,
     }
 
+    // What an install-only tryout reports instead of previewing: the installed mod, or the player's message on failure.
+    private sealed record TryoutFinish(string BodyMod, Action<ModChoice> Arrived, Action<string> Failed);
+
     // over: the installed mod that needs this one (an original installed from a model-only mod's details,
-    // SorchaWindow.Requirements.cs), previewed over it once it arrives; null for a card's own tryout.
-    private sealed class Tryout(OnlineEntry entry, string? over)
+    // SorchaWindow.Requirements.cs), previewed over it once it arrives; null for a card's own tryout. finish: set for an
+    // install-only tryout.
+    private sealed class Tryout(OnlineEntry entry, string? over, TryoutFinish? finish = null)
     {
         public OnlineEntry Entry { get; } = entry;
         public string? Over { get; } = over;
+        public TryoutFinish? Finish { get; } = finish;
         public CancellationTokenSource Cancellation { get; } = new();
         public TryoutStage Stage { get; set; }
         public Task<PreparedPackage>? Preparing { get; set; }
@@ -47,6 +54,13 @@ internal sealed partial class SorchaWindow
         public bool Updated { get; set; }
         public bool Updating;
         public bool UpdatingShown { get; set; }
+    }
+
+    // A later studio session has its own error line and collection offer. Background progress cannot clear them.
+    private void SetTryoutAction(Tryout? current, string message, bool success)
+    {
+        if (current?.Finish is null || ReferenceEquals(sharedDownload?.Target, studioTarget))
+            SetAction(message, success);
     }
 
     // The folder in Penumbra's mod list that holds the mods installed by trying them. They stay there, installed,
@@ -124,31 +138,38 @@ internal sealed partial class SorchaWindow
         return modsByName.GetValueOrDefault(name.Trim());
     }
 
-    // over: see Tryout. Such a tryout keeps the details of the mod that needs it on screen.
-    private bool StartTryout(OnlineEntry entry, PackageVariant? variant, string? over = null)
+    // over: see Tryout. Such a tryout keeps the details of the mod that needs it on screen. finish: see Tryout; such a
+    // tryout leaves the studio's selection alone.
+    private bool StartTryout(OnlineEntry entry, PackageVariant? variant, string? over = null, TryoutFinish? finish = null)
     {
-        if (over is null)
+        var ownsSelection = over is null && finish is null;
+        if (ownsSelection)
             selectedOnlineKey = entry.Mod.Key;
         if (InstalledOnline(entry, variant) is { } installed)
-            return UpdateInstalledTryout(entry, installed, over) || ShowArrival(over, installed);
+        {
+            if (finish is null)
+                return UpdateInstalledTryout(entry, installed, over) || ShowArrival(over, installed);
+            finish.Arrived(installed);
+            return true;
+        }
         if (tryout is not null)
         {
             SetAction($"Sorcha is still getting {tryout.Entry.Title}. Try this one when it is done.", false);
             return false;
         }
 
-        var current = new Tryout(entry, over);
+        var current = new Tryout(entry, over, finish);
         // A tattoo may turn out to be a loose texture, which is laid over the skin the character has now; Penumbra is
-        // asked for that skin here, on the framework thread.
-        var tattoo = OnlineLibrary.TakesLooseTextures(entry.Mod) ? new TattooRequest(tattooBuilder, SlowStep.Measure(log, "tryout.skin-textures", () => preview.BodySkinTextures(brio.Actor)), () => Volatile.Write(ref current.Building, true))
+        // asked for that skin here, on the framework thread. Not for another player's look, whose skin is not this one.
+        var tattoo = finish is null && OnlineLibrary.TakesLooseTextures(entry.Mod) ? new TattooRequest(tattooBuilder, SlowStep.Measure(log, "tryout.skin-textures", () => preview.BodySkinTextures(brio.Actor)), () => Volatile.Write(ref current.Building, true))
             : null;
-        current.Preparing = PrepareTryoutAsync(entry, variant, tattoo, CharacterBodyMod, value => Volatile.Write(ref current.PrepareProgress, value), current.Cancellation.Token);
+        current.Preparing = PrepareTryoutAsync(entry, variant, tattoo, finish?.BodyMod ?? CharacterBodyMod, value => Volatile.Write(ref current.PrepareProgress, value), current.Cancellation.Token);
         tryout = current;
-        if (over is null)
+        if (ownsSelection)
             ClearSelectedMod();
         // A card whose file is not known yet may turn out to come from Heliosphere, Mega, Google Drive or Patreon, so it names
         // no site.
-        SetAction(entry.Downloaded ? $"Checking {entry.Title}..."
+        SetTryoutAction(current, entry.Downloaded ? $"Checking {entry.Title}..."
             : entry.Mod.File.IsPending ? $"Downloading {entry.Title}..."
             : $"Downloading {entry.Title} from {entry.Mod.FileSite}...", true);
         Trace("tryout.start", true, entry.Downloaded
@@ -174,7 +195,7 @@ internal sealed partial class SorchaWindow
         }
     }
 
-    // Runs every frame while the studio is open: hands a checked package to Penumbra and enforces the time limit.
+    // Runs every frame during a tryout: hands a checked package to Penumbra and enforces the time limit.
     // The arrival itself is matched in AdvanceArrivals.
     private void AdvanceTryout()
     {
@@ -204,8 +225,8 @@ internal sealed partial class SorchaWindow
             if (ModNamed(package.ModName) is { } existing)
             {
                 tryout = null;
-                if (!UpdateInstalledTryout(current.Entry, existing, current.Over))
-                    ShowArrival(current.Over, existing);
+                if (current.Finish is not null || !UpdateInstalledTryout(current.Entry, existing, current.Over))
+                    FinishTryout(current, existing);
                 return;
             }
             if (!preview.InstallPackage(package.Path))
@@ -215,7 +236,7 @@ internal sealed partial class SorchaWindow
             }
             current.Stage = TryoutStage.Installing;
             current.StageStarted = Stopwatch.GetTimestamp();
-            SetAction($"Installing {current.Entry.Title}...", true);
+            SetTryoutAction(current, $"Installing {current.Entry.Title}...", true);
             Trace("tryout.install", true, $"Mod {current.Entry.Mod.Key}: Penumbra queued {OnlineCatalog.Size(package.Bytes)} after {Stopwatch.GetElapsedTime(current.Started).TotalMilliseconds:F0} ms of checks.");
             return;
         }
@@ -233,10 +254,14 @@ internal sealed partial class SorchaWindow
         }
     }
 
+    // A shared install has no card on screen to request a thumbnail for.
+    private string? TryoutPicture(Tryout current)
+        => current.Finish is null ? online.Picture(current.Entry) : current.Entry.ThumbnailPath;
+
     private void RememberLateTryout(Tryout current)
     {
         if (current is { Stage: TryoutStage.Installing, Package: { } package })
-            lateTryouts.Add((package.ModName, online.Picture(current.Entry)));
+            lateTryouts.Add((package.ModName, TryoutPicture(current)));
     }
 
     // After a catalog reload: records and files the late tryouts that have arrived since, like ClaimTryoutArrival.
@@ -267,7 +292,7 @@ internal sealed partial class SorchaWindow
             return;
 
         // Recorded and filed before anything else, so a tryout stopped while it is being updated stays removable.
-        RecordTryout(mod, online.Picture(current.Entry));
+        RecordTryout(mod, TryoutPicture(current));
         var filed = preview.MoveInLibrary(mod, TryoutFolder);
         Trace("tryout.installed", filed, $"Mod {current.Entry.Mod.Key}: {(current.Updated ? "its update " : string.Empty)}installed {Stopwatch.GetElapsedTime(current.StageStarted).TotalMilliseconds:F0} ms after the request"
             + (filed ? $", filed under {TryoutFolder}." : $"; Penumbra did not file it under {TryoutFolder}."));
@@ -279,7 +304,16 @@ internal sealed partial class SorchaWindow
         else if (!tryoutTestSkipsUpdate && StartTryoutUpdate(current, mod))
             return;
         tryout = null;
-        ShowArrival(current.Over, mod);
+        FinishTryout(current, mod);
+    }
+
+    // The end of a tryout whose mod is installed: reported to its TryoutFinish, else shown (ShowArrival).
+    private void FinishTryout(Tryout current, ModChoice mod)
+    {
+        if (current.Finish is { } finish)
+            finish.Arrived(mod);
+        else
+            ShowArrival(current.Over, mod);
     }
 
     // A tryout's mod on the character: alone, or under the mod that waited for it (over).
@@ -314,7 +348,8 @@ internal sealed partial class SorchaWindow
     {
         var current = tryout;
         tryout = null;
-        SetAction(message, false);
+        SetTryoutAction(current, message, false);
         Trace("tryout.fail", false, $"Mod {current?.Entry.Mod.Key}: {reason}.");
+        current?.Finish?.Failed(message);
     }
 }

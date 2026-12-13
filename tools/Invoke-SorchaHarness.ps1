@@ -26,8 +26,8 @@ about 12 seconds, then adds the partner again as a copy of the player with its m
 there is one) and requires each copy to load every mod file the copied character loads, to dance the other gender's
 part when it has the actor's gender, and to keep looping for 6 seconds, then deletes the mod if it installed it; it downloads a real mod, so all leaves it out. parts does the
 same with XIV Mod Archive's Making out, whose two parts are options of one group: the partner gets the other option.
-duet installs two generated mods with the game's own files, one replacing a dance and one a standing pose, and has the
-partner hold the second mod's pose beside the actor dancing from the first.
+duet installs generated mods with the game's own files. The partner holds the second mod's pose beside the actor
+dancing from the first. A third package arrives after exit to check that the shared download updates the saved copy.
 couple downloads a couple pose from XIV Mod Archive's Poses (Seraya's Duo Pose Pack 1 unless -ModId names another),
 poses the actor with its first file and a partner with its second where the files place it, holds both for about 10
 seconds and checks that leaving Poses brings the standing idle back; it downloads a real mod, so all leaves it out.
@@ -59,6 +59,10 @@ look again by its name in capitals; all leaves it out.
 clothes wears each saved look on the real character in the studio and previews 20 installed clothing mods on each,
 tracing why any shows nothing (about five minutes), then wears the look worn before again; all leaves it out.
 clothes2 does the same with 20 other mods.
+shareon and shareoff send /sorcha share on or off, the player's choice to share looks with every sync pair; share
+checks the shared look on the character (needs sharing on and the studio closed). It redraws the character, which
+sync pairs see, so all leaves them out. sharecheck sends /sorcha share check, which reads what the target shares (the
+player's own character without a target).
 toggle sends a plain /sorcha (open or close, like the player) and returns once the session traces it; it works
 with any loaded build, so tools\Record-Sorcha.ps1 uses it for before/after recordings.
 
@@ -80,7 +84,7 @@ A dalamud.log length captured before a Release build. The harness first waits un
 finished reloading Sorcha after that point, so the checks run against the new build.
 #>
 param(
-    [ValidateSet('doctor', 'presentation', 'recipe', 'pose', 'open', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'dawntrail', 'ears', 'outfit', 'tattoo', 'xma', 'heliosphere', 'mega', 'drive', 'patreon', 'hosts', 'files', 'clone', 'height', 'recolor', 'wear', 'edit', 'command', 'clothes', 'clothes2', 'emote', 'animation', 'idle', 'pair', 'parts', 'duet', 'couple', 'bust', 'demo', 'toggle', 'all')]
+    [ValidateSet('doctor', 'presentation', 'recipe', 'pose', 'open', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'dawntrail', 'ears', 'outfit', 'tattoo', 'xma', 'heliosphere', 'mega', 'drive', 'patreon', 'hosts', 'files', 'clone', 'height', 'recolor', 'wear', 'edit', 'command', 'clothes', 'clothes2', 'emote', 'companions', 'animation', 'idle', 'pair', 'parts', 'duet', 'couple', 'bust', 'demo', 'share', 'shareon', 'shareoff', 'sharecheck', 'toggle', 'all')]
     [string]$Test = 'doctor',
     [ValidateRange(10, 600)]
     [int]$TimeoutSeconds = 120,
@@ -133,6 +137,8 @@ $commands = [ordered]@{
     recolor      = @{ Command = '/sorcha test recolor'; Steps = 'test.recolor.'; Finish = 'test.recolor.finish' }
     # Waves first, which nearby players see, so it runs only by name: the studio must not loop the character's last emote.
     emote        = @{ Before = '/wave'; BeforeSeconds = 4; Command = '/sorcha test emote'; Steps = 'test.emote.'; Finish = 'test.emote.finish' }
+    # Switches mount and minion, trying a local replacement when available. No web requests.
+    companions   = @{ Command = '/sorcha test companions'; Steps = 'test.companions.'; Finish = 'test.companions.finish' }
     # Installs a generated emote mod (a swap between two of the game's dances) through Penumbra and deletes it again.
     animation    = @{ Command = '/sorcha test animation'; Steps = 'test.animation.'; Finish = 'test.animation.finish' }
     # The same for an idle mod (standing pose 1 swapped for pose 2), which Penumbra ties to no emote.
@@ -141,7 +147,7 @@ $commands = [ordered]@{
     pair         = @{ Command = '/sorcha test pair'; Steps = 'test.pair.'; Finish = 'test.pair.finish'; MinimumTimeout = 300 }
     # The same with Making out (XMA 90691), its partner on the mod's other option; it traces under test.pair too.
     parts        = @{ Command = '/sorcha test parts'; Steps = 'test.pair.'; Finish = 'test.pair.finish'; MinimumTimeout = 300 }
-    # Two generated mods (a dance, a standing pose; game files only), the partner on the second; it traces under test.pair too.
+    # Generated dance and pose, then a shared package after exit. Traces under test.pair too.
     duet         = @{ Command = '/sorcha test duet'; Steps = 'test.pair.'; Finish = 'test.pair.finish' }
     # Downloads a couple pose from XIV Mod Archive through Sorcha's browser and adds a partner, so it runs only by name.
     couple       = @{ Command = '/sorcha test couple'; Steps = 'test.couple.'; Finish = 'test.couple.finish'; MinimumTimeout = 300 }
@@ -156,6 +162,11 @@ $commands = [ordered]@{
     # Wears every saved look on the real character and previews 20 installed clothing mods on each, so it runs only by name.
     clothes      = @{ Command = '/sorcha test clothes'; Steps = 'test.clothes.'; Finish = 'test.clothes.finish'; MinimumTimeout = 600 }
     clothes2     = @{ Command = '/sorcha test clothes 2'; Steps = 'test.clothes.'; Finish = 'test.clothes.finish'; MinimumTimeout = 600 }
+    # Redraws the real character, which sync pairs see, so these run only by name.
+    share        = @{ Command = '/sorcha test share'; Steps = 'test.share.'; Finish = 'test.share.finish' }
+    shareon      = @{ Command = '/sorcha share on'; Steps = 'share.'; Finish = 'share.on' }
+    shareoff     = @{ Command = '/sorcha share off'; Steps = 'share.'; Finish = 'share.off' }
+    sharecheck   = @{ Command = '/sorcha share check'; Steps = 'share.'; Finish = 'share.check' }
     toggle       = @{ Command = '/sorcha'; Steps = 'session.'; Finish = @('session.open', 'session.close') }
 }
 if ($ModId) {

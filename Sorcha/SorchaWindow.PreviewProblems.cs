@@ -66,6 +66,8 @@ internal sealed partial class SorchaWindow
     {
         if (!IsPreviewed(mod) || preview.VisibleFiles is not { } visible || !visible.TryGetValue(mod.Directory, out var files))
             return null;
+        if (mod.Companions.Length > 0)
+            files = preview.CompanionFiles?.GetValueOrDefault(mod.Directory) ?? 0;
         var head = glamourer.WornItem(ApiEquipSlot.Head);
         var chest = glamourer.WornItem(ApiEquipSlot.Body);
         var hands = glamourer.WornItem(ApiEquipSlot.Hands);
@@ -91,7 +93,7 @@ internal sealed partial class SorchaWindow
         var gear = selectedEquipment.ToDictionary(pair => pair.Key, pair => pair.Value.ModelFolder);
         var problem = PreviewCheck.Of(new PreviewFacts(files, requirement is { NeedsBase: true, Met: false }, gear,
             covers, hat == false, glamourer.IsMale, glamourer.Race, preview.GearModelsOf(mod), preview.ChangesGearMaterials(mod),
-            preview.ChangesOnlyTextures(mod), preview.MeasuredGamePaths, higher));
+            preview.ChangesOnlyTextures(mod), preview.MeasuredGamePaths, higher, Companion: mod.Companions.Length > 0));
         previewProblem = (mod.Directory, visible, head?.Id ?? 0, chest?.Id ?? 0, hands?.Id ?? 0, legs?.Id ?? 0, selectedEquipment.Count, hat, problem);
         return problem;
     }

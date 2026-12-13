@@ -40,7 +40,9 @@ internal sealed partial class SorchaWindow
         ImGui.PopID();
     }
 
-    // One slot's row, then room for two dye swatches whether the worn item takes dyes or not, so every row's picker is
+    // One slot's row, then the two dye swatches of what the slot shows, Nothing included, as in Glamourer. The game's dye
+    // count is not asked: mods dye what vanilla does not, such as a body mod's nails through Nothing on Hands or Feet,
+    // or a mod's undyeable item. Room for the swatches stays while the slot's item is unknown, so every row's picker is
     // as wide and the swatches line up.
     private void DrawSlotRow(ApiEquipSlot slot, string name, float scale)
     {
@@ -82,12 +84,15 @@ internal sealed partial class SorchaWindow
         }
 
         ImGui.SameLine();
-        if (item is { DyeCount: > 0 })
-            DrawDyeSwatches(item, item.DyeCount, height, scale, null);
+        if ((item ?? WornNothing(slot)) is { } dyed)
+            DrawDyeSwatches(dyed, 2, height, scale, null);
         else
             ImGui.Dummy(new Vector2(height));
         ImGui.PopID();
     }
+
+    private NativeItem? WornNothing(ApiEquipSlot slot)
+        => GlamourerPreview.NothingFor(slot) is { } nothing && glamourer.IsSelected(nothing) ? nothing : null;
 
     // The slot's items, Nothing first on armor and accessory slots (GlamourerPreview.NothingFor): a search and a paged
     // grid of their icons; a click puts the item on, and a click on the item already on closes the popup.

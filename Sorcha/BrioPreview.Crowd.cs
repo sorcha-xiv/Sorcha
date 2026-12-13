@@ -6,10 +6,10 @@ namespace Sorcha;
 // Nobody else shows on the stage: GPose keeps drawing and animating every character
 // around the player, so other players' looping emotes, minions and NPCs moved behind the character the whole session.
 // Each studio frame sets the game's own Model render flag on every drawn character that is not the studio's actor or
-// its partner. The flag keeps the object out of the scene without unloading its model, so neither hiding nor showing
-// rebuilds anything (a DisableDraw/EnableDraw pair would redraw every character, the kind of redraw that crashed GPose
+// one of its partners or its preview companion. The flag keeps the model loaded without drawing it. A
+// DisableDraw/EnableDraw pair would redraw every character (the kind of redraw that crashed GPose
 // exits). A character with any flag already set (the game hiding or loading it) is left alone until it is
-// drawn. RestoreCrowd runs first in Stop, so every exit path, GPose ending and an unload show the crowd again.
+// drawn. Stop restores the companion before the crowd, including on GPose exit and unload.
 internal sealed partial class BrioPreview
 {
     // The overworld player: GPose hides it behind the GPose actor itself, and showing it would draw a second player.
@@ -35,8 +35,8 @@ internal sealed partial class BrioPreview
             var manager = GameObjectManager.Instance();
             if (manager == null)
                 return;
-            var partnerAddress = partner?.Address ?? 0;
             var objects = manager->Objects.IndexSorted;
+            var companion = PreviewChild();
             for (var index = 0; index < objects.Length; index++)
             {
                 var native = objects[index].Value;
@@ -47,7 +47,7 @@ internal sealed partial class BrioPreview
                 }
                 if (hiddenCrowd.TryGetValue(index, out var hidden) && hidden != HiddenCharacter.Of(native))
                     hiddenCrowd.Remove(index);
-                if (index == LocalPlayerIndex || (nint)native == target.Address || (nint)native == partnerAddress
+                if (index == LocalPlayerIndex || native == companion || (nint)native == target.Address || IsPartnerAddress((nint)native)
                     || !native->IsCharacter() || native->RenderFlags != VisibilityFlags.None)
                     continue;
                 native->RenderFlags = VisibilityFlags.Model;

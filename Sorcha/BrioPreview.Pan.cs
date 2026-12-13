@@ -55,8 +55,8 @@ internal sealed partial class BrioPreview
         => actor is { } target && Exists(target) ? ScreenXOf(target, onScreen: false) : null;
 
     // The same for the partner, and null while it stands outside the frame (a picture centered there would miss it).
-    public float? PartnerScreenX()
-        => Partner is { } current ? ScreenXOf(current, onScreen: true) : null;
+    public float? PartnerScreenX(IGameObject partner)
+        => Find(partner) is { } current ? ScreenXOf(current.Character, onScreen: true) : null;
 
     private unsafe float? ScreenXOf(IGameObject target, bool onScreen)
     {

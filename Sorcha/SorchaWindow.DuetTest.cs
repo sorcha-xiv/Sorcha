@@ -11,7 +11,9 @@ namespace Sorcha;
 // standing pose other than pose 1, both with copies of the game's own loop files, so Penumbra serves them from the mods
 // while each looks as usual. Once both are listed, it previews the first, picks the second mod's pose from the list
 // Partner plays offers (ModMotionsOf), and requires the partner holding that pose and loading its file from the
-// second mod, which the actor does not wear. Only the game's own files are used, and both mods are deleted again.
+// second mod, which the actor does not wear. A final target copy gets the second mod's stock bind-point file through
+// the shared download completion path while dancing, with its save still pending that frame. One more package arrives
+// after Exit (SorchaWindow.DuetDownloadTest.cs). Only the game's own files are used. All test mods and copies are deleted.
 internal sealed partial class SorchaWindow
 {
     private const string DuetTestModName = "Sorcha duet test";
@@ -50,7 +52,7 @@ internal sealed partial class SorchaWindow
         try
         {
             pairTestPackage = WriteDuetPackage(DuetTestModName, Files(duetTestDance));
-            duetTestPartnerPackage = WriteDuetPackage(DuetTestPartnerModName, Files(duetTestPose));
+            duetTestPartnerPackage = WriteDuetPackage(DuetTestPartnerModName, [.. Files(duetTestPose), SharedLook.EidPath(race)]);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -61,7 +63,7 @@ internal sealed partial class SorchaWindow
         return true;
     }
 
-    // A Penumbra package whose default option holds copies of the given game animation files.
+    // A Penumbra package whose default option holds copies of the given game files.
     private PreparedPackage WriteDuetPackage(string name, string[] gameFiles)
     {
         Directory.CreateDirectory(pairTestFolder);
@@ -73,10 +75,11 @@ internal sealed partial class SorchaWindow
             for (var index = 0; index < gameFiles.Length; index++)
             {
                 var data = dataManager.GetFile(gameFiles[index])?.Data
-                    ?? throw new FileNotFoundException("A game animation could not be read.");
-                using (var entry = archive.CreateEntry($"files/{index}.pap").Open())
+                    ?? throw new FileNotFoundException("A game file could not be read.");
+                var file = $"{index}{Path.GetExtension(gameFiles[index])}";
+                using (var entry = archive.CreateEntry($"files/{file}").Open())
                     entry.Write(data);
-                redirects[gameFiles[index]] = $"files\\{index}.pap";
+                redirects[gameFiles[index]] = $"files\\{file}";
             }
             Write(archive, "meta.json", new
             {
@@ -121,6 +124,63 @@ internal sealed partial class SorchaWindow
         duetTestPartnerFile = partnerFile;
         Trace("test.pair.duet", true, $"The actor plays {actorDance.Command}; Partner plays is set to {partnerPose.Name} from the second mod.");
         return true;
+    }
+
+    // Use the already installed test package for an offline handoff. The target starts without redirects so the
+    // shared file can only arrive through the queue's final plan, even on a PC that normally replaces this file.
+    private bool IsSharedDuetCopy => pairTestKind == PairTestKind.Duet && partnerLookChoice == PartnerLookChoice.Target && pairCopies.Count == 0;
+    private CastPartner? duetSharedPartner;
+
+    private bool PrepareSharedDuetCopy()
+    {
+        if (brio.Actor is not { } actor || glamourer.CopyState(actor.ObjectIndex) is not { } state)
+            return false;
+        targetLook = new PartnerLook("Duet", state, new Dictionary<string, string>(), string.Empty);
+        studioTarget = new SharedTarget(targetLook, null);
+        return true;
+    }
+
+    private void FinishSharedDuetDownload()
+    {
+        duetSharedPartner = FirstPartner;
+        if (PairTestModNamed(DuetTestPartnerModName) is not { } installed)
+        {
+            FailPairTest("The duet package is gone from the library.");
+            return;
+        }
+        // The previous fixture's picture has been checked. Use its cleanup slot for the target save and finish
+        // the download in the same frame, before AdvanceRecipeIo can return the saved id.
+        DeletePairTestLook();
+        if (targetLook is not { } target || !QueuePartnerLookSave(target, recipe =>
+            {
+                pairTestLookId = recipe.Id;
+                TargetLookSaved(recipe);
+            }))
+        {
+            FailPairTest("The duet's target copy could not be saved.");
+            return;
+        }
+        var share = new SharedLook(SharedLook.CurrentVersion,
+            [new SharedMod("Duet shared look", string.Empty, []), new SharedMod("Duet after exit", string.Empty, [])]);
+        studioTarget = new SharedTarget(target, share);
+        // Supply the first package now. The second is the one remaining download when the test exits.
+        StartSharedDownload(new SharedLookPlan([SharedLookPlan.For(share, []).Steps[0]]));
+        SharedModArrived(sharedDownload!, installed);
+    }
+
+    private bool CheckSharedDuetCopy(CastPartner partner, PartnerLook look)
+    {
+        var passed = ReferenceEquals(partner, duetSharedPartner) && brio.ActorRaceSexId() is { } race
+            && look.Files.TryGetValue(SharedLook.EidPath(race), out var file)
+            && preview.DiskFileServed(partner.ObjectIndex, SharedLook.EidPath(race)) is { } served
+            && string.Equals(FullPathOf(served), FullPathOf(file), StringComparison.OrdinalIgnoreCase)
+            && preview.DiskFileServed(partner.ObjectIndex, duetTestPartnerFile) is not null;
+        Trace("test.pair.shared", passed, "The same partner resolves the shared file and its dance after the queue finishes.");
+        var saved = pairTestLookId is { } id && studioTarget.MatchesSaved(id)
+            && recipeStore.Recipes.SingleOrDefault(recipe => recipe.Id == id) is { PartnerOnly: true, Partner: { } copy }
+            && look.HasSameFiles(copy.Files);
+        Trace("test.pair.shared.saved", saved, "The partner look saved before the download finished has the final files under its original id.");
+        return passed && saved;
     }
 
     // Null when Penumbra served the partner its pose's loop from the second mod.

@@ -44,7 +44,8 @@ internal sealed record PreviewFacts(
     bool ChangesGearMaterials,
     bool OnlyTextures,
     IReadOnlyCollection<string> LoadedPaths,
-    IReadOnlyList<string> HigherLayers);
+    IReadOnlyList<string> HigherLayers,
+    bool Companion = false);
 
 // Why a previewed mod does not show, from what the game loaded: one route for the details panel
 // (SorchaWindow.PreviewProblems) and /sorcha test clothes, so a case the test finds is fixed where the player sees it.
@@ -52,6 +53,10 @@ internal static partial class PreviewCheck
 {
     public static PreviewProblem? Of(PreviewFacts facts)
     {
+        // A companion uses its own model. Gear coverage and player body checks cannot explain a missing replacement.
+        if (facts.Companion)
+            return facts.VisibleFiles > 0 ? null : new(PreviewProblemKind.NotDrawn,
+                "No files from this mod are visible. Check which companion and options it replaces.");
         // A man never gets a women's model: the game falls back from every man's body to the men's. Said first, since
         // taking off a piece that hides such a mod would show nothing either.
         if (facts.Male == true && facts.VisibleFiles == 0 && WomenOnly(facts.ModModels) is { } women)
@@ -227,6 +232,9 @@ internal static partial class PreviewCheck
             || Body("0801") != "Miqo'te women" || Body("1701") != "Viera men" || Body("9999") != "body 9999")
             throw new InvalidOperationException("A mod made for other bodies must say which.");
 
+        var companion = Facts(0, [], none, [], []) with { Companion = true };
+        if (Of(companion) is not { Kind: PreviewProblemKind.NotDrawn } || Of(companion with { VisibleFiles = 1 }) is not null)
+            throw new InvalidOperationException("A missing companion replacement must not suggest changing gear.");
         if (Of(Facts(0, [ApiEquipSlot.Body], none, womenTop, [], ["Laced in Leather"])) is not { Kind: PreviewProblemKind.HiddenByLayer } hidden
             || !hidden.Text.StartsWith("Laced in Leather above it", StringComparison.Ordinal)
             || Of(Facts(0, [ApiEquipSlot.Body], none, womenTop, [], needs: true)) is not { Kind: PreviewProblemKind.NeedsOtherMod }

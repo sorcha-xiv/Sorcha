@@ -98,6 +98,7 @@ public sealed class Plugin : IDalamudPlugin
             ("clothes", window.StartClothesTest),
             ("clothes 2", () => window.StartClothesTest(2)),
             ("emote", window.StartEmoteTest),
+            ("companions", window.StartCompanionsTest),
             ("animation", window.StartAnimationTest),
             ("idle", window.StartIdleTest),
             ("pair", window.StartPairTest),
@@ -106,6 +107,7 @@ public sealed class Plugin : IDalamudPlugin
             ("couple", window.StartCoupleTest),
             ("bust", window.StartBustTest),
             ("demo", window.StartDemoTest),
+            ("share", window.StartShareTest),
         ];
         PluginInterface.UiBuilder.DisableGposeUiHide = true;
         PluginInterface.UiBuilder.DisableUserUiHide = true;
@@ -113,8 +115,8 @@ public sealed class Plugin : IDalamudPlugin
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
             HelpMessage = PluginInterface.IsDev
-                ? "Open Sorcha, wear a saved look (wear <look name>), take off a worn look (takeoff), restore the native UI, or run doctor and live tests."
-                : "Open Sorcha, wear a saved look (wear <look name>), take off a worn look (takeoff), restore the native UI, or check its dependencies (doctor).",
+                ? "Open Sorcha, wear a saved look (wear <look name>), take off a worn look (takeoff), share your looks with sync pairs (share on|off) or read your target's (share check), restore the native UI, or run doctor and live tests."
+                : "Open Sorcha, wear a saved look (wear <look name>), take off a worn look (takeoff), share your looks with sync pairs (share on|off) or read your target's (share check), restore the native UI, or check its dependencies (doctor).",
         });
 
         PluginInterface.UiBuilder.Draw += window.Draw;
@@ -179,6 +181,15 @@ public sealed class Plugin : IDalamudPlugin
             case "take off":
                 window.TakeOffWornRecipe();
                 break;
+            case "share on":
+                window.SetLookSharing(true);
+                break;
+            case "share off":
+                window.SetLookSharing(false);
+                break;
+            case "share check":
+                window.CheckTargetShare();
+                break;
             case "restore ui":
                 ChatGui.Print(brio.ShowNativeUi()
                     ? "[Sorcha] Native UI restored."
@@ -186,7 +197,7 @@ public sealed class Plugin : IDalamudPlugin
                 break;
             default:
                 var testCommands = PluginInterface.IsDev ? string.Concat(tests.Select(test => $", /sorcha test {test.Name}")) : string.Empty;
-                ChatGui.Print($"[Sorcha] Use /sorcha, /sorcha wear <look name>, /sorcha takeoff, /sorcha doctor{testCommands}, or /sorcha restore ui.");
+                ChatGui.Print($"[Sorcha] Use /sorcha, /sorcha wear <look name>, /sorcha takeoff, /sorcha share on|off|check, /sorcha doctor{testCommands}, or /sorcha restore ui.");
                 break;
         }
     }

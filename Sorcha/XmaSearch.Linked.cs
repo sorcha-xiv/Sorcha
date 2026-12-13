@@ -130,7 +130,8 @@ internal sealed partial class XmaSearch
         if (ReadPageCard(page, "5") is not { Key: "xma/5", Parts: ModCategory.Clothing, File.IsPending: true }
             || ReadPageCard(page, "6") is not null
             || ReadPageCard(page.Replace("\"nsfw\": false", "\"nsfw\": true", StringComparison.Ordinal), "5") is not null
-            || ReadPageCard(page.Replace("\"type\": 1", "\"type\": 7", StringComparison.Ordinal), "5") is not null
+            || ReadPageCard(page.Replace("\"type\": 1", "\"type\": 7", StringComparison.Ordinal), "5") is not { Parts: ModCategory.Minions }
+            || ReadPageCard(page.Replace("\"type\": 1", "\"type\": 11", StringComparison.Ordinal), "5") is not null
             || ReadPageCard("[]", "5") is not null)
             throw new InvalidOperationException("A linked mod hosted elsewhere must become a card only when it is SFW and under a Sorcha part.");
         var original = OriginalMod(HeliosphereLink.Parse("https://heliosphere.app/mod/m56exewres66v770qpdq1ywm2w")!);

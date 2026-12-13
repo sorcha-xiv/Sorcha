@@ -31,19 +31,23 @@ internal static class PoseNames
     private readonly record struct Traits(bool? Male, int? Race);
 
     // The actor's file, or null when no name says which suits it.
-    public static int? ActorStart(IReadOnlyList<PoseFile> poses, ushort actor) => Best(poses, actor, null, -1);
+    public static int? ActorStart(IReadOnlyList<PoseFile> poses, ushort actor) => Best(poses, actor, null, static _ => false);
 
-    // The partner's file beside the actor's, or null when no name says which suits it.
-    public static int? PartnerStart(IReadOnlyList<PoseFile> poses, int actorIndex, ushort partner, ushort? actor)
-        => Best(poses, partner, actor, poses.Count > 1 ? actorIndex : -1);
+    // A partner's file among those no other character holds (taken: the actor's and the other partners'), or null when no
+    // name says which suits it. Once every file is held, only the actor's is left out, so a big group repeats files.
+    public static int? PartnerStart(IReadOnlyList<PoseFile> poses, IReadOnlyCollection<int> taken, int actorIndex, ushort partner, ushort? actor)
+    {
+        var free = Enumerable.Range(0, poses.Count).Any(index => !taken.Contains(index));
+        return Best(poses, partner, actor, index => free ? taken.Contains(index) : poses.Count > 1 && index == actorIndex);
+    }
 
-    private static int? Best(IReadOnlyList<PoseFile> poses, ushort who, ushort? other, int skip)
+    private static int? Best(IReadOnlyList<PoseFile> poses, ushort who, ushort? other, Func<int, bool> skip)
     {
         int? best = null;
         var bestScore = 0;
         for (var index = 0; index < poses.Count; index++)
         {
-            if (index == skip)
+            if (skip(index))
                 continue;
             var score = Score(poses[index].Label, who, other);
             if (score > bestScore)
@@ -91,14 +95,18 @@ internal static class PoseNames
         var nap = Pack("Naptime Snuggle [Female Au Ra Min for Au Ra Male]", "Naptime Snuggle [Female Au Ra Min]", "Naptime Snuggle [Male Au Ra Mid]");
         var plain = Pack("[Mika] Adored - Pulled Closer", "[Mika] Adored - Smother");
         var title = Pack("Waiting for You [F]", "Waiting for You [M]");
-        if (ActorStart(flirt, AuRaMale) != 2 || PartnerStart(flirt, 2, AuRaFemale, AuRaMale) != 0
-            || ActorStart(wall, AuRaMale) != 2 || PartnerStart(wall, 2, AuRaFemale, AuRaMale) != 0
-            || ActorStart(hug, AuRaMale) != 1 || PartnerStart(hug, 1, AuRaFemale, AuRaMale) != 0
-            || ActorStart(nap, AuRaMale) != 2 || PartnerStart(nap, 2, AuRaFemale, AuRaMale) != 0
-            || ActorStart(hug, AuRaFemale) != 0 || PartnerStart(hug, 0, AuRaMale, AuRaFemale) != 1
-            || ActorStart(plain, AuRaMale) is not null || PartnerStart(plain, 0, AuRaFemale, AuRaMale) is not null
+        if (ActorStart(flirt, AuRaMale) != 2 || PartnerStart(flirt, [2], 2, AuRaFemale, AuRaMale) != 0
+            || ActorStart(wall, AuRaMale) != 2 || PartnerStart(wall, [2], 2, AuRaFemale, AuRaMale) != 0
+            || ActorStart(hug, AuRaMale) != 1 || PartnerStart(hug, [1], 1, AuRaFemale, AuRaMale) != 0
+            || ActorStart(nap, AuRaMale) != 2 || PartnerStart(nap, [2], 2, AuRaFemale, AuRaMale) != 0
+            || ActorStart(hug, AuRaFemale) != 0 || PartnerStart(hug, [0], 0, AuRaMale, AuRaFemale) != 1
+            || ActorStart(plain, AuRaMale) is not null || PartnerStart(plain, [0], 0, AuRaFemale, AuRaMale) is not null
             || ActorStart(title, AuRaMale) != 1)
             throw new InvalidOperationException("A pose pack's file names must give each character the file made for its gender and race.");
+        // A group: the second woman gets the other female file, and once every file is held only the actor's is left out.
+        if (PartnerStart(wall, [2, 0], 2, AuRaFemale, AuRaMale) != 1 || PartnerStart(hug, [1, 0], 1, AuRaFemale, AuRaMale) != 0
+            || PartnerStart(hug, [1, 0], 1, AuRaMale, AuRaFemale) is not null)
+            throw new InvalidOperationException("A group's partners must take the files no one holds, and repeat one only when every file is held.");
     }
 #endif
 }

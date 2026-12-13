@@ -134,7 +134,7 @@ internal sealed class XmaClient : IDisposable
             cancellation, throughBrowserOnly: false);
     }
 
-    // Closes the browser (studio closed) without waiting for it; the next session tries plain requests again.
+    // Once the studio and any shared queue finish, close the browser without waiting. The next session starts plain.
     public void Stop()
     {
         Account.EndSession();

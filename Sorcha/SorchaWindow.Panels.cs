@@ -128,6 +128,7 @@ internal sealed partial class SorchaWindow
 
             if (SectionButton(FontAwesomeIcon.Bookmark, "Saved looks", "##Looks", selectedSection == LooksSection, scale))
             {
+                LeaveCompanion();
                 selectedSection = LooksSection;
                 resetOptionsScroll = true;
                 optionsScroll.Forget();

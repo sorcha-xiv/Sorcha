@@ -6,7 +6,7 @@ namespace Sorcha;
 // load; each change is written in the background, in order, so the draw thread never waits on disk.
 internal sealed class StudioSettings
 {
-    private sealed record Values(string[]? FlippedOutfitParts = null, int AcceptedNotice = 0);
+    private sealed record Values(string[]? FlippedOutfitParts = null, int AcceptedNotice = 0, bool ShareLooks = false);
 
     private readonly string path;
     private readonly IPluginLog log;
@@ -39,6 +39,19 @@ internal sealed class StudioSettings
             if (value == values.AcceptedNotice)
                 return;
             values = values with { AcceptedNotice = value };
+            Save(values);
+        }
+    }
+
+    // Whether the player shares its looks with every sync pair (LookShare); off until the player turns it on.
+    public bool ShareLooks
+    {
+        get => values.ShareLooks;
+        set
+        {
+            if (value == values.ShareLooks)
+                return;
+            values = values with { ShareLooks = value };
             Save(values);
         }
     }
