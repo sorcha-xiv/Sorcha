@@ -1,7 +1,8 @@
 namespace Sorcha;
 
 // Mods that land in Penumbra during a studio session or a shared download (importer, folder watcher, another plugin): the
-// catalog reloads at once, so the mod's card is listed under its part, and a tryout claims the mod it waits for.
+// catalog reloads at once, so the mod's card is listed under its part, and a tryout or a body fit claims the mod it waits
+// for.
 // Sorcha does not preview any other arrival, because a mod can arrive for reasons the player did not just trigger, such
 // as an update.
 internal sealed partial class SorchaWindow
@@ -9,6 +10,7 @@ internal sealed partial class SorchaWindow
     private void AdvanceDownloads()
     {
         AdvanceTryout();
+        AdvanceBodyFit();
         AdvanceArrivals();
         AdvanceSharedDownload();
         AdvanceSharedDressing();
@@ -29,6 +31,7 @@ internal sealed partial class SorchaWindow
             return;
         var mods = arrived.Select(FindInstalled).OfType<ModChoice>().ToArray();
         ClaimTryoutArrival(mods);
+        ClaimBodyFitArrival(mods);
         if (mods.LastOrDefault() is { } newest)
             Trace("library.arrival", true, $"An installed mod is listed under {ModCatalog.Label(newest.Categories)}.");
     }

@@ -42,6 +42,9 @@ internal sealed partial class SorchaWindow
     // The search text the site searches use: partSearch once it has stayed unchanged for SiteSearchPause.
     private string siteSearch = string.Empty;
     private long partSearchEdited;
+    // Set by a click on a section, part or list tab: the search takes the keyboard on its next draw, so the player can
+    // type at once. A part opened any other way (a card from Current appearance) leaves the keyboard alone.
+    private bool focusPartSearch;
     private int partPage;
     // The page the other tab was left on, so switching back lands there. ShowPartTab swaps it with partPage; whatever
     // resets the list (a new part, search text) clears both.
@@ -97,7 +100,10 @@ internal sealed partial class SorchaWindow
     private PartListPage? DrawPartListHeader(float scale)
     {
         if (ShowsGameOptions)
+        {
+            focusPartSearch = false;
             return null;
+        }
 
         ImGui.BeginDisabled(!CanEdit);
         if (CompanionPart != ModCategory.None)
@@ -114,6 +120,11 @@ internal sealed partial class SorchaWindow
             DrawPartPager();
         }
         var filters = ShownPartTab == PartTab.Online;
+        if (focusPartSearch)
+        {
+            ImGui.SetKeyboardFocusHere();
+            focusPartSearch = false;
+        }
         ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - (filters ? HeightOf(ButtonHeight.Row) + spacing : 0f) - (tabs ? 0f : pagerRoom));
         if (ImGui.InputTextWithHint("##SorchaPartSearch", "Search", ref partSearch, 100))
         {
@@ -233,6 +244,7 @@ internal sealed partial class SorchaWindow
         {
             ShowPartTab(value);
             resetOptionsScroll = true;
+            focusPartSearch = true;
         }
     }
 

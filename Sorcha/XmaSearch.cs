@@ -178,12 +178,13 @@ internal sealed partial class XmaSearch : IDisposable
     internal readonly record struct ListPage(int Start, int End, int FirstRead, int LastRead);
 
     // What the details panel shows beyond the card: the creator's description, the page's tags, its pictures (on XMA's
-    // picture server), the mods its description links to (ids, XmaSearch.Linked.cs) and the page's similar mods (search
-    // results, read with the page at no extra request). Text is the description laid out once for drawing every frame.
+    // picture server), the mods its description links to (ids, XmaSearch.Linked.cs) and those of them it calls required,
+    // and the page's similar mods (search results, read with the page at no extra request). Text is the description laid
+    // out once for drawing every frame.
     // The page's download and follower counts are not shown: the Popular order already ranks by followers.
-    internal sealed record Details(string Description, string[] Tags, string[] Pictures, SearchItem[] Similar, string[] Linked)
+    internal sealed record Details(string Description, string[] Tags, string[] Pictures, SearchItem[] Similar, string[] Linked, string[] Required)
     {
-        internal static readonly Details Empty = new(string.Empty, [], [], [], []);
+        internal static readonly Details Empty = new(string.Empty, [], [], [], [], []);
 
         public SiteText.Block[] Text { get; } = SiteText.Parse(Description);
     }

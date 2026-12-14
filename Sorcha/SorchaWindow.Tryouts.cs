@@ -321,9 +321,12 @@ internal sealed partial class SorchaWindow
     private void FinishTryout(Tryout current, ModChoice mod)
     {
         if (current.Finish is { } finish)
+        {
             finish.Arrived(mod);
-        else
-            ShowArrival(current.Over, mod);
+            return;
+        }
+        ShowArrival(current.Over, mod);
+        ContinueRequired(current, mod);
     }
 
     // A tryout's mod on the character: alone, or under the mod that waited for it (over).
@@ -349,6 +352,7 @@ internal sealed partial class SorchaWindow
         if (tryout is not { } current)
             return;
         tryout = null;
+        requiredChain = null;
         RememberLateTryout(current);
         current.Cancellation.Cancel();
         Trace("tryout.cancel", true, $"Mod {current.Entry.Mod.Key}: stopped waiting during {current.Stage}.");
@@ -358,6 +362,8 @@ internal sealed partial class SorchaWindow
     {
         var current = tryout;
         tryout = null;
+        if (current?.Finish is null)
+            requiredChain = null;
         SetTryoutAction(current, message, false);
         Trace("tryout.fail", false, $"Mod {current?.Entry.Mod.Key}: {reason}.");
         current?.Finish?.Failed(message);

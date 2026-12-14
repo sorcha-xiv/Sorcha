@@ -34,6 +34,8 @@ internal sealed record ModOptionGroup(string Name, string[] Options, GroupType T
 internal sealed partial class PenumbraPreview
 {
     private const int PreviewKey = -0x534F5243;
+    // The most layers a stack holds; ApplyLayers gives them priorities int.MaxValue down to int.MaxValue - MaxLayers + 1.
+    private const int MaxLayers = 64;
     // How Penumbra's UI names the studio's temporary settings.
     private const string PreviewSource = "Sorcha (studio preview)";
     // The Penumbra API generation Sorcha is built against (Penumbra.Api's breaking version).
@@ -56,6 +58,7 @@ internal sealed partial class PenumbraPreview
     private readonly GetCollectionForObject getCollectionForObject;
     private readonly SetTemporaryModSettingsPlayer setTemporaryModSettings;
     private readonly RemoveAllTemporaryModSettings removeTemporaryModSettings;
+    private readonly RemoveTemporaryModSettingsPlayer removeModSettings;
     private readonly RedrawObject redrawObject;
     private readonly GetGameObjectResourcePaths getResourcePaths;
     private readonly GetCollection getCollection;
@@ -91,6 +94,7 @@ internal sealed partial class PenumbraPreview
         getCurrentModSettings = new GetCurrentModSettings(pluginInterface);
         setTemporaryModSettings = new SetTemporaryModSettingsPlayer(pluginInterface);
         removeTemporaryModSettings = new RemoveAllTemporaryModSettings(pluginInterface);
+        removeModSettings = new RemoveTemporaryModSettingsPlayer(pluginInterface);
         redrawObject = new RedrawObject(pluginInterface);
         getResourcePaths = new GetGameObjectResourcePaths(pluginInterface);
         getCollection = new GetCollection(pluginInterface);
@@ -345,11 +349,14 @@ internal sealed partial class PenumbraPreview
         return missing;
     }
 
-    public bool ApplyLayers(IReadOnlyList<RecipeLayer> layers, IGameObject? target, string? successStatus = null)
+    // redraw: false leaves the model as drawn, for a change Penumbra needs no redraw for: a size mod's RSP edits, which
+    // the game reads again when Glamourer next changes the actor in place (SorchaWindow.ApplySize). Penumbra updates its
+    // collection cache at once on the game thread, so that Glamourer change already sees the new edits.
+    public bool ApplyLayers(IReadOnlyList<RecipeLayer> layers, IGameObject? target, string? successStatus = null, bool redraw = true)
     {
-        if (layers.Count > 64)
+        if (layers.Count > MaxLayers)
         {
-            Status = "An appearance supports up to 64 mod layers.";
+            Status = $"An appearance supports up to {MaxLayers} mod layers.";
             return false;
         }
         if (target is null)
@@ -364,7 +371,7 @@ internal sealed partial class PenumbraPreview
         var takenOff = AppearancePlan.TakenOff(enabled, wornLayers);
         if (enabled.Length == 0 && takenOff.Length == 0)
         {
-            if (!Cancel())
+            if (!Cancel(redraw))
                 return false;
             Status = successStatus ?? "Saved appearance has no active mod layers.";
             return true;
@@ -385,7 +392,7 @@ internal sealed partial class PenumbraPreview
                 return false;
             }
 
-            if (!Cancel())
+            if (!Cancel(redraw))
                 return false;
             activeCollectionId = collection.Id;
             activeObjectIndex = objectIndex;
@@ -426,7 +433,8 @@ internal sealed partial class PenumbraPreview
 
             activeLayers = enabled;
             appearanceVersion++;
-            TryRedraw(objectIndex);
+            if (redraw)
+                TryRedraw(objectIndex);
             Status = successStatus ?? $"{enabled.Length} saved mod layer(s) active.";
             return true;
         }
@@ -648,7 +656,9 @@ internal sealed partial class PenumbraPreview
     }
 #endif
 
-    public bool Cancel()
+    public bool Cancel() => Cancel(redraw: true);
+
+    private bool Cancel(bool redraw)
     {
         if (activeCollectionId is not { } collectionId)
             return true;
@@ -670,7 +680,7 @@ internal sealed partial class PenumbraPreview
             CompanionFiles = null;
             appearanceVersion++;
             RestoreWornLayers(collectionId);
-            if (objectIndex.HasValue)
+            if (redraw && objectIndex.HasValue)
                 TryRedraw(objectIndex.Value);
             Status = "Preview restored. No permanent Penumbra settings were changed.";
             return true;

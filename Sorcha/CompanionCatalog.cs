@@ -29,8 +29,7 @@ internal sealed class CompanionCatalog
     {
         var all = For(part);
         var term = text.Trim();
-        return term.Length == 0 ? all : all.Where(row => row.Name.Contains(term, StringComparison.OrdinalIgnoreCase)
-            || row.Number == term).ToArray();
+        return term.Length == 0 ? all : all.Where(row => PickerFilter.Matches(row.Name, term) || row.Number == term).ToArray();
     }
 
     public CompanionChoice[] ReplacedBy(IEnumerable<uint> models)

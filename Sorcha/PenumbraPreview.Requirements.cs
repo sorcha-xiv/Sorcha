@@ -110,25 +110,28 @@ internal sealed partial class PenumbraPreview
 
     // Whether the mod is on in the target's collection, temporary settings aside (the studio's and the worn layers are
     // known without asking). False when Penumbra cannot say, so the studio keeps offering the base.
-    public bool IsEnabledFor(IGameObject? target, string modDirectory)
+    public bool IsEnabledFor(IGameObject? target, string modDirectory) => CollectionSetting(target, modDirectory) is { Enabled: true };
+
+    // The mod's setting in the target's collection, or null when Penumbra cannot say.
+    private (bool Enabled, Dictionary<string, List<string>> Options)? CollectionSetting(IGameObject? target, string modDirectory)
     {
         if (target is null)
-            return false;
+            return null;
         try
         {
             if (!HasSupportedApi())
-                return false;
+                return null;
             var (valid, _, collection) = getCollectionForObject.Invoke((int)target.ObjectIndex);
             if (!valid || collection.Id == Guid.Empty)
-                return false;
+                return null;
             // The empty mod name identifies the mod by directory only, as in ApplyLayers.
             var (result, settings) = getCurrentModSettings.Invoke(collection.Id, modDirectory, string.Empty, false);
-            return result == PenumbraApiEc.Success && settings is { Item1: true };
+            return result == PenumbraApiEc.Success && settings is { } found ? (found.Item1, found.Item3) : null;
         }
         catch (Exception exception)
         {
             log.Warning("Sorcha could not read a mod's collection setting from Penumbra ({ErrorType}).", exception.GetType().Name);
-            return false;
+            return null;
         }
     }
 }

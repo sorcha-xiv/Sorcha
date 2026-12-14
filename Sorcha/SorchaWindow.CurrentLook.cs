@@ -225,7 +225,9 @@ internal sealed partial class SorchaWindow
         // ImGui asserts on a zero-size button.
         var rowSize = new Vector2(MathF.Max(rowHeight + 1f, ImGui.GetContentRegionAvail().X), rowHeight);
         var square = new Vector2(rowHeight);
-        var rowHovered = ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(start, start + rowSize);
+        // A held button blocks IsWindowHovered, so without the flag the row stops counting as hovered on the very frame
+        // its remove square is released, and DrawRemoveSquare would drop the click.
+        var rowHovered = ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem) && ImGui.IsMouseHoveringRect(start, start + rowSize);
         var draw = ImGui.GetWindowDrawList();
         if (rowHovered || IsSelectedMod(selectedModDirectory, layer.ModDirectory))
             draw.AddRectFilled(start, start + rowSize, ImGui.GetColorU32(rowHovered ? SelectionHovered : SelectionBackground), ThemeRounding * scale);

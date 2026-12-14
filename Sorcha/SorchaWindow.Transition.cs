@@ -7,12 +7,43 @@ namespace Sorcha;
 internal sealed partial class SorchaWindow
 {
     // Keep this look fades the stage to black at the click: the keep shows the outfit, hides it (AdvanceKeepLook) and
-    // wears the look before the studio closes, and each change redraws the actor. The look's picture is taken before
-    // ImGui draws, so the cover never reaches it. Zero while no keep covers the stage; a keep that fails clears it.
+    // wears the look, and each change redraws the actor. The look's picture is taken before ImGui draws, so the cover
+    // never reaches it. Zero while no keep covers the stage; a keep that fails clears it.
     private ulong keepCoverFrame;
+    // When the cover began to lift after a save (AdvanceKeepCover); zero while it is still coming on or holding.
+    private ulong keepCoverLiftFrame;
 
     private float KeepCoverOpacity
-        => keepCoverFrame == 0 ? 0f : Math.Min(1f, (pluginInterface.UiBuilder.FrameCount - keepCoverFrame) / (float)CloseFadeFrames);
+    {
+        get
+        {
+            if (keepCoverFrame == 0)
+                return 0f;
+            var frame = pluginInterface.UiBuilder.FrameCount;
+            return keepCoverLiftFrame != 0
+                ? 1f - Math.Min(1f, (frame - keepCoverLiftFrame) / (float)StudioTransitionFrames)
+                : Math.Min(1f, (frame - keepCoverFrame) / (float)CloseFadeFrames);
+        }
+    }
+
+    // Each studio frame: once a save is done (nothing busy) and the studio stays, the cover lifts as soon as the actor
+    // has settled in the worn look, or at KeepLookLimitFrames, so the wear's redraws stay out of sight.
+    private void AdvanceKeepCover()
+    {
+        if (keepCoverFrame == 0 || RecipeBusy || closeRequested)
+            return;
+        var frame = pluginInterface.UiBuilder.FrameCount;
+        if (keepCoverLiftFrame == 0)
+        {
+            if (ActorSettled || frame >= actorChangedFrame + KeepLookLimitFrames)
+                keepCoverLiftFrame = frame;
+            return;
+        }
+        if (frame < keepCoverLiftFrame + StudioTransitionFrames)
+            return;
+        keepCoverFrame = 0;
+        keepCoverLiftFrame = 0;
+    }
 
     // Cleanup redraws a previewed GPose actor: the new model stays hidden about 5 frames, then the game fades it in.
     // Revealing right away shows it as a see-through ghost over the restored scene for about a third of a second,

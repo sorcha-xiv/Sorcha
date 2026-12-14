@@ -24,6 +24,7 @@ internal static class SelfChecks
         AppearancePlan.SelfCheck();
         LayerGroups.SelfCheck();
         ModCatalog.SelfCheck();
+        PickerFilter.SelfCheck();
         CompanionCatalog.SelfCheck();
         GlamourerPreview.SelfCheck();
         NativePalette.SelfCheck();
@@ -54,6 +55,7 @@ internal static class SelfChecks
         ModSources.SelfCheck();
         OnlineCatalog.SelfCheck();
         BodyMods.SelfCheck();
+        BodyFit.SelfCheck();
         XmaSearch.SelfCheck();
         XmaAccount.SelfCheck();
         XmaSignInRules.SelfCheck();

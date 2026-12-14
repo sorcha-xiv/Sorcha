@@ -284,7 +284,7 @@ internal sealed partial class SorchaWindow
                 if (presentationBustStep < PresentationBustSizes.Length && bust is not null)
                 {
                     // The bust size mod is handed to Penumbra as the studio opens and arrives within about a second.
-                    if (PresentationBustSizes[presentationBustStep] > SizeBoost.CreatorMaximum && BoostMod(SizeBoost.Bust) is null)
+                    if (SizeBoost.Block(PresentationBustSizes[presentationBustStep]) > 0 && BoostMod(SizeBoost.Bust) is null)
                         return;
                     // Through the player's path (RunPreview), so each size is an undo step for the undo check below.
                     if (!PreviewNative(bust, PresentationBustSizes[presentationBustStep]))
@@ -297,7 +297,7 @@ internal sealed partial class SorchaWindow
                     return;
                 }
                 Trace("test.presentation.bust", true, presentationBustStep > 0
-                    ? $"Bust sizes {string.Join(", ", PresentationBustSizes)} applied and held: up to 100 through Glamourer, past it through the bust size mod's option with Glamourer's value placing the size."
+                    ? $"Bust sizes {string.Join(", ", PresentationBustSizes)} applied and held: up to 100 through Glamourer, past it through the bust size mod's option for the size's hundred with Glamourer's value placing the size."
                     : "Skipped: the probe's gender has no bust size.");
                 if (presentationBustStep == PresentationBustSizes.Length)
                 {
@@ -311,9 +311,9 @@ internal sealed partial class SorchaWindow
                         FailPresentationTest($"Undo did not bring back bust size {PresentationBustSizes[^2]}: {undoProblem}");
                         return;
                     }
-                    if (!PreviewNative(bust!, SizeBoost.CreatorMaximum) || preview.ActiveLayers.Any(SizeBoost.Bust.IsLayer))
+                    if (!PreviewNative(bust!, SizeBoost.CreatorMaximum) || !SizeHeld(SizeBoost.Bust, SizeBoost.CreatorMaximum, out _))
                     {
-                        FailPresentationTest($"Bust size 100 did not take the bust size mod off: {actionStatus}");
+                        FailPresentationTest($"Bust size 100 did not take the bust size mod off after undo: {actionStatus}");
                         return;
                     }
                     Trace("test.presentation.undo", true, $"Undo took back the last bust size and left {PresentationBustSizes[^2]}; 100 took the bust size mod off.");

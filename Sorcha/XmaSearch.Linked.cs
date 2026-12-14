@@ -12,6 +12,8 @@ namespace Sorcha;
 // description's order and only while those details are on screen: XmaClient's pacing makes six links about six
 // seconds. A linked mod with a one-click file gets a one-click card; one hosted elsewhere gets a card that opens on XMA;
 // one under no Sorcha part, or hidden (XmaSearch.Hidden), gets none.
+// XMA has no field for the mods a mod needs, so the ones its description calls required are read from its words
+// (RequiredIds); the details panel's main button installs those with the mod (SorchaWindow.RequiredMods.cs).
 internal sealed partial class XmaSearch
 {
     // Three rows of the panel's two-column grid. Happy Crimmas Sweaters links six mods.
@@ -93,6 +95,59 @@ internal sealed partial class XmaSearch
             .Distinct(StringComparer.Ordinal)
             .Take(MaxLinked)];
 
+    // The linked ids (in their order) the description calls required: a link whose own line, before it, says so
+    // ("Requires: <link>", "Recolor of <link>"), or that sits under a heading saying so ("Required mods:" then one link per
+    // line). A line's own words win over its heading's, and words saying the link is optional or only suggested win over
+    // words of need, so "Not required, but recommended: <link>" is left out. A heading lasts across blank lines until the
+    // links under it end with a blank line or another heading (a line without a link that ends with a colon or names a
+    // need); a mod's name on its own line under a heading keeps that heading.
+    internal static string[] RequiredIds(string description, IReadOnlyList<string> linked)
+    {
+        var required = new HashSet<string>(StringComparer.Ordinal);
+        bool? heading = null;
+        var headingUsed = false;
+        foreach (var raw in description.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line.Trim(RuleCharacters).Length == 0)
+            {
+                if (headingUsed)
+                    (heading, headingUsed) = (null, false);
+                continue;
+            }
+            var first = ModLink().Match(line);
+            if (!first.Success)
+            {
+                if (Says(line) is { } says)
+                    (heading, headingUsed) = (says, false);
+                else if (line.EndsWith(':'))
+                    (heading, headingUsed) = (null, false);
+                continue;
+            }
+            headingUsed = true;
+            if ((Says(line[..first.Index]) ?? heading) != true)
+                continue;
+            foreach (Match link in ModLink().Matches(line))
+                required.Add(link.Groups["id"].Value.TrimStart('0'));
+        }
+        return [.. linked.Where(required.Contains)];
+    }
+
+    // Lines of rule characters between headings (SiteText's rule lines) are no text.
+    private const string RuleCharacters = "=-_*~#";
+
+    // true when the words say a mod is needed, false when they say it is optional or only suggested, null when neither.
+    private static bool? Says(string words)
+        => Optional().IsMatch(words) ? false : Needed().IsMatch(words) ? true : null;
+
+    [GeneratedRegex(@"\b(requir(e|es|ed|ement|ements)|needs?|needed|dependenc(y|ies)|prerequisites?|base(\s+mods?)?|recolou?r(ed|s)?\s+(of|for)|retextures?\s+(of|for)|edit\s+of|made\s+(over|on\s+top\s+of)|you('ll|\s+will)\s+need|must\s+(have|install|use))\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Needed();
+
+    [GeneratedRegex(@"\b(not|no|optional(ly)?|recommend(s|ed|ations?)?|suggest(s|ed|ions?)?|alternatives?|instead)\b|n't\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Optional();
+
     // A mod page as a card without its file, for a mod XMA does not host a one-click file of; null when it is hidden
     // or under no Sorcha part, as a search result would be.
     private static OnlineMod? ReadPageCard(string json, string id, bool nsfw = false)
@@ -126,8 +181,9 @@ internal sealed partial class XmaSearch
             || LinkedIds(string.Join(' ', Enumerable.Range(1, 10).Select(id => $"xivmodarchive.com/modid/{id}")), null).Length != MaxLinked)
             throw new InvalidOperationException("A description's XMA links must give distinct plain ids, without the mod's own, at most MaxLinked.");
         var details = ReadDetails("""{ "mod": { "id": 9, "comments": "Needs https://www.xivmodarchive.com/modid/7 and https://www.xivmodarchive.com/modid/9" } }""");
-        if (!details.Linked.SequenceEqual(["7"]))
-            throw new InvalidOperationException("A mod page's details must list the mods its description links to.");
+        if (!details.Linked.SequenceEqual(["7"]) || !details.Required.SequenceEqual(["7"]))
+            throw new InvalidOperationException("A mod page's details must list the mods its description links to, and those it needs.");
+        RequiredSelfCheck();
 
         const string page = """
             { "mod": { "id": 5, "type": 1, "name": "Cropped Turtleneck", "nsfw": false, "primary_download": { "link": "https://www.patreon.com/x" } } }
@@ -143,6 +199,36 @@ internal sealed partial class XmaSearch
         if (original is not { Key: "xma/heliosphere-m56exewres66v770qpdq1ywm2w", FileSite: HeliosphereLink.Name, File.Name: "m56exewres66v770qpdq1ywm2w.pmp" }
             || !OnlineCatalog.IsSafeId(original.Id) || !Source.OwnsPackage(original.File.Url))
             throw new InvalidOperationException("A description's Heliosphere original must be built from Heliosphere under its own safe id.");
+    }
+
+    private static void RequiredSelfCheck()
+    {
+        static string Link(int id) => $"https://www.xivmodarchive.com/modid/{id}";
+        var description = $"""
+            My first recolor! Requires: {Link(1)}
+            Recolor of [Base Top]({Link(2)})
+            Not required, but recommended: {Link(3)}
+            Matching skirt {Link(4)}
+
+            ==========
+            Required mods
+            ==========
+
+            Basic Top by Someone
+            - {Link(5)}
+            - {Link(06)}
+
+            {Link(7)} goes well with it
+
+            Check out my other mods:
+            {Link(8)}
+            Optional, you'll need it only for the hands: {Link(9)}
+            """;
+        var linked = Enumerable.Range(1, 9).Select(id => id.ToString(CultureInfo.InvariantCulture)).ToArray();
+        if (RequiredIds(description, linked) is var required && !required.SequenceEqual(["1", "2", "5", "6"]))
+            throw new InvalidOperationException($"A description's required links must be the ones its words or heading call needed, not {string.Join(',', required)}.");
+        if (RequiredIds(description, ["5", "1"]) is not ["5", "1"] || RequiredIds(string.Empty, linked).Length != 0)
+            throw new InvalidOperationException("Required links must keep the linked order and come only from the linked ids.");
     }
 #endif
 }

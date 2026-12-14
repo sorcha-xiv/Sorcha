@@ -311,8 +311,10 @@ internal static class ModCatalog
             ClassifyMod("Jae Cut for Male Au Ra", "Jae Cut", ModCategory.None) != ModCategory.Hair ||
             ClassifyMod("JawSurgeryMod", "JawSurgeryMod", ModCategory.HeadDetails) != ModCategory.Chin ||
             ClassifyMod("Au ra height", "Au ra height", ModCategory.None) != ModCategory.Body ||
-            ClassifyMod(SizeBoost.Bust.ModName, "Sorcha bust size", ModCategory.Body) != ModCategory.None ||
-            ClassifyMod(SizeBoost.Height.ModName, "Sorcha height", ModCategory.None) != ModCategory.None ||
+            ClassifyMod("Sorcha bust size", "Sorcha bust size", ModCategory.Body) != ModCategory.None ||
+            ClassifyMod(SizeBoost.Bust.ModName, "Sorcha bust size past 100", ModCategory.Body) != ModCategory.None ||
+            ClassifyMod(SizeBoost.Height.ModName, "Sorcha height past 100", ModCategory.None) != ModCategory.None ||
+            ClassifyMod("Sorcha height", "Sorcha height", ModCategory.None) != ModCategory.None ||
             ClassifyMod("Classic Paladin skill remake", "Classic Paladin skill remake", ModCategory.Clothing) != ModCategory.Other ||
             HairstyleValue("AuRa Male Hair 140", null) != 140 ||
             HairstyleValue("Customization: Au Ra Male Hair (Skeleton) 185", null) is not null ||

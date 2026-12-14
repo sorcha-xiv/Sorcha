@@ -156,11 +156,23 @@ internal sealed partial class SorchaWindow
         if (ImGui.BeginCombo("##SorchaActorEmote", $"{current.Command} ({current.Name})"))
         {
             CloseOnEscape();
+            BeginChoiceSearch(motions.Length);
+            EmoteMotion? last = null;
             foreach (var motion in motions)
             {
+                var label = $"{motion.Command} ({motion.Name})";
+                if (!ChoiceShows(label))
+                    continue;
+                last = motion;
                 var selected = motion.Loop == current.Loop;
-                if (ImGui.Selectable($"{motion.Command} ({motion.Name})##{motion.Loop}", selected) && !selected)
+                if (ImGui.Selectable($"{label}##{motion.Loop}", selected) && !selected)
                     picked = motion;
+            }
+            if (ChoiceEntered && last is not null)
+            {
+                if (last.Loop != current.Loop)
+                    picked = last;
+                ImGui.CloseCurrentPopup();
             }
             ImGui.EndCombo();
         }

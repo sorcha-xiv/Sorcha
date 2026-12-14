@@ -4,10 +4,11 @@ namespace Sorcha;
 
 // Saved looks (recipes on disk): Keep this look, wearing and taking off, and the background file work they need; the
 // Saved looks page itself is SorchaWindow.SavedLooks.cs.
-// Keep this look saves the studio's look, wears it on the real character (RecipeWear, where sync pairs see it) and
-// leaves the studio; while a worn look is edited it saves over that look instead (SorchaWindow.LookEditing.cs). The
-// studio never holds a saved look itself: Exit always returns the GPose actor to how it was, so there is no activation
-// state to record or recover.
+// Keep this look saves the studio's look and wears it on the real character (RecipeWear, where sync pairs see it); while
+// a worn look is edited it saves over that look instead (SorchaWindow.LookEditing.cs). The studio stays open and then
+// edits the look it just wore, so several looks can be saved in one session. The studio never holds a saved look
+// itself: wearing adopts the character's state as the studio's start (ChangeWorn), and Exit always returns the GPose
+// actor to that start, so there is no activation state to record or recover.
 internal sealed partial class SorchaWindow
 {
     // About 5 s: a keep whose actor never settles (Glamourer refused to show the outfit, the model stays hidden) saves
@@ -30,7 +31,7 @@ internal sealed partial class SorchaWindow
     // (WantsBareBody is false meanwhile), records those files and takes the look's picture
     // (SorchaWindow.LookPictures.cs), then hides the outfit, waits again and adds the bare body's files, so a partner in
     // the look is right either way. The look itself always keeps its outfit (GlamourerPreview.WithLookGear). All of it
-    // happens behind the black cover (keepCoverFrame), which stays on through the close.
+    // happens behind the black cover (keepCoverFrame), which lifts once the worn look has settled (AdvanceKeepCover).
     private void QueueKeepLook(AppearanceRecipe? over, string? name = null)
     {
         if (RecipeBusy)
@@ -40,6 +41,7 @@ internal sealed partial class SorchaWindow
         }
         pendingKeep = new PendingKeep(over, name, pluginInterface.UiBuilder.FrameCount);
         keepCoverFrame = pendingKeep.Since;
+        keepCoverLiftFrame = 0;
     }
 
     // Each studio frame: moves a waiting keep on once the actor has settled, or at KeepLookLimitFrames for each step.
@@ -129,18 +131,19 @@ internal sealed partial class SorchaWindow
         drawablePictures.Forget(recipeStore.PicturePath(recipe.Id));
         SaveLookPicture(keptLookCapture, recipe.Id);
         keptLookCapture = null;
+        ForgetDraft();
         if (closeRequested)
             return;
         if (!ChangeWorn(() => wear.Wear(recipe)))
         {
             // The save itself succeeded; without this the player keeps clicking Keep this look and saves it again.
             SetAction($"{wear.Status} Your look is saved: wear it from Saved looks.", false);
-            OfferCollection(recipe, leavesStudio: true);
+            OfferCollection(recipe, kept: true);
             keepCoverFrame = 0;
             return;
         }
-        Trace("look.keep", true, "Look saved and worn on the character; leaving the studio.");
-        Close();
+        SetAction(string.Empty, true);
+        Trace("look.keep", true, "Look saved and worn on the character; the studio now edits it.");
     }
 
     // The name a new look gets unless the player gives another: "<look> copy" while a look is edited, else LookName.

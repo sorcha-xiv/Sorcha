@@ -8,7 +8,8 @@ namespace Sorcha;
 // Penumbra enforces locks only for positive keys, so a studio preview of a worn mod simply replaces that mod's worn
 // setting under PreviewKey. The studio edits the worn look: its stack starts as the worn layers (ActiveLayers), and a
 // worn mod it takes off is turned off under PreviewKey (ApplyLayers); Cancel gives every worn setting back
-// (RestoreWornLayers).
+// (RestoreWornLayers). Penumbra clears a mod's temporary settings whenever the mod is reloaded or its options change,
+// so worn settings that vanish that way are set again (KeepWornSettings).
 internal sealed partial class PenumbraPreview
 {
     private const int WornKey = PreviewKey - 1;
@@ -16,8 +17,10 @@ internal sealed partial class PenumbraPreview
     // The studio uses int.MaxValue down to int.MaxValue - 63 (ApplyLayers allows 64 layers).
     private const int WornTopPriority = int.MaxValue - 64;
     private const int PlayerObjectIndex = 0;
+    private static readonly TimeSpan WornSettingsCheckInterval = TimeSpan.FromSeconds(2);
 
     private Guid? wornCollectionId;
+    private DateTime nextWornSettingsCheck;
     private IReadOnlyList<RecipeLayer> wornLayers = [];
     // The requirements the worn layers were last ordered by (KeepWornRecolorsOverBases).
     private IReadOnlyDictionary<string, string[]>? wornOrderedBy;
@@ -127,6 +130,44 @@ internal sealed partial class PenumbraPreview
             return;
         if (!Wear(collectionId, wornLayers))
             log.Warning("Sorcha could not wear the worn look's mods again with its recolors over their bases.");
+    }
+
+    // Called every frame. Another tool adding a size to a worn mod, or an edit or reload in Penumbra's window, clears that
+    // mod's temporary settings, and Penumbra announces only the reload, so every few seconds a worn layer with no setting
+    // left is worn again. While the studio edits this collection it owns the worn settings and gives them back itself.
+    public void KeepWornSettings()
+    {
+        if (wornCollectionId is not { } collectionId || wornLayers.Count == 0 || activeCollectionId == collectionId
+            || DateTime.UtcNow < nextWornSettingsCheck)
+            return;
+        nextWornSettingsCheck = DateTime.UtcNow + WornSettingsCheckInterval;
+        var status = Status;
+        try
+        {
+            var restored = 0;
+            for (var index = 0; index < wornLayers.Count; index++)
+            {
+                var result = queryCollectionModSettings.Invoke(collectionId, wornLayers[index].ModDirectory, out var settings, out _, WornKey);
+                // ModMissing (deleted) or a setting held by someone else is not Sorcha's to replace.
+                if (result != PenumbraApiEc.Success || settings is not null)
+                    continue;
+                if (SetWornLayer(index))
+                    restored++;
+                else
+                    log.Debug("Sorcha could not wear a worn mod again after Penumbra cleared its settings.");
+            }
+            if (restored > 0)
+            {
+                log.Information("Wore {Count} mod(s) of the worn look again after Penumbra cleared their settings.", restored);
+                TryRedraw(PlayerObjectIndex);
+            }
+        }
+        catch (Exception exception)
+        {
+            log.Debug("Sorcha could not check the worn mods' settings ({ErrorType}).", exception.GetType().Name);
+        }
+        // A failed retry every few seconds must not replace a status the player is reading.
+        Status = status;
     }
 
     public bool TakeOff()

@@ -142,7 +142,8 @@ internal sealed partial class GlamourerPreview
             if (menu.Type == 5)
             {
                 // Bust size and height past the creator's range are Sorcha's generated mods, not Glamourer (SizeBoost):
-                // Penumbra's height hook turns a Glamourer height past 100 into 0, the race's shortest.
+                // the game draws a Glamourer bust past 100 as 100, and Penumbra's height hook turns a height past 100 into
+                // 0, the race's shortest.
                 result.Add(new NativeControl(name, field, categories, NativeControlKind.Slider, menu.Count, []));
                 return;
             }

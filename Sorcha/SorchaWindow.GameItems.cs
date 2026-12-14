@@ -8,7 +8,7 @@ namespace Sorcha;
 
 // The game's equipment on Character > Outfit as one picker row per slot, in the game's equipment order. A row names its
 // slot on the left and shows the worn item's name and icon on the right; its popup holds that slot's items only, with
-// their own search and a paged icon grid, and stays open while items are tried, like the other picker rows
+// their own search (SorchaWindow.PickerSearch.cs) and a paged icon grid, and stays open while items are tried, like the other picker rows
 // (NativeControls.cs). The worn item's dye swatches sit right of its row (SorchaWindow.Dyes.cs). Game items stay
 // secondary to mods: they live on this Character page and never share a pager with a site's.
 internal sealed partial class SorchaWindow
@@ -95,13 +95,19 @@ internal sealed partial class SorchaWindow
         => GlamourerPreview.NothingFor(slot) is { } nothing && glamourer.IsSelected(nothing) ? nothing : null;
 
     // The slot's items, Nothing first on armor and accessory slots (GlamourerPreview.NothingFor): a search and a paged
-    // grid of their icons; a click puts the item on, and a click on the item already on closes the popup.
+    // grid of their icons; a click puts the item on, and a click on the item already on, or Enter with one item found,
+    // closes the popup.
     private void DrawSlotItems(ApiEquipSlot slot)
     {
-        ImGui.SetNextItemWidth(-1);
-        if (ImGui.InputTextWithHint("##GameItemSearch", "Search the game's items", ref gameItemSearch, 100))
+        if (DrawSearchBox(ref gameItemSearch, "Search the game's items", ImGui.IsWindowAppearing(), out var entered))
             gameItemPage = 0;
         var items = glamourer.ItemsFor(slot, gameItemSearch);
+        if (entered && items is [var only])
+        {
+            if (!glamourer.IsSelected(only))
+                PreviewNative(only);
+            ImGui.CloseCurrentPopup();
+        }
         var pages = PageCount(items.Count, GameItemsPerPage);
         gameItemPage = Math.Clamp(gameItemPage, 0, pages - 1);
         if (items.Count == 0)

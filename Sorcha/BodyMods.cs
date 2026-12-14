@@ -13,8 +13,10 @@ namespace Sorcha;
 // body take the filter (AppliesTo): Body is where a body mod is chosen, so it lists every body, skins included.
 internal static class BodyMods
 {
-    // Name recognizes the body mod among installed mod names (Detect).
-    internal sealed record BodyMod(string Label, string Tag, string Gender, Regex Name);
+    // Name recognizes the body mod among installed mod names (Detect). BuiltOn is the label of the body whose package
+    // this one needs under it: RueXB+ ships only models and textures, and its models name the skin materials Rue+ holds,
+    // so without Rue+ the body draws nothing (AppearancePlan.WithLayer keeps or adds it).
+    internal sealed record BodyMod(string Label, string Tag, string Gender, Regex Name, string BuiltOn = "");
 
     public static readonly BodyMod[] All =
     [
@@ -24,7 +26,7 @@ internal static class BodyMods
         new("YAB", "yab", "Female", Pattern(@"\byab\b|\byet another body")),
         new("Lavabod", "lavabod", "Female", Pattern(@"\blavabod")),
         new("LaRue", "larue", "Female", Pattern(@"\blarue\b")),
-        new("RueXB+", "ruexb", "Female", Pattern(@"\bruexb")),
+        new("RueXB+", "ruexb", "Female", Pattern(@"\bruexb"), BuiltOn: "RUE+"),
         new("Neolithe", "neolithe", "Female", Pattern(@"\bneolithe")),
         new("Tre", "tre", "Female", Pattern(@"\btre\b")),
         new("TBSE", "tbse", "Male", Pattern(@"\btbse|\bthe body se\b")),
@@ -39,11 +41,12 @@ internal static class BodyMods
 
     // The filter's starting value: the one body mod of the character's gender (empty: either) among the names of the
     // Body mods on for it, else Any (none, or several, where Penumbra's priorities decide and Sorcha cannot tell which
-    // shows).
+    // shows). A body that another one on is built on (BuiltOn: Rue+ under RueXB+) is that one's base, not a second body.
     public static string Detect(IEnumerable<string> enabledBodyModNames, string gender)
     {
         var names = enabledBodyModNames.ToArray();
         var found = All.Where(body => (gender.Length == 0 || body.Gender == gender) && names.Any(body.Name.IsMatch)).ToArray();
+        found = [.. found.Where(body => !found.Any(other => other.BuiltOn == body.Label))];
         return found.Length == 1 ? found[0].Label : string.Empty;
     }
 
@@ -51,8 +54,17 @@ internal static class BodyMods
 
     // Whether a title (creator tags already taken off) starts with a body mod's name, as the body's own package is named
     // ("Rue+", "Bibo+ (DT Update)", "♡ Neolithe"); clothing made for a body names it after its own name.
-    public static bool IsBodyModTitle(string title)
-        => All.Any(body => body.Name.Match(title) is { Success: true } found && !title[..found.Index].Any(char.IsLetterOrDigit));
+    public static bool IsBodyModTitle(string title) => OfTitle(title) is not null;
+
+    // The body mod whose own package the title names (as IsBodyModTitle), else null.
+    public static BodyMod? OfTitle(string title)
+        => All.FirstOrDefault(body => body.Name.Match(title) is { Success: true } found && !title[..found.Index].Any(char.IsLetterOrDigit));
+
+    // Whether the title (creator tags already taken off) is the body's own package alone ("Rue+", "Rue+ 2.1"), not a
+    // package named after it ("Rue+ Physics").
+    public static bool IsOwnPackage(string title, BodyMod body)
+        => body.Name.Match(title) is { Success: true } found && !title[..found.Index].Any(char.IsLetterOrDigit)
+            && !title[(found.Index + found.Length)..].Any(char.IsLetter);
 
     // Whether a bundle version's name names the body mod (a label of All), as authors name each body's modpack.
     public static bool Fits(string versionName, string bodyLabel)
@@ -74,6 +86,22 @@ internal static class BodyMods
         return found;
     }
 
+    // The option a single-choice group switches to when it starts on an option named for another body mod: the one named
+    // for the character's (bodyLabel), the same size first ("Rue+ M" becomes "YAB M"), as one modpack often holds every
+    // body's model as options of one group. Null keeps the start: it names no body mod or the character's, or no option
+    // names the character's.
+    public static string? FittingOption(IReadOnlyList<string> options, string start, string bodyLabel)
+    {
+        if (All.FirstOrDefault(body => body.Label == bodyLabel) is not { } body || body.Name.IsMatch(start) || !IsBodyModName(start))
+            return null;
+        var fitting = options.Where(option => body.Name.IsMatch(option)).ToArray();
+        return fitting.FirstOrDefault(option => Size(option) == Size(start)) ?? fitting.FirstOrDefault();
+    }
+
+    // An option's name without body mod names, as lower-case letters and digits: "Rue+ M" and "YAB M" are both "m".
+    private static string Size(string option)
+        => new([.. All.Aggregate(option, (name, body) => body.Name.Replace(name, " ")).Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant)]);
+
     private static Regex Pattern(string pattern) => new(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
 #if DEBUG
@@ -82,7 +110,7 @@ internal static class BodyMods
         if (Detect(["Rue+"], "Female") != "RUE+" || Detect(["Rue+", "TBSE-Z"], "Female") != "RUE+" || Detect(["Rue+", "TBSE-Z"], "Male") != "TBSE"
             || Detect(["Rue+", "TBSE-Z"], string.Empty) != string.Empty || Detect(["Bibo+ (DT Update)", "[Gen3] Body"], "Female") != string.Empty
             || Detect(["Yet Another Body+"], "Female") != "YAB" || Detect(["True Colors", "Treasure"], "Female") != string.Empty
-            || Detect(["LaRue Upscale"], "Female") != "LaRue" || Detect(["RUEXB+"], "Female") != "RueXB+" || Detect(["Rue+", "RUEXB+"], "Female") != string.Empty
+            || Detect(["LaRue Upscale"], "Female") != "LaRue" || Detect(["RUEXB+"], "Female") != "RueXB+" || Detect(["Rue+", "RUEXB+"], "Female") != "RueXB+" || Detect(["Rue+", "RUEXB+", "YAB"], "Female") != string.Empty
             || Detect(["[YAS] Tre 5.3.3"], "Female") != "Tre" || Detect(["♡ Neolithe"], "Female") != "Neolithe" || Detect([], "Female") != string.Empty)
             throw new InvalidOperationException("The body filter must start on the one body mod of the character's gender, else Any.");
         if (TagFor("RUE+") != "rue" || TagFor("RueXB+") != "ruexb" || TagFor(string.Empty) != string.Empty || TagFor("Unknown") != string.Empty
@@ -91,6 +119,8 @@ internal static class BodyMods
         if (!IsBodyModTitle("Rue+") || !IsBodyModTitle("♡ Neolithe") || !IsBodyModTitle("Yet Another Body+") || !IsBodyModTitle("TBSE-Z")
             || IsBodyModTitle("Sloppy Fiend- Rue SML") || IsBodyModTitle("Precise Control for TBSE-X") || IsBodyModTitle("Treasure") || IsBodyModTitle(string.Empty))
             throw new InvalidOperationException("Only a title that starts with a body mod's name names the body itself.");
+        if (OfTitle("RUEXB+")?.Label != "RueXB+" || OfTitle("Rue+")?.Label != "RUE+" || OfTitle("Sloppy Fiend- Rue SML") is not null)
+            throw new InvalidOperationException("A body's own package must name that body, and only that one.");
         string[] obsesso = ["[alee] Obsesso - LavaBod & LaRue", "[alee] Obsesso - Muse+", "[alee] Obsesso - Rue+", "[alee] Obsesso - Tre+", "[alee] Obsesso - YAB+"];
         if (FittingVersion(["[Pocky] Aviator Jacket Rue-Yab S-M-L", "[Pocky] Aviator Jacket TBSE X-Q-Z"], "RUE+") != 0
             || FittingVersion(["[Pocky] Aviator Jacket Rue-Yab S-M-L", "[Pocky] Aviator Jacket TBSE X-Q-Z"], "TBSE") != 1
@@ -98,6 +128,15 @@ internal static class BodyMods
             || FittingVersion(obsesso, "LaRue") != 0 || FittingVersion(obsesso, "Tre") != 3
             || FittingVersion(["Rue S", "Rue M"], "RUE+") != -1 || FittingVersion(obsesso, string.Empty) != -1)
             throw new InvalidOperationException("A click must pick the one version named for the character's body mod, else none.");
+        // Veil's Mentally Unstable (XMA 173983): one Body group of six options, starting on Rue+ M, and heels per body.
+        string[] chest = ["Rue+ S", "Rue+ M", "Rue+ L", "YAB S", "YAB M", "YAB L"];
+        string[] heels = ["Off", "Rue+", "YAB"];
+        if (FittingOption(chest, "Rue+ M", "YAB") != "YAB M" || FittingOption(chest, "Rue+ M", "RUE+") is not null
+            || FittingOption(chest, "Rue+ M", "RueXB+") is not null || FittingOption(chest, "Rue+ M", "Bibo+") is not null
+            || FittingOption(chest, "Rue+ M", string.Empty) is not null || FittingOption(heels, "Rue+", "YAB") != "YAB"
+            || FittingOption(heels, "Off", "YAB") is not null || FittingOption(["Rue+ XL", "YAB S", "YAB M"], "Rue+ XL", "YAB") != "YAB S"
+            || FittingOption(obsesso, obsesso[2], "LaRue") != obsesso[0])
+            throw new InvalidOperationException("A group starting on another body mod's option must switch to the character's, same size first.");
     }
 #endif
 }

@@ -12,17 +12,37 @@ internal static class AppearancePlan
 {
     // The new layer on top. A hair mod takes off every other hair mod, except a recolor of it or the hair it recolors
     // (requirements, as in RecolorsOverBases): a hair recolor counts as a hair mod and shows nothing without its hair.
+    // A body mod's own package (BodyMods.OfTitle) takes off the packages of the other bodies of its gender: two bodies
+    // replace the same files, so the one left above would keep showing. A package of the same body (its physics or
+    // skeleton) and a body of the other gender stay. A body built on another (BodyMods.BodyMod.BuiltOn) keeps that body's
+    // packages and goes right above its own package (BodyMods.IsOwnPackage), added on Penumbra's defaults when the stack
+    // lacks it and the library has it.
     public static RecipeLayer[] WithLayer(
         IReadOnlyList<RecipeLayer> layers, RecipeLayer next, IReadOnlyList<ModChoice> mods, IReadOnlyDictionary<string, string[]> requirements)
     {
         var replacesHair = IsHair(next.ModDirectory);
-        return [next, .. layers.Where(layer => !layer.ModDirectory.Equals(next.ModDirectory, StringComparison.OrdinalIgnoreCase)
+        var body = BodyOf(next.ModDirectory);
+        var builtOn = body is { BuiltOn.Length: > 0 } ? BodyMods.All.First(candidate => candidate.Label == body.BuiltOn) : null;
+        RecipeLayer[] rest = [.. layers.Where(layer => !layer.ModDirectory.Equals(next.ModDirectory, StringComparison.OrdinalIgnoreCase)
             && !(replacesHair && IsHair(layer.ModDirectory)
-                && !Recolors(layer.ModDirectory, next.ModDirectory) && !Recolors(next.ModDirectory, layer.ModDirectory)))];
+                && !Recolors(layer.ModDirectory, next.ModDirectory) && !Recolors(next.ModDirectory, layer.ModDirectory))
+            && !(body is not null && BodyOf(layer.ModDirectory) is { } other && other != body && other != builtOn && other.Gender == body.Gender))];
+        if (builtOn is null || mods.FirstOrDefault(mod => (mod.Categories & ModCategory.Body) != 0
+                && BodyMods.IsOwnPackage(ModCatalog.WithoutCreatorTags(mod.Name), builtOn)) is not { } baseMod)
+            return [next, .. rest];
+        var baseLayer = rest.FirstOrDefault(layer => layer.ModDirectory.Equals(baseMod.Directory, StringComparison.OrdinalIgnoreCase))
+            ?? new RecipeLayer(baseMod.Directory, baseMod.Name, true, []);
+        return [next, baseLayer, .. rest.Where(layer => !ReferenceEquals(layer, baseLayer))];
 
         bool IsHair(string directory)
             => mods.Any(mod => mod.Directory.Equals(directory, StringComparison.OrdinalIgnoreCase)
                 && (mod.Categories & ModCategory.Hair) != 0);
+
+        BodyMods.BodyMod? BodyOf(string directory)
+            => mods.FirstOrDefault(mod => mod.Directory.Equals(directory, StringComparison.OrdinalIgnoreCase)) is { } mod
+                && (mod.Categories & ModCategory.Body) != 0
+                ? BodyMods.OfTitle(ModCatalog.WithoutCreatorTags(mod.Name))
+                : null;
 
         bool Recolors(string recolor, string baseDirectory)
             => requirements.TryGetValue(recolor, out var bases) && bases.Contains(baseDirectory, StringComparer.OrdinalIgnoreCase);
@@ -182,6 +202,33 @@ internal static class AppearancePlan
             || !WithLayer([second, first], updated, hairWithRecolor, hairRecolor).SequenceEqual([updated, second])
             || !WithLayer([second, first, tattoo], thirdHair, hairWithRecolor, hairRecolor).SequenceEqual([thirdHair, tattoo]))
             throw new InvalidOperationException("Hair recolor planning failed.");
+
+        ModChoice[] bodyMods =
+        [
+            new("Rue+", "Rue+", ModCategory.Body, [], [], null, null, []),
+            new("RUEXB+", "RUEXB+", ModCategory.Body, [], [], null, null, []),
+            new("rue physics", "[Elegy] Rue+ Physics", ModCategory.Body, [], [], null, null, []),
+            new("TBSE", "TBSE", ModCategory.Body, [], [], null, null, []),
+            new("yab", "Yet Another Body+", ModCategory.Body, [], [], null, null, []),
+            new("sloppy", "[alee] Sloppy Fiend- Rue SML", ModCategory.Clothing, [], [], null, null, []),
+        ];
+        RecipeLayer Layer(string directory) => new(directory, directory, true, []);
+        string[] Order(RecipeLayer[] stack) => [.. stack.Select(layer => layer.ModDirectory)];
+        if (!Order(WithLayer([Layer("RUEXB+"), Layer("TBSE"), Layer("sloppy")], Layer("Rue+"), bodyMods, none)).SequenceEqual(["Rue+", "TBSE", "sloppy"])
+            || !Order(WithLayer([Layer("Rue+")], Layer("rue physics"), bodyMods, none)).SequenceEqual(["rue physics", "Rue+"])
+            || !Order(WithLayer([Layer("RUEXB+")], Layer("sloppy"), bodyMods, none)).SequenceEqual(["sloppy", "RUEXB+"])
+            || !Order(WithLayer([Layer("yab"), Layer("TBSE")], Layer("Rue+"), bodyMods, none)).SequenceEqual(["Rue+", "TBSE"]))
+            throw new InvalidOperationException("A body mod must take off the other bodies of its gender, and only those.");
+
+        // RueXB+ is built on Rue+: it keeps Rue+ (with its options) and Rue+'s physics right under it, or adds Rue+ on
+        // its defaults, and still takes off any other body.
+        var rueWithOptions = new RecipeLayer("Rue+", "Rue+", true, new() { ["Viera Pubes"] = ["Off"] });
+        var overRue = WithLayer([Layer("rue physics"), rueWithOptions, Layer("sloppy")], Layer("RUEXB+"), bodyMods, none);
+        var added = WithLayer([Layer("yab"), Layer("TBSE")], Layer("RUEXB+"), bodyMods, none);
+        if (!Order(overRue).SequenceEqual(["RUEXB+", "Rue+", "rue physics", "sloppy"]) || !ReferenceEquals(overRue[1], rueWithOptions)
+            || !Order(added).SequenceEqual(["RUEXB+", "Rue+", "TBSE"]) || added[1].Options.Count != 0 || !added[1].Enabled
+            || !Order(WithLayer([Layer("yab")], Layer("RUEXB+"), [.. bodyMods.Where(mod => mod.Directory != "Rue+")], none)).SequenceEqual(["RUEXB+"]))
+            throw new InvalidOperationException("A body built on another must keep or add that body under it.");
 
         if (!TakenOff([updated], [second, first]).SequenceEqual([second]) || TakenOff([], [first]).Single() != first
             || TakenOff([second, first], [first]).Length != 0)

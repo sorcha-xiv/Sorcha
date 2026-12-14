@@ -170,6 +170,7 @@ internal sealed partial class SorchaWindow
         if (posePlacements.Problem.Length > 0)
             log.Warning("Sorcha starts with every pose partner where its files put it: {Problem}", posePlacements.Problem);
         butt = new CustomizePlusButt(pluginInterface, log);
+        proteusRefit = new ProteusRefit(pluginInterface, log);
         wear = new RecipeWear(pluginInterface, objectTable, preview, butt, recipeStore, log);
         lookShare = new LookShare(objectTable, dataManager, preview, settings, log);
         this.textureProvider = textureProvider;
@@ -180,6 +181,7 @@ internal sealed partial class SorchaWindow
         this.dataManager = dataManager;
         this.log = log;
         emotes = new EmoteMotions(dataManager, log);
+        LoadDraft();
         pluginInterface.ActivePluginsChanged += OnActivePluginsChanged;
     }
 
@@ -206,6 +208,7 @@ internal sealed partial class SorchaWindow
         ResetBareBody();
         ResetTattooFit();
         ClearUndo();
+        BeginDraft();
         discardThen = null;
         newLookName = null;
         lookPictureDue = null;
@@ -224,6 +227,7 @@ internal sealed partial class SorchaWindow
         drewBlackOverlay = false;
         exitFadeEndFrame = 0;
         keepCoverFrame = 0;
+        keepCoverLiftFrame = 0;
         revealWaitStart = 0;
         pluginsChanged = true;
         Trace("session.open", true, "Opening the appearance session.");
@@ -233,6 +237,7 @@ internal sealed partial class SorchaWindow
     {
         if (tryout?.Finish is null)
             CancelTryout();
+        CancelBodyFit();
         CancelPoseFetch();
         // A keep still waiting for the actor to settle is dropped: nothing was saved yet.
         DropPendingKeep();
@@ -331,10 +336,12 @@ internal sealed partial class SorchaWindow
         sharedDownload = null;
         pendingSharedRefresh = null;
         CancelTryout();
+        CancelBodyFit();
         try
         {
             pendingRecipeSave?.GetAwaiter().GetResult();
             pendingRecipeIo?.GetAwaiter().GetResult();
+            draftIo.GetAwaiter().GetResult();
         }
         catch (Exception exception)
         {
@@ -455,7 +462,10 @@ internal sealed partial class SorchaWindow
         AdvanceBareBody();
         audit.Lap("outfit");
         AdvanceKeepLook();
+        AdvanceKeepCover();
         audit.Lap("keep-look");
+        AdvanceDraft();
+        audit.Lap("draft");
         AdvanceVisibleFiles();
         audit.Lap("visible-files");
         AdvanceTattooFit();
@@ -667,6 +677,7 @@ internal sealed partial class SorchaWindow
     private bool RestorePreview()
     {
         ClearUndo();
+        NoteActorChanged();
         var modsRestored = preview.Cancel();
         var companionRestored = ChangeCompanion(null);
         var nativeRestored = glamourer.Cancel();

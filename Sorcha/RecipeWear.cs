@@ -188,10 +188,12 @@ internal sealed class RecipeWear
         return true;
     }
 
-    // Called every frame. Wears the recorded recipe again after a login or after Sorcha (re)loads.
+    // Called every frame. Wears the recorded recipe again after a login or after Sorcha (re)loads, and keeps its mods on
+    // when Penumbra drops their settings.
     public void Update(IReadOnlyList<AppearanceRecipe> recipes)
     {
         preview.KeepWornRecolorsOverBases();
+        preview.KeepWornSettings();
         var loggedIn = objectTable.LocalPlayer is not null;
         if (loggedIn && !wasLoggedIn && WornRecipeId is not null)
             rewearSince = DateTime.UtcNow;

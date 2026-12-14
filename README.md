@@ -40,8 +40,11 @@ Kirby theme trumpet by unga bunga emotes.
   The picker filters installed mods by model and searches XIV Mod Archive by name. Choose All mounts or
   All minions to browse the whole category. The selection ends when you leave the page and never unlocks
   or summons anything outside GPose. A saved look can keep the mod, but won't summon the companion.
-- Ctrl+Z undoes your last change. Exit, Escape or `/sorcha` again closes the studio and restores everything.
-- Keep this look saves the look and wears it on your character. Saved looks lists, edits and wears your looks.
+- Ctrl+Z undoes your last change. Exit, Escape or `/sorcha` again closes the studio and restores everything, asking
+  first when you have a look you haven't kept. If the game closes in the middle of a look, the next `/sorcha` offers to
+  restore it.
+- Keep this look (Ctrl+S) saves the look and wears it on your character, and the studio stays open so you can go on to
+  the next one. Saved looks lists, edits and wears your looks.
 - `/sorcha wear <look name>` and `/sorcha takeoff` work outside the studio, for example in a macro.
 - `/sorcha doctor` checks that the plugins Sorcha needs are loaded.
 

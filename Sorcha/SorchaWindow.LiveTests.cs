@@ -91,6 +91,7 @@ internal sealed partial class SorchaWindow
         arrivalTestStep != ArrivalTestStep.Idle ||
         tryoutTestStep != TryoutTestStep.Idle ||
         xmaTestStep != XmaTestStep.Idle ||
+        requiredTestStep != RequiredTestStep.Idle ||
         heliosphereTestStep != HeliosphereTestStep.Idle ||
         megaTestStep != MegaTestStep.Idle ||
         driveTestStep != DriveTestStep.Idle ||
@@ -124,6 +125,7 @@ internal sealed partial class SorchaWindow
         AdvanceArrivalTest();
         AdvanceTryoutTest();
         AdvanceXmaTest();
+        AdvanceRequiredTest();
         AdvanceHeliosphereTest();
         AdvanceMegaTest();
         AdvanceDriveTest();
@@ -157,6 +159,8 @@ internal sealed partial class SorchaWindow
                 ? "A Sorcha test is already running."
             : SharedDownloadBusy || RecipeBusy
                 ? "Wait for the current download or save to finish before starting a clean test."
+            : savedDraft is not null
+                ? "Restore or discard the unsaved look in the studio before starting a clean test."
             : isOpen || brio.IsGPosing || preview.IsActive || glamourer.IsActive
                 ? "Close the current Sorcha/GPose session before starting a clean test."
             : brio.NativeUiHidden

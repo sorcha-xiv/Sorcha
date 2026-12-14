@@ -28,6 +28,7 @@ internal sealed partial class SorchaWindow
         DrawModGameChoice(selected);
         var equipmentChanged = DrawModEquipment(selected);
         DrawWearAlone(selected);
+        DrawBodyFit(selected);
         DrawPreviewProblem(selected);
         if (DrawModOptions() || equipmentChanged)
             PreviewMod(selected);
@@ -137,17 +138,30 @@ internal sealed partial class SorchaWindow
             if (ImGui.BeginCombo("##Item", shown))
             {
                 CloseOnEscape();
+                BeginChoiceSearch(group.Count());
                 if (ImGui.Selectable("Keep your own##Own", kept) && !kept)
                 {
                     selectedEquipment.Remove(group.Key);
                     KeepOwnGear(mod, group.Key, true);
                     changed = true;
                 }
+                NativeItem? picked = null, last = null;
                 foreach (var item in group)
                 {
-                    if (!ImGui.Selectable($"{item.Name}##{item.Id}", !kept && selected!.Id == item.Id))
+                    if (!ChoiceShows(item.Name))
                         continue;
-                    selectedEquipment[group.Key] = item;
+                    last = item;
+                    if (ImGui.Selectable($"{item.Name}##{item.Id}", !kept && selected!.Id == item.Id))
+                        picked = item;
+                }
+                if (ChoiceEntered)
+                {
+                    picked = last;
+                    ImGui.CloseCurrentPopup();
+                }
+                if (picked is not null)
+                {
+                    selectedEquipment[group.Key] = picked;
                     KeepOwnGear(mod, group.Key, false);
                     changed = true;
                 }
@@ -446,7 +460,7 @@ internal sealed partial class SorchaWindow
             LookName([]) != string.Empty ||
             LookName([new("a", " Hair ", true, []), new("b", "Off", false, [])]) != "Hair" ||
             LookName([new("a", "Hair", true, []), new("b", "Tattoo", true, [])]) != "Hair + Tattoo" ||
-            LookName([new("a", "Hair", true, []), new("b", SizeBoost.Bust.ModName, true, []), new("c", SizeBoost.Height.ModName, true, [])]) != "Hair" ||
+            LookName([new("a", "Hair", true, []), new("b", "Sorcha bust size", true, []), new("c", SizeBoost.Height.ModName, true, [])]) != "Hair" ||
             LookName([new("a", "Hair", true, []), new("b", "Tattoo", true, []), new("c", "Ears", true, [])]) != "Hair + 2 more" ||
             CopyName("Hair + 2 more") != "Hair + 2 more copy" ||
             CopyName(new string('a', RecipeStore.MaxNameLength)) != new string('a', RecipeStore.MaxNameLength - 5) + " copy" ||
@@ -524,8 +538,27 @@ internal sealed partial class SorchaWindow
             // starts on None) would preview the game's own gear.
             foreach (var (group, options) in preview.FirstModelsOf(mod))
                 selectedOptions.TryAdd(group, new HashSet<string>(options, StringComparer.Ordinal));
+            StartOnCharacterBody();
         }
         LoadModGear(mod);
+    }
+
+    // A modpack holding every body's model as options of one group starts on one body's, which on another body mod shows
+    // the wrong model: each single-choice group starting on another body mod's option starts on the character's instead
+    // (BodyMods.FittingOption). The character's gender decides, not the online gender filter the player may change.
+    private void StartOnCharacterBody()
+    {
+        var bodyMod = DetectBodyMod(preview.Mods, preview.ActiveLayers, OnlineCatalog.BodyFor(glamourer.Identity?.Gender));
+        if (bodyMod.Length == 0)
+            return;
+        foreach (var group in modOptionGroups)
+        {
+            if (group.Type != Penumbra.Api.Enums.GroupType.Single)
+                continue;
+            var start = selectedOptions.TryGetValue(group.Name, out var chosen) ? chosen.FirstOrDefault() : modOptionDefaults.GetValueOrDefault(group.Name)?.FirstOrDefault();
+            if (start is not null && BodyMods.FittingOption(group.Options, start, bodyMod) is { } fitting)
+                selectedOptions[group.Name] = new HashSet<string>([fitting], StringComparer.Ordinal);
+        }
     }
 
     // The hairstyle a hair mod's preview switches to: the one hairstyle it reshapes, else the one Penumbra's changed
@@ -607,13 +640,25 @@ internal sealed partial class SorchaWindow
                 if (ImGui.BeginCombo($"##SorchaOption{group.Name}", selection ?? "Default"))
                 {
                     CloseOnEscape();
+                    BeginChoiceSearch(group.Options.Length);
+                    string? picked = null, last = null;
                     foreach (var option in group.Options)
                     {
+                        if (!ChoiceShows(option))
+                            continue;
+                        last = option;
                         if (ImGui.Selectable(option, selection == option))
-                        {
-                            selectedOptions[group.Name] = new HashSet<string>([option], StringComparer.Ordinal);
-                            changed = true;
-                        }
+                            picked = option;
+                    }
+                    if (ChoiceEntered)
+                    {
+                        picked = last;
+                        ImGui.CloseCurrentPopup();
+                    }
+                    if (picked is not null)
+                    {
+                        selectedOptions[group.Name] = new HashSet<string>([picked], StringComparer.Ordinal);
+                        changed = true;
                     }
 
                     ImGui.EndCombo();

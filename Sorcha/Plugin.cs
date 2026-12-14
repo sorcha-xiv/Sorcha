@@ -86,6 +86,7 @@ public sealed class Plugin : IDalamudPlugin
             ("outfit", window.StartOutfitTest),
             ("tattoo", window.StartTattooTest),
             ("xma", window.StartXmaTest),
+            ("required", window.StartRequiredTest),
             ("heliosphere", window.StartHeliosphereTest),
             ("mega", window.StartMegaTest),
             ("drive", window.StartDriveTest),
@@ -94,6 +95,7 @@ public sealed class Plugin : IDalamudPlugin
             ("files", window.StartFilesTest),
             ("clone", window.StartCloneTest),
             ("height", window.StartHeightTest),
+            ("fit", window.StartFitTest),
             ("recolor", window.StartRecolorTest),
             ("clothes", window.StartClothesTest),
             ("clothes 2", () => window.StartClothesTest(2)),
@@ -205,13 +207,16 @@ public sealed class Plugin : IDalamudPlugin
         }
     }
 
-    // "test" alone is the presentation test; "pair <XIV Mod Archive id>" runs the pair test on that mod, and
-    // "couple <XIV Mod Archive id> [...]" the couple test with the options CoupleTestOptions reads.
+    // "test" alone is the presentation test; "pair <XIV Mod Archive id>" runs the pair test on that mod, "required <XIV Mod
+    // Archive id>" the required test on that mod's page, and "couple <XIV Mod Archive id> [...]" the couple test with the
+    // options CoupleTestOptions reads.
     private Action? FindTest(string name)
     {
         name = name.Length == 0 ? "presentation" : name;
         if (ModIdAfter(name, "pair ") is { } pairModId)
             return () => window.StartPairTest(pairModId);
+        if (ModIdAfter(name, "required ") is { } requiredModId)
+            return () => window.StartRequiredTest(requiredModId);
         if (name.StartsWith("couple ", StringComparison.Ordinal) && CoupleTestOptions.Parse(name["couple ".Length..]) is { } coupleOptions)
             return () => window.StartCoupleTest(coupleOptions);
         return tests.FirstOrDefault(test => test.Name == name).Start;

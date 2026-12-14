@@ -33,15 +33,17 @@ internal sealed partial class SorchaWindow
         if (!ImGui.BeginPopup("CompanionPicker"))
             return;
         CloseOnEscape();
-        if (ImGui.IsWindowAppearing())
-            ImGui.SetKeyboardFocusHere();
-        ImGui.SetNextItemWidth(-1);
-        if (ImGui.InputTextWithHint("##CompanionSearch", mounts ? "Find a mount" : "Find a minion", ref companionSearch, 100))
+        if (DrawSearchBox(ref companionSearch, mounts ? "Find a mount" : "Find a minion", ImGui.IsWindowAppearing(), out var entered))
         {
             companionPage = 0;
             companionRows = null;
         }
         var rows = companionRows ??= preview.Companions.Search(part, companionSearch);
+        if (entered && rows is [var only])
+        {
+            PickCompanion(only);
+            ImGui.CloseCurrentPopup();
+        }
         DrawPagination(ref companionPage, PageCount(rows.Count, CompanionsPerPage), "CompanionPages");
         if (ImGui.Selectable(mounts ? "All mounts" : "All minions", shown is null))
             PickCompanion(null);

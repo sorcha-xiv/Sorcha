@@ -2,11 +2,12 @@ namespace Sorcha;
 
 // The bust size and height sliders past the creator's 100 (SizeBoost). Each boost's generated mod is handed to Penumbra
 // once per plugin load, by the first studio session that finds it missing, and filed under "Sorcha" when it arrives;
-// until then its slider stops at 100. Past 100 the slider previews that mod's one option as one more layer of the
-// stack, and Glamourer's value places the character on the option's longer line; at 100 or below it takes that layer
-// off. Both happen in one RunPreview, so a change is one undo step, and a drag past 100 touches Penumbra only when it
-// crosses 100. The layer's row in Current appearance, "Bust size past 100" or "Height past 100" under Body, opens the
-// sliders' page and takes the boost off like any mod's, and a saved look carries it like any mod.
+// until then its slider stops at 100. Past 100 the slider previews the option for the size's hundred as one more layer
+// of the stack, and Glamourer's value places the character on the option's line; at 100 or below it takes that layer
+// off. Both happen in one RunPreview, so a change is one undo step, and a drag touches Penumbra only when it crosses a
+// hundred, without a redraw (ApplySize). Any change also takes off an older version's size layer. A size layer's row in Current appearance, "Bust size
+// past 100" or "Height past 100" under Body, opens the sliders' page and takes it off like any mod's, and a saved look
+// carries it like any mod.
 internal sealed partial class SorchaWindow
 {
     private const string BoostModFolder = "Sorcha";
@@ -14,9 +15,9 @@ internal sealed partial class SorchaWindow
     private static readonly int BodyPage = Array.FindIndex(AppearanceNavigation.AppearanceSections[AppearanceNavigation.CharacterSectionIndex].Children, part => part.Name == "Body");
     private readonly HashSet<SizeBoost> boostModsRequested = [];
     private readonly HashSet<SizeBoost> boostModsFiled = [];
-    // human.cmp's racial scaling, read once per plugin load for heights past 100 (SizeBoost.HeightRange); empty when it
-    // could not be read.
-    private float[][]? heightScaling;
+    // human.cmp's racial scaling, read once per plugin load for the mods' packages and older height layers
+    // (SizeBoost.HeightRange); empty when it could not be read.
+    private float[][]? racialScaling;
 
     private ModChoice? BoostMod(SizeBoost boost) => ModNamed(boost.ModName);
 
@@ -24,7 +25,7 @@ internal sealed partial class SorchaWindow
 
     private static bool IsBustSize(NativeControl control) => control.Field == SizeBoost.Bust.Field;
 
-    // A boost layer's row in Current appearance opens the sliders, since the mod has no card of its own.
+    // A size layer's row in Current appearance opens the sliders, since the mod has no card of its own.
     private void OpenBodyPage()
     {
         selectedSection = AppearanceNavigation.CharacterSectionIndex;
@@ -37,23 +38,20 @@ internal sealed partial class SorchaWindow
     {
         if (!preview.IsReady)
             return;
-        heightScaling ??= ReadHeightScaling();
+        racialScaling ??= ReadRacialScaling();
         foreach (var boost in SizeBoost.All)
             EnsureBoostMod(boost);
     }
 
-    private byte[] HumanCmp()
-        => dataManager.GetFile("chara/xls/charamake/human.cmp")?.Data ?? throw new InvalidDataException("The game has no human.cmp.");
-
-    private float[][] ReadHeightScaling()
+    private float[][] ReadRacialScaling()
     {
         try
         {
-            return SizeBoost.Height.ReadScaling(HumanCmp());
+            return SizeBoost.ReadScaling(dataManager.GetFile("chara/xls/charamake/human.cmp")?.Data ?? throw new InvalidDataException("The game has no human.cmp."));
         }
         catch (Exception exception)
         {
-            Trace("height.scaling", false, $"human.cmp's height scaling could not be read ({exception.GetType().Name}); height stops at 100.");
+            Trace("size.scaling", false, $"human.cmp's racial scaling could not be read ({exception.GetType().Name}); bust size and height stop at 100.");
             return [];
         }
     }
@@ -73,11 +71,10 @@ internal sealed partial class SorchaWindow
             }
             return;
         }
-        if (!boostModsRequested.Add(boost))
+        if (racialScaling is not { Length: > 0 } scaling || !boostModsRequested.Add(boost))
             return;
         try
         {
-            var scaling = boost.ReadScaling(HumanCmp());
             var path = Path.Combine(pluginInterface.GetPluginConfigDirectory(), boost.Name, boost.ModName + ".pmp");
             if (File.Exists(path))
                 File.Delete(path);
@@ -95,30 +92,20 @@ internal sealed partial class SorchaWindow
 
     // The actor's clan's shortest and tallest for its gender, or null while unknown.
     private (float Smallest, float Largest)? ActorHeightRange()
-        => heightScaling is { } scaling && glamourer.Identity is { } identity ? SizeBoost.HeightRange(scaling, identity.Clan, identity.Gender) : null;
+        => racialScaling is { } scaling && glamourer.Identity is { } identity ? SizeBoost.HeightRange(scaling, identity.Clan, identity.Gender) : null;
 
-    // The option of the boost's layer in the stack, or null without one.
-    private int? BoostOption(SizeBoost boost)
-    {
-        foreach (var layer in preview.ActiveLayers)
-            if (boost.Percent(layer) is { } percent)
-                return percent;
-        return null;
-    }
-
-    // What the slider shows: with the boost layer in the stack, the size Glamourer's value gives under its option; else
-    // Glamourer's value. Butt size is Customize+'s (SorchaWindow.ButtSize.cs).
+    // What the slider shows: the size Glamourer's value gives under the stack's size layers. Butt size is Customize+'s
+    // (SorchaWindow.ButtSize.cs).
     private int NativeSliderValue(NativeControl control)
     {
         if (IsButtSize(control))
             return butt.Shown;
         var value = glamourer.GetValue(control);
-        return BoostFor(control) is { } boost && BoostOption(boost) is { } option
-            ? boost.Shown(value, option, ActorHeightRange()) ?? value
-            : value;
+        return BoostFor(control) is { } boost ? boost.Shown(value, preview.ActiveLayers, ActorHeightRange()) ?? value : value;
     }
 
-    // Older saved looks may hold Glamourer values past 100; the slider still shows them.
+    // A size slider stops at 100 until its mod is in Penumbra. Older saved looks may show more than the maximum; the
+    // slider still shows them.
     private int NativeSliderMaximum(NativeControl control, int value)
         => Math.Max(value, BoostFor(control) is { } boost && BoostMod(boost) is not null ? boost.Maximum : control.Maximum);
 
@@ -127,19 +114,14 @@ internal sealed partial class SorchaWindow
         => [.. SizeBoost.All.Select(boost => glamourer.Control(boost.Field) is { } control ? NativeSliderValue(control) : 0)];
 
     // Race and Gender start from the creator's defaults (GlamourerPreview.ApplyIdentityPreset), which put Glamourer's bust
-    // and height below 100. A boost layer still in the stack would then stretch from that default while the slider showed
-    // the size from before, so the identity change puts Glamourer back where that size lands for the new body (a height's
-    // place depends on the clan) in the same preview step.
+    // and height below 100. A size past 100 is put back in the same preview step, so the slider keeps what it showed.
     private bool KeepBoostSizes(int[] before)
     {
         for (var index = 0; index < SizeBoost.All.Length; index++)
         {
             var boost = SizeBoost.All[index];
-            if (before[index] <= SizeBoost.CreatorMaximum || BoostOption(boost) is not { } option
-                || glamourer.Control(boost.Field) is not { } control || boost.Native(before[index], option, ActorHeightRange()) is not { } native
-                || glamourer.GetValue(control) == native)
-                continue;
-            if (!glamourer.Preview(control, native))
+            if (before[index] > SizeBoost.CreatorMaximum && glamourer.Control(boost.Field) is { } control
+                && !ApplySize(control, boost, Math.Min(before[index], boost.Maximum), out _))
                 return false;
         }
         return true;
@@ -148,37 +130,65 @@ internal sealed partial class SorchaWindow
     private bool PreviewBoosted(NativeControl control, SizeBoost boost, int value)
     {
         var size = boost.Snap(value);
-        var label = boost.GroupName.ToLowerInvariant();
-        var mod = BoostMod(boost);
-        if (size > SizeBoost.CreatorMaximum && mod is null)
+        if (SizeBoost.Block(size) > 0 && BoostMod(boost) is null)
         {
+            var label = boost.GroupName.ToLowerInvariant();
             SetAction($"Sorcha's {label} mod is not in Penumbra yet, so {label} stops at 100. Open the studio again in a moment.", false);
             return false;
         }
-        // Past 100 the layer has the mod's one option; an older look's other option is replaced on the first change.
-        int? wanted = size > SizeBoost.CreatorMaximum ? boost.Maximum : null;
-        if (boost.Native(size, wanted ?? boost.Maximum, ActorHeightRange()) is not { } native)
-        {
-            SetAction($"Sorcha could not read this clan's {label} range, so {label} stops at 100.", false);
-            return false;
-        }
-        var hasLayer = preview.ActiveLayers.Any(boost.IsLayer);
-        var current = BoostOption(boost);
         var status = string.Empty;
-        return RunPreview(() =>
+        return RunPreview(() => ApplySize(control, boost, size, out status), () => status);
+    }
+
+    // Glamourer's value for the size, and the boost's mod layer on past 100 with the size's hundred and off otherwise, with
+    // any older size layer taken off. A drag within a hundred is Glamourer's value alone. Crossing a hundred changes the
+    // size layer alone (PenumbraPreview.ChangeLayerInPlace) and then Glamourer's value, whose in-place change makes the
+    // game read the new RSP edits, so there is no redraw (which blanks the actor for a few frames); crossing always moves
+    // the value between 100 and 1. Only a jump between sizes with the same Glamourer value (100 and 300) redraws. Runs
+    // inside a RunPreview.
+    private bool ApplySize(NativeControl control, SizeBoost boost, int size, out string status)
+    {
+        var native = SizeBoost.Native(size);
+        var wanted = SizeBoost.Block(size);
+        var layer = preview.ActiveLayers.FirstOrDefault(candidate => boost.LayerBlock(candidate) is not null);
+        var current = layer is null ? 0 : boost.LayerBlock(layer) ?? 0;
+        var layersChanged = false;
+        if (preview.ActiveLayers.Any(boost.IsOldLayer))
         {
-            if (glamourer.GetValue(control) != native && !glamourer.Preview(control, native))
+            if (!preview.ApplyLayers(preview.ActiveLayers.Where(candidate => !boost.IsOldLayer(candidate)).ToArray(), brio.Actor, redraw: false))
+            {
+                status = preview.Status;
+                return false;
+            }
+            layersChanged = true;
+        }
+        if (current != wanted)
+        {
+            var changed = wanted == 0
+                ? layer! with { Enabled = false }
+                : BoostMod(boost) is { } mod
+                    ? new RecipeLayer(mod.Directory, mod.Name, true, boost.Options(wanted).ToDictionary(pair => pair.Key, pair => pair.Value.ToArray()))
+                    : null;
+            if (changed is null || !preview.ChangeLayerInPlace(changed, brio.Actor))
+            {
+                status = preview.Status;
+                return false;
+            }
+            layersChanged = true;
+        }
+        if (glamourer.GetValue(control) != native)
+        {
+            if (!glamourer.Preview(control, native))
             {
                 status = glamourer.Status;
                 return false;
             }
-            // Penumbra is touched (and the actor redrawn) only when the layer's option changes, so a drag past 100 is
-            // Glamourer's value alone.
-            var applied = wanted is null
-                ? !hasLayer || preview.ApplyLayers(preview.ActiveLayers.Where(layer => !boost.IsLayer(layer)).ToArray(), brio.Actor)
-                : current == wanted || preview.Preview(mod!, boost.Options(), brio.Actor);
-            status = applied ? $"{boost.GroupName} {size}." : preview.Status;
-            return applied;
-        }, () => status);
+        }
+        else if (layersChanged && brio.Actor is { } actor)
+        {
+            preview.Redraw(actor);
+        }
+        status = $"{boost.GroupName} {size}.";
+        return true;
     }
 }

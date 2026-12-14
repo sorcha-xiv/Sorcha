@@ -10,22 +10,24 @@ namespace Sorcha;
 // action (SetAction) clears it.
 internal sealed partial class SorchaWindow
 {
-    private sealed record CollectionOffer((Guid Id, string Name)? Collection, AppearanceRecipe Look, bool LeavesStudio);
+    // Kept: the look was just saved by Keep this look, so it is worn as the studio shows it (KeepSavedLook) rather than
+    // as a fresh wear from Saved looks.
+    private sealed record CollectionOffer((Guid Id, string Name)? Collection, AppearanceRecipe Look, bool Kept);
 
     private CollectionOffer? collectionOffer;
 
-    // Saved looks' Wear. Keep this look wears through KeepSavedLook, which leaves the studio once the look is worn.
+    // Saved looks' Wear. Keep this look wears through KeepSavedLook, which keeps the studio's look on screen.
     private void WearSavedLook(AppearanceRecipe recipe)
     {
         EndLookEdit();
         RunWearAction(() => wear.Wear(recipe));
-        OfferCollection(recipe, leavesStudio: false);
+        OfferCollection(recipe, kept: false);
         NoteWornLookPicture(recipe);
     }
 
     // After a failed wear's SetAction, which cleared any earlier offer.
-    private void OfferCollection(AppearanceRecipe recipe, bool leavesStudio)
-        => collectionOffer = wear.SharedCollectionRefusal is { } refusal ? new CollectionOffer(refusal.Offer, recipe, leavesStudio) : null;
+    private void OfferCollection(AppearanceRecipe recipe, bool kept)
+        => collectionOffer = wear.SharedCollectionRefusal is { } refusal ? new CollectionOffer(refusal.Offer, recipe, kept) : null;
 
     // Under the failure line (DrawInspector).
     private void DrawCollectionOffer()
@@ -72,7 +74,7 @@ internal sealed partial class SorchaWindow
             SetAction(preview.Status, false);
             return;
         }
-        if (offer.LeavesStudio)
+        if (offer.Kept)
             KeepSavedLook(offer.Look);
         else
             WearSavedLook(offer.Look);

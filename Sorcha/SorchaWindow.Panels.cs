@@ -122,6 +122,7 @@ internal sealed partial class SorchaWindow
                     selectedSection = index;
                     selectedCategory = 0;
                     SelectCategory();
+                    focusPartSearch = true;
                 }
                 ImGui.PopID();
             }
@@ -187,6 +188,7 @@ internal sealed partial class SorchaWindow
                     {
                         selectedCategory = index;
                         SelectCategory();
+                        focusPartSearch = true;
                     }
                 ImGui.EndCombo();
             }
@@ -203,6 +205,7 @@ internal sealed partial class SorchaWindow
                 continue;
             selectedCategory = index;
             SelectCategory();
+            focusPartSearch = true;
         }
     }
 

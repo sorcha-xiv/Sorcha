@@ -10,7 +10,8 @@ namespace Sorcha;
 // - beside each item of a mod's Gear (SorchaWindow.ModBrowser.cs).
 // Both always show two, as Glamourer does, whatever the game's dye count: a mod can make an undyeable item, or bare
 // skin under Nothing, take dyes.
-// A swatch opens the game's dyes, "No dye" first, then a row per color group as in the in-game dye window. A click dyes
+// A swatch opens the game's dyes under a search (SorchaWindow.PickerSearch.cs), "No dye" first, then a row per color
+// group as in the in-game dye window, or the matches in full rows while searching. A click dyes
 // at once and the grid stays open, so several can be tried; clicking the dye already on (a double-click on a new one) or
 // anywhere else closes it.
 internal sealed partial class SorchaWindow
@@ -86,29 +87,40 @@ internal sealed partial class SorchaWindow
         byte? chosen = null;
         var cell = 22f * scale;
         var width = DyeColumns * cell + (DyeColumns - 1) * ImGui.GetStyle().ItemSpacing.X;
+        var dyes = glamourer.Dyes;
+        BeginChoiceSearch(dyes.Count);
         if (SecondaryButton("No dye", ButtonHeight.Row, width))
             chosen = 0;
-        var dyes = glamourer.Dyes;
         if (dyes.Count == 0)
             ImGui.TextDisabled("The game's dyes are still loading.");
         var draw = ImGui.GetWindowDrawList();
+        var searching = !string.IsNullOrWhiteSpace(choiceSearch);
         var column = 0;
+        NativeDye? last = null;
         for (var index = 0; index < dyes.Count; index++)
         {
             var dye = dyes[index];
-            // A new row for each color group, and when a row is full.
-            if (index > 0 && dyes[index - 1].Shade == dye.Shade && column < DyeColumns)
+            if (!ChoiceShows(dye.Name))
+                continue;
+            // A new row when a row is full, and for each color group unless searching.
+            if (column > 0 && column < DyeColumns && (searching || dyes[index - 1].Shade == dye.Shade))
                 ImGui.SameLine();
             else
                 column = 0;
             column++;
             var start = ImGui.GetCursorScreenPos();
+            last = dye;
             if (ImGui.ColorButton($"##Dye{dye.Id}", ImGui.ColorConvertU32ToFloat4(dye.Color), ImGuiColorEditFlags.NoTooltip, new Vector2(cell)))
                 chosen = dye.Id;
             if (ImGui.IsItemHovered())
                 PickerChoiceTooltip(dye.Name);
             if (dye.Id == current)
                 DrawChosenOutline(start, new Vector2(cell));
+        }
+        if (ChoiceEntered && last is not null)
+        {
+            chosen = last.Id;
+            ImGui.CloseCurrentPopup();
         }
         return chosen;
     }

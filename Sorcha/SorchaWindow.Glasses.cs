@@ -5,8 +5,8 @@ using static Sorcha.StudioTheme;
 namespace Sorcha;
 
 // The game's glasses (GlamourerPreview.Glasses.cs) as a Glasses row under the slot rows on Character > Outfit. Its popup is
-// one grid of the glasses' icons, "None" first; a click puts them on at once and the popup stays open, and a click on
-// the pair already on closes it, like a slot's items.
+// a search (SorchaWindow.PickerSearch.cs) over one grid of the glasses' icons, "None" first; a click puts them on at once
+// and the popup stays open, and a click on the pair already on closes it, like a slot's items.
 internal sealed partial class SorchaWindow
 {
     private void DrawGlasses(float scale)
@@ -19,6 +19,7 @@ internal sealed partial class SorchaWindow
         {
             CloseOnEscape();
             var all = glamourer.AllGlasses;
+            BeginChoiceSearch(all.Count);
             if (all.Count == 0)
                 ImGui.TextDisabled("Loading the game's glasses...");
             var spacing = ImGui.GetStyle().ItemSpacing.X;
@@ -26,14 +27,24 @@ internal sealed partial class SorchaWindow
             var worn = glamourer.GlassesWorn;
             if (DrawGlassesCell(null, worn == 0, cell))
                 ChooseGlasses(null, worn == 0);
+            NativeGlasses? last = null;
             for (var index = 0; index < all.Count; index++)
             {
-                // "None" holds the first cell, so each glasses' cell is index + 1.
-                if ((index + 1) % GameItemColumns != 0)
-                    ImGui.SameLine();
                 var glasses = all[index];
+                if (!ChoiceShows(glasses.Name))
+                    continue;
+                // "None" holds the first cell, so the shown glasses' cells start at 1.
+                if (choicesShown % GameItemColumns != 0)
+                    ImGui.SameLine();
+                last = glasses;
                 if (DrawGlassesCell(glasses, worn == glasses.Id, cell))
                     ChooseGlasses(glasses, worn == glasses.Id);
+            }
+            if (ChoiceEntered && last is not null)
+            {
+                if (worn != last.Id)
+                    ChooseGlasses(last, false);
+                ImGui.CloseCurrentPopup();
             }
             ImGui.EndPopup();
         }

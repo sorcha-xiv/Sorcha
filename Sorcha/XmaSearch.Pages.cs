@@ -95,6 +95,7 @@ internal sealed partial class XmaSearch
             var description = mod.TryGetProperty("comments", out var comments) && comments.ValueKind == JsonValueKind.String
                 ? comments.GetString()!.Trim() : string.Empty;
             var linked = LinkedIds(description, id);
+            var required = RequiredIds(description, linked);
             if (description.Length > MaxDescription)
                 description = description[..MaxDescription].TrimEnd() + "...";
             var tags = mod.TryGetProperty("tags", out var tagList) && tagList.ValueKind == JsonValueKind.Array
@@ -109,7 +110,7 @@ internal sealed partial class XmaSearch
                     .Where(url => OnlineCatalog.IsSitePicture(Source, url))
                     .Take(MaxPictures).ToArray()
                 : [];
-            return new Details(description, tags, pictures, similar, linked);
+            return new Details(description, tags, pictures, similar, linked, required);
         }
         catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException)
         {

@@ -55,6 +55,8 @@ internal sealed partial class RecipeStore
     private readonly string wornPath;
     // The Saved looks order the player dragged (LookOrder): look ids, outside recipes\ so it is not read as a look.
     private readonly string orderPath;
+    // The studio's unsaved look (RecipeStore.Draft.cs), outside recipes\ so it is not read as a look.
+    private readonly string draftPath;
 
     // Older builds also wrote preview-journal.json and active-recipe.json for a recipe activated in the studio. The
     // studio no longer activates recipes (Keep this look wears them), so those files are not read.
@@ -63,6 +65,7 @@ internal sealed partial class RecipeStore
         recipesDirectory = Path.Combine(configDirectory, "recipes");
         wornPath = Path.Combine(configDirectory, "worn-recipe.json");
         orderPath = Path.Combine(configDirectory, "look-order.json");
+        draftPath = Path.Combine(configDirectory, "unsaved-look.json");
         Reload();
     }
 
@@ -373,6 +376,7 @@ internal sealed partial class RecipeStore
                 throw new InvalidOperationException("Partner files kept before the body step must read as without the body.");
 
             reloaded.CheckPartnerLooks(temporaryRoot, recipe.Id, files);
+            CheckDraft(temporaryRoot);
             Validate(JsonSerializer.Deserialize<AppearanceRecipe>(
                 "{\"schemaVersion\":2,\"id\":\"" + recipe.Id + "\",\"name\":\"Scaled\",\"glamourerState\":\"{}\",\"layers\":[],\"bodyScalePercent\":139}", JsonOptions)!);
 

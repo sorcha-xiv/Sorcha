@@ -39,6 +39,9 @@ xma loads XIV Mod Archive mod pages and downloads a real mod through Sorcha's br
 gets at least 300 seconds (it may first wait for the browser and Cloudflare's check). heliosphere reads an XMA mod page
 that links to Heliosphere, then builds its package and a named shared variant in the same browser. Both temporary
 packages are removed after inspection. The all suite skips these downloads.
+required reads an XIV Mod Archive mod page (Happy Crimmas Sweaters unless -ModId names another) and the pages it links
+to through Sorcha's browser, and traces which links Sorcha reads as required mods; it installs nothing, and all leaves
+it out.
 mega reads an XMA mod page whose download is a Mega folder, lists the folder through Mega's API and downloads and
 decrypts its modpacks into a test folder, so all leaves it out too. drive reads an XMA mod page whose download is a
 Google Drive folder, lists the folder and downloads its modpack (about 27 MB) into a test folder; all leaves it out.
@@ -75,7 +78,8 @@ How long each check may take to report its final result; a check that needs long
 
 .PARAMETER ModId
 With -Test pair, an XIV Mod Archive mod id to run the pair test on instead of the waltz (any couple emote or pose
-mod). With -Test couple, an XIV Mod Archive Pose mod id with at least two pose files.
+mod). With -Test couple, an XIV Mod Archive Pose mod id with at least two pose files. With -Test required, any XIV
+Mod Archive mod id whose description links other mods.
 
 .PARAMETER Options
 With -Test couple and -ModId, what to try after the id (Sorcha's CoupleTestOptions):
@@ -89,7 +93,7 @@ after that point that its code is compiled ([Warmup]), so the checks run against
 first frames are not spent compiling it.
 #>
 param(
-    [ValidateSet('doctor', 'presentation', 'recipe', 'pose', 'open', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'dawntrail', 'ears', 'outfit', 'tattoo', 'xma', 'heliosphere', 'mega', 'drive', 'patreon', 'hosts', 'files', 'clone', 'height', 'recolor', 'wear', 'edit', 'command', 'clothes', 'clothes2', 'emote', 'companions', 'animation', 'idle', 'pair', 'parts', 'duet', 'couple', 'bust', 'demo', 'share', 'shareon', 'shareoff', 'sharecheck', 'toggle', 'audit', 'all')]
+    [ValidateSet('doctor', 'presentation', 'recipe', 'pose', 'open', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'dawntrail', 'ears', 'outfit', 'tattoo', 'xma', 'required', 'heliosphere', 'mega', 'drive', 'patreon', 'hosts', 'files', 'clone', 'height', 'fit', 'recolor', 'wear', 'edit', 'command', 'clothes', 'clothes2', 'emote', 'companions', 'animation', 'idle', 'pair', 'parts', 'duet', 'couple', 'bust', 'demo', 'share', 'shareon', 'shareoff', 'sharecheck', 'toggle', 'audit', 'all')]
     [string]$Test = 'doctor',
     [ValidateRange(10, 600)]
     [int]$TimeoutSeconds = 120,
@@ -102,7 +106,6 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$baseUri = [System.Uri]'http://127.0.0.1:9000/'
 $logPath = Join-Path $env:APPDATA 'XIVLauncher\dalamud.log'
 $commands = [ordered]@{
     doctor       = @{ Command = '/sorcha doctor'; Steps = 'doctor.'; Finish = 'doctor.summary' }
@@ -123,6 +126,8 @@ $commands = [ordered]@{
     tattoo       = @{ Command = '/sorcha test tattoo'; Steps = 'test.tattoo.'; Finish = 'test.tattoo.finish'; MinimumTimeout = 300 }
     # Loads XIV Mod Archive mod pages and downloads a real mod through Sorcha's browser, so it runs only by name.
     xma          = @{ Command = '/sorcha test xma'; Steps = 'test.xma.'; Finish = 'test.xma.finish'; MinimumTimeout = 300 }
+    # Reads an XIV Mod Archive mod page and the pages it links to through Sorcha's browser, so it runs only by name.
+    required     = @{ Command = '/sorcha test required'; Steps = 'test.required.'; Finish = 'test.required.finish'; MinimumTimeout = 240 }
     # Reads an XIV Mod Archive mod page and builds a real mod's package from Heliosphere, so it runs only by name.
     heliosphere  = @{ Command = '/sorcha test heliosphere'; Steps = 'test.heliosphere.'; Finish = 'test.heliosphere.finish'; MinimumTimeout = 300 }
     # Reads an XIV Mod Archive mod page and downloads a real mod's files from Mega, so it runs only by name.
@@ -138,6 +143,8 @@ $commands = [ordered]@{
     clone        = @{ Command = '/sorcha test clone'; Steps = 'test.clone.'; Finish = 'test.clone.finish' }
     # Reads the head height CharacterHeight measures for the player and nearby players; a survey, not a check.
     height       = @{ Command = '/sorcha test height'; Steps = 'test.height.'; Finish = 'test.height.finish' }
+    # Checks that Proteus offers its refit IPC and lists each installed body mod's chest sizes; changes nothing.
+    fit          = @{ Command = '/sorcha test fit'; Steps = 'test.fit.'; Finish = 'test.fit.finish' }
     # Needs Happy Crimmas Sweaters and [Yawn] Cropped Turtleneck, so it runs only by name.
     recolor      = @{ Command = '/sorcha test recolor'; Steps = 'test.recolor.'; Finish = 'test.recolor.finish' }
     # Waves first, which nearby players see, so it runs only by name: the studio must not loop the character's last emote.
@@ -176,8 +183,8 @@ $commands = [ordered]@{
     audit        = @{ Command = '/sorcha audit'; Steps = 'audit.'; Finish = 'audit.report' }
 }
 if ($ModId) {
-    if ($Test -notin 'pair', 'couple') {
-        throw '-ModId works only with -Test pair or -Test couple.'
+    if ($Test -notin 'pair', 'couple', 'required') {
+        throw '-ModId works only with -Test pair, couple or required.'
     }
     $commands[$Test].Command = "/sorcha test $Test $ModId"
 }
@@ -231,59 +238,16 @@ if ($WaitForReloadAfter -ge 0) {
     }
 }
 
-$configPath = Join-Path $env:APPDATA 'XIVLauncher\pluginConfigs\ChatTwo.json'
-$authcode = [string](Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json).WebinterfacePassword
-if ([string]::IsNullOrWhiteSpace($authcode)) {
-    throw 'Chat 2 web authentication is enabled but no auth code is configured.'
-}
-$webSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
-
-# Chat 2 answers a login with a 303 either way: to /chat with a session cookie, or back to / when the code is wrong
-# or its per-address rate limit is active (one login per 10 s, counted from the last accepted one, so back-to-back
-# harness runs hit it). Its unauthenticated /send also redirects, so following redirects would turn a refused login
-# into a silently dropped command. Nothing here follows redirects.
-function Invoke-ChatTwo([string]$Path, [hashtable]$Request) {
-    # With -MaximumRedirection 0, PowerShell returns the 303 response and also reports "maximum redirection count
-    # exceeded" as an error; ignore that report and treat only a missing response as an unreachable server.
-    $response = Invoke-WebRequest -Uri ([System.Uri]::new($baseUri, $Path)) -Method Post -WebSession $webSession -TimeoutSec 10 -UseBasicParsing -MaximumRedirection 0 -SkipHttpErrorCheck -ErrorAction SilentlyContinue @Request
-    if ($null -eq $response) {
-        throw "Chat 2's web interface is not reachable on 127.0.0.1:9000. Enable and start it in Chat 2's settings."
-    }
-    $response
-}
-
-$loginDeadline = [datetime]::UtcNow.AddSeconds(30)
-while ($true) {
-    $response = Invoke-ChatTwo 'auth' @{ Body = @{ authcode = $authcode } }
-    $location = [string]($response.Headers['Location'] | Select-Object -First 1)
-    if ($location.StartsWith('/chat', [System.StringComparison]::Ordinal)) {
-        break
-    }
-    if (-not $location.Contains('Rate', [System.StringComparison]::Ordinal)) {
-        throw "Chat 2 refused the web interface auth code (HTTP $([int]$response.StatusCode))."
-    }
-    if ([datetime]::UtcNow -ge $loginDeadline) {
-        throw "Chat 2's login rate limit did not clear within 30 seconds."
-    }
-    Start-Sleep -Seconds 2
-}
-
-function Send-Text([string]$Text) {
-    $body = @{ message = $Text } | ConvertTo-Json -Compress
-    $response = Invoke-ChatTwo 'send' @{ Body = $body; ContentType = 'application/json' }
-    # 201 is the only status that means Chat 2 handed the command to the game.
-    if ([int]$response.StatusCode -ne 201) {
-        throw "Chat 2 did not accept $Text (HTTP $([int]$response.StatusCode))."
-    }
-}
+. (Join-Path $PSScriptRoot 'ChatTwoWeb.ps1')
+Connect-ChatTwo
 
 # A test's Before command (a game command it needs first) is sent and given BeforeSeconds to finish.
 function Send-Command($spec) {
     if ($spec.Before) {
-        Send-Text $spec.Before
+        Send-ChatTwoText $spec.Before
         Start-Sleep -Seconds $spec.BeforeSeconds
     }
-    Send-Text $spec.Command
+    Send-ChatTwoText $spec.Command
 }
 
 $selected = if ($Test -eq 'all') { $all } else { @($Test) }

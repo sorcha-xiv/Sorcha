@@ -37,7 +37,8 @@ internal sealed partial class SorchaWindow
     private const float TestHeadTurnRadians = 1.2f;
     private const float MinimumHeadTurn = 0.03f;
     private const float SamePositionTolerance = 0.001f;
-    // The game switched look-at on 34 frames after the freeze once; the reference waits until it has stayed off this long.
+    // The game switched look-at on 34 frames after the freeze once; the freeze and the reference each wait until it has
+    // stayed off this long.
     private const ulong LookAtQuietFrames = 90;
     // ActionTimeline row 3188 is emote/dance01_loop, which every race plays.
     private const ushort TestDanceLoop = 3188;
@@ -48,6 +49,7 @@ internal sealed partial class SorchaWindow
     private Quaternion poseTestHead;
     private Quaternion poseTestOriginalHead;
     private int poseTestLookAtGroups;
+    private int poseTestLookAtGroupsBeforeFreeze;
     private ulong poseTestLookAtOffSince;
     // The changes made on the posed actor in the studio, one per settle period, so a failure names the one that moved the
     // pose; poseTestChange is the last one made.
@@ -77,6 +79,8 @@ internal sealed partial class SorchaWindow
 
         poseTestStep = PoseTestStep.WaitingForGpose;
         poseTestDeadline = pluginInterface.UiBuilder.FrameCount + PresentationTestTimeoutFrames;
+        poseTestLookAtGroupsBeforeFreeze = 0;
+        poseTestLookAtOffSince = pluginInterface.UiBuilder.FrameCount;
         Trace("test.pose.start", true, "Player-pose test started.");
         chatGui.Print("[Sorcha pose] Starting the frozen GPose pose, studio previews, exit, and GPose exit checks.");
     }
@@ -96,8 +100,23 @@ internal sealed partial class SorchaWindow
         switch (poseTestStep)
         {
             case PoseTestStep.WaitingForGpose:
-                // Brio exposes the actor, then its skeleton, a few frames after GPose starts; poll until both exist.
-                if (!brio.IsGPosing || brio.ReadLocalActorPose() is not { PoseJson: { } json }
+                // Brio exposes the actor, its model and its skeleton a few frames after GPose starts; poll until all exist.
+                // Brio stores an imported pose relative to each bone as drawn at that moment, so a look-at turn present
+                // at the freeze stays in the held pose, and the next redraw, which drops look-at, moves the head: the
+                // freeze waits until look-at has stayed off since the model appeared.
+                if (!brio.IsGPosing || brio.ReadLocalActorPose() is null || brio.DisableLocalLookAt() is not { } earlyGroups)
+                {
+                    poseTestLookAtOffSince = frame;
+                    return;
+                }
+                if (earlyGroups > 0)
+                {
+                    poseTestLookAtGroupsBeforeFreeze += earlyGroups;
+                    poseTestLookAtOffSince = frame;
+                    return;
+                }
+                if (frame < poseTestLookAtOffSince + LookAtQuietFrames
+                    || brio.ReadLocalActorPose() is not { PoseJson: { } json }
                     || BrioPoseJson.BoneRotation(json, BrioPoseJson.HeadBone) is not { } head)
                     return;
 
@@ -141,7 +160,7 @@ internal sealed partial class SorchaWindow
                 }
                 poseTestHead = held;
                 poseTestCamera = brio.ReadCamera();
-                Trace("test.pose.player", true, $"The GPose actor is frozen in a turned-head player pose ({DescribeTestPose()}; look-at switched off on {poseTestLookAtGroups} group(s)).");
+                Trace("test.pose.player", true, $"The GPose actor is frozen in a turned-head player pose ({DescribeTestPose()}; look-at switched off on {poseTestLookAtGroupsBeforeFreeze} group(s) before the freeze, {poseTestLookAtGroups} after).");
                 Open();
                 poseTestStep = PoseTestStep.WaitingForStudio;
                 break;

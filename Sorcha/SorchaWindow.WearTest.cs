@@ -1,9 +1,10 @@
 namespace Sorcha;
 
 // /sorcha test wear: Keep this look end to end. It opens the studio, previews the tattoo fixture and a chest piece the
-// character does not wear, and presses Keep this look, which must save the look, wear it on the real character and
-// leave the studio. It then checks that the character still wears the chest piece once the studio has closed (the
-// studio's actor shares the character's Glamourer state, so Exit's cleanup can put the old outfit back) and that the
+// character does not wear, and presses Keep this look, which must save the look, wear it on the real character and stay
+// in the studio with nothing left to save. It then exits and checks that the character still wears the chest piece and
+// the look's worn settings once the studio has closed (the studio's actor shares the character's Glamourer state, so
+// Exit's cleanup can put the old outfit back) and that the
 // tattoo's files load on the character, holds it so sync plugins can send it (tools\Invoke-SorchaHarness.ps1 reports
 // whether Lightless pushed), opens the studio again and previews the same tattoo, which replaces its worn setting; Exit
 // must give the worn setting back. Finally it takes the look off and checks that the files are gone and the worn record
@@ -15,6 +16,7 @@ internal sealed partial class SorchaWindow
         Idle,
         WaitingForKeepStudio,
         WaitingForKept,
+        WaitingForKeptExit,
         WaitingForWorn,
         Holding,
         WaitingForStudio,
@@ -106,27 +108,39 @@ internal sealed partial class SorchaWindow
             case WearTestStep.WaitingForKept:
                 if (RecipeBusy)
                     return;
-                // Keep this look leaves the studio only once the look is worn; a refusal leaves it open.
-                if (isOpen && !closeRequested && actionFailed)
+                if (actionFailed)
                 {
                     FailWearTest($"Keep this look did not wear the look: {actionStatus}");
                     return;
                 }
-                if (isOpen || !IsSessionRestored || brio.IsGPosing)
+                if (keepCoverFrame != 0)
                     return;
                 wearTestRecipeId = wear.WornRecipeId;
                 var keptRecipe = recipeStore.Recipes.FirstOrDefault(recipe => recipe.Id == wearTestRecipeId);
                 if (keptRecipe is null || !keptRecipe.Layers.Any(layer => IsSelectedMod(layer.ModDirectory, wearTestLayer!.ModDirectory)))
                 {
-                    FailWearTest("Keep this look left the studio without wearing a saved look holding the tattoo.");
+                    FailWearTest("Keep this look did not wear a saved look holding the tattoo.");
                     return;
                 }
-                if (!glamourer.PlayerWears(wearTestItem!))
+                if (!isOpen || closeRequested || EditedLook?.Id != keptRecipe.Id || HasLookToKeep)
                 {
-                    FailWearTest("The character no longer wears the kept chest piece after leaving the studio.");
+                    FailWearTest("Keep this look did not stay in the studio editing the kept look with nothing to save.");
                     return;
                 }
-                Trace("test.wear.kept", true, "Keep this look saved the look, wore it with its chest piece still on after the studio closed, and left the studio.");
+                Trace("test.wear.kept", true, "Keep this look saved the look, wore it and stayed in the studio with nothing to save.");
+                Close();
+                wearTestStep = WearTestStep.WaitingForKeptExit;
+                break;
+
+            case WearTestStep.WaitingForKeptExit:
+                if (isOpen || !IsSessionRestored || brio.IsGPosing)
+                    return;
+                if (!glamourer.PlayerWears(wearTestItem!) || !preview.WornSettingsIntact())
+                {
+                    FailWearTest("Exit after Keep this look took the kept chest piece or the tattoo's worn setting off the character.");
+                    return;
+                }
+                Trace("test.wear.kept-exit", true, "Exit after Keep this look left the chest piece and the tattoo's worn setting on the character.");
                 wearTestStep = WearTestStep.WaitingForWorn;
                 wearTestNextFrame = frame + WearTestSettleFrames;
                 break;
@@ -195,7 +209,7 @@ internal sealed partial class SorchaWindow
                     FinishWearTest(false, $"After taking off, {(remaining is [var left] ? left.ToString() : "unknown")} tattoo files remained and the record was {(recordCleared ? "cleared" : "kept")}.");
                     return;
                 }
-                FinishWearTest(true, "Keep this look wore the tattoo and a chest piece on the character and left the studio, the chest piece stayed on, the tattoo's files loaded, the studio gave its worn setting back, then it was taken off with nothing left behind.");
+                FinishWearTest(true, "Keep this look wore the tattoo and a chest piece on the character and stayed in the studio, the chest piece stayed on after Exit, the tattoo's files loaded, the studio gave its worn setting back, then it was taken off with nothing left behind.");
                 break;
         }
     }

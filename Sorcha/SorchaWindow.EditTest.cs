@@ -3,10 +3,11 @@ namespace Sorcha;
 // /sorcha test edit: editing a saved look the way the player does (SorchaWindow.LookEditing.cs), on a copy of the worn
 // look so the player's own look is never saved over. With a look worn it opens the studio, which must edit that look
 // with nothing to save, and presses Save as new look, which asks for a name, then saves a copy under the name it offers,
-// wears it and leaves the studio. On the copy,
+// wears it and stays open, editing the copy with nothing to save. On the copy,
 // Exit after taking a mod off must ask first and Keep editing must keep the studio open; Undo, a height change of one and
-// Save to <copy> must save over the copy in place and wear it. Exit with Discard must leave the copy as saved, with the
-// mod still on the character. Edit on the original look with a change made must ask, then wear the original and open
+// Save to <copy> must save over the copy in place, wear it and stay open on it. Taking the mod off again must save the unsaved look to disk
+// for the copy, and after an undo its Restore must bring the change back (SorchaWindow.Draft.cs). Exit with Discard must
+// then delete it and leave the copy as saved, with the mod still on the character. Edit on the original look with a change made must ask, then wear the original and open
 // the parts. The copy is then deleted. Sync pairs see the copy (the same look, then one height step taller) while the
 // test runs, so `all` in the harness leaves it out.
 internal sealed partial class SorchaWindow
@@ -20,6 +21,7 @@ internal sealed partial class SorchaWindow
         HoldingExitPrompt,
         WaitingForSaveTo,
         WaitingForDiscardStudio,
+        WaitingForDraftFile,
         WaitingForDiscardExit,
         WaitingForDiscardDrawn,
         WaitingForSwitchStudio,
@@ -135,13 +137,18 @@ internal sealed partial class SorchaWindow
             case EditTestStep.WaitingForCopy:
                 if (RecipeBusy)
                     return;
-                if (isOpen && !closeRequested && actionFailed)
+                if (actionFailed)
                 {
                     FailEditTest($"Save as new look did not wear the copy: {actionStatus}");
                     return;
                 }
-                if (!EditTestStudioClosed)
+                if (keepCoverFrame != 0)
                     return;
+                if (!isOpen || closeRequested)
+                {
+                    FailEditTest("Save as new look closed the studio.");
+                    return;
+                }
                 var copy = recipeStore.Recipes.FirstOrDefault(recipe => !editTestKnownRecipes.Contains(recipe.Id));
                 editTestCopyId = copy?.Id;
                 if (copy is null || wear.WornRecipeId != copy.Id || !SameLayers(copy.Layers, original.Layers) || copy.Name != CopyName(original.Name))
@@ -149,14 +156,14 @@ internal sealed partial class SorchaWindow
                     FailEditTest("Save as new look did not save and wear a copy named after the look, with the look's mods.");
                     return;
                 }
-                if (!SameLook(EditTestRecipe(original.Id), original) || !preview.WornSettingsIntact())
+                // The worn settings the studio's previews cover are set when it closes, so they are checked after Exit.
+                if (!SameLook(EditTestRecipe(original.Id), original))
                 {
-                    FailEditTest("Save as new look changed the original look or left the copy's mods unset.");
+                    FailEditTest("Save as new look changed the original look.");
                     return;
                 }
-                Trace("test.edit.save-as-new", true, $"Save as new look saved a copy named '<look> copy' with the look's {copy.Layers.Count()} mods, wore it and closed the studio; the original is unchanged.");
-                Open();
-                GoToEditStep(EditTestStep.WaitingForCopyStudio, 60);
+                Trace("test.edit.save-as-new", true, $"Save as new look saved a copy named '<look> copy' with the look's {copy.Layers.Count()} mods, wore it and stayed in the studio; the original is unchanged.");
+                GoToEditStep(EditTestStep.WaitingForCopyStudio, 0);
                 break;
 
             case EditTestStep.WaitingForCopyStudio:
@@ -209,8 +216,10 @@ internal sealed partial class SorchaWindow
                     FailEditTest("The height control is unavailable.");
                     return;
                 }
-                var current = glamourer.GetValue(height);
-                if (!PreviewNative(height, current < height.Maximum ? current + 1 : current - 1) || !HasLookToKeep
+                // The slider's size, which past 100 is not Glamourer's value; one step that stays within its hundred, so
+                // the size layer and with it the look's mods stay as they are (SizeBoost.Block).
+                var current = NativeSliderValue(height);
+                if (!PreviewNative(height, current % 100 == 0 && current > 0 ? current - 1 : current + 1) || !HasLookToKeep
                     || !glamourer.TryCaptureState(out var state))
                 {
                     FailEditTest($"The height change could not be previewed: {actionStatus}");
@@ -231,16 +240,21 @@ internal sealed partial class SorchaWindow
             case EditTestStep.WaitingForSaveTo:
                 if (RecipeBusy)
                     return;
-                if (isOpen && !closeRequested && actionFailed)
+                if (actionFailed)
                 {
                     FailEditTest($"Save to the copy did not wear it: {actionStatus}");
                     return;
                 }
-                if (!EditTestStudioClosed)
+                if (keepCoverFrame != 0)
                     return;
+                if (!isOpen || closeRequested)
+                {
+                    FailEditTest("Save to the copy closed the studio.");
+                    return;
+                }
                 var before = EditTestRecipe(editTestCopyId);
                 if (before is null || wear.WornRecipeId != before.Id || before.GlamourerState != editTestState
-                    || !SameLayers(before.Layers, original.Layers) || !preview.WornSettingsIntact())
+                    || !SameLayers(before.Layers, original.Layers))
                 {
                     FailEditTest("Save to the copy did not save the height change over it in place and wear it.");
                     return;
@@ -251,9 +265,8 @@ internal sealed partial class SorchaWindow
                     return;
                 }
                 editTestSaved = before;
-                Trace("test.edit.save-to", true, "Save to the copy kept its id, name and mods, saved the height change, wore it and closed the studio.");
-                Open();
-                GoToEditStep(EditTestStep.WaitingForDiscardStudio, 60);
+                Trace("test.edit.save-to", true, "Save to the copy kept its id, name and mods, saved the height change, wore it and stayed in the studio.");
+                GoToEditStep(EditTestStep.WaitingForDiscardStudio, 0);
                 break;
 
             case EditTestStep.WaitingForDiscardStudio:
@@ -261,7 +274,7 @@ internal sealed partial class SorchaWindow
                     return;
                 if (EditedLook?.Id != editTestCopyId || HasLookToKeep)
                 {
-                    FailEditTest("The studio did not reopen on the saved copy with nothing to save.");
+                    FailEditTest("The studio did not stay on the saved copy with nothing to save.");
                     return;
                 }
                 if (!RemoveMod(editTestLayer!.ModDirectory))
@@ -269,6 +282,37 @@ internal sealed partial class SorchaWindow
                     FailEditTest($"Taking a mod off the copy failed: {actionStatus}");
                     return;
                 }
+                // The draft a crash would leave, saved as AdvanceDraft does (it waits while a test runs), then offered and
+                // restored as the next session does.
+                SaveDraft();
+                if (savedDraft is not { } draft || draft.EditedLookId != editTestCopyId || !SameLayers(draft.Layers, preview.ActiveLayers))
+                {
+                    FailEditTest("A change to the edited look was not kept as the unsaved look.");
+                    return;
+                }
+                if (!UndoLastStep() || HasLookToKeep)
+                {
+                    FailEditTest("Undo did not bring the copy back before the restore.");
+                    return;
+                }
+                draftOffered = true;
+                if (DraftOffer != draft || !RestoreDraft() || !HasLookToKeep || !SameLayers(preview.ActiveLayers, draft.Layers) || DraftOffer is not null)
+                {
+                    FailEditTest($"Restore did not bring the unsaved look back: {actionStatus}");
+                    return;
+                }
+                GoToEditStep(EditTestStep.WaitingForDraftFile, 0);
+                break;
+
+            case EditTestStep.WaitingForDraftFile:
+                if (!draftIo.IsCompleted)
+                    return;
+                if (recipeStore.ReadDraft() is not { } written || written.EditedLookId != editTestCopyId || !SameLayers(written.Layers, preview.ActiveLayers))
+                {
+                    FailEditTest("The unsaved look was not written to disk.");
+                    return;
+                }
+                Trace("test.edit.draft", true, "Taking a mod off saved the unsaved look to disk for the copy; after an undo, Restore brought the change back.");
                 RequestExit();
                 if (discardThen is null)
                 {
@@ -292,13 +336,20 @@ internal sealed partial class SorchaWindow
                 break;
 
             case EditTestStep.WaitingForDiscardDrawn:
+                if (!draftIo.IsCompleted)
+                    return;
+                if (savedDraft is not null || recipeStore.ReadDraft() is not null)
+                {
+                    FailEditTest("Exit with Discard kept the unsaved look.");
+                    return;
+                }
                 if (!SameLook(EditTestRecipe(editTestCopyId), editTestSaved) || wear.WornRecipeId != editTestCopyId
                     || !preview.WornSettingsIntact() || preview.FilesOnPlayer([editTestLayer!]) is not [> 0])
                 {
                     FailEditTest("Exit with Discard changed the saved copy or took its mod off the character.");
                     return;
                 }
-                Trace("test.edit.discard", true, "Exit with Discard closed the studio, left the copy as saved and kept the mod on the character.");
+                Trace("test.edit.discard", true, "Exit with Discard closed the studio, deleted the unsaved look, left the copy as saved and kept the mod on the character.");
                 Open();
                 GoToEditStep(EditTestStep.WaitingForSwitchStudio, 60);
                 break;
@@ -387,6 +438,9 @@ internal sealed partial class SorchaWindow
     {
         discardThen = null;
         requestedAction = null;
+        // CanStartTest refused with a draft on disk, so any draft now is the test's own.
+        draftOffered = false;
+        ForgetDraft();
         var cleaned = !isOpen || RestoreAndStop();
         if (cleaned)
             isOpen = false;

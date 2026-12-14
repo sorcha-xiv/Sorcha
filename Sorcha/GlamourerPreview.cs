@@ -130,7 +130,7 @@ internal sealed partial class GlamourerPreview
         if (filteredItems.Category != category || filteredItems.Slot != slot || filteredItems.Search != search)
             filteredItems = (category, slot, search, (NothingFor(slot) is { } nothing ? new[] { nothing } : [])
                 .Concat(Items.Where(item => slot == ApiEquipSlot.Unknown ? (item.Categories & category) != 0 : item.Slot == slot))
-                .Where(item => string.IsNullOrWhiteSpace(search) || item.Name.Contains(search, StringComparison.OrdinalIgnoreCase))
+                .Where(item => PickerFilter.Matches(item.Name, search))
                 .ToArray());
         return filteredItems.Items;
     }

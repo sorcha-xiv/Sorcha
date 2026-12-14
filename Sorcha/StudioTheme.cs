@@ -31,6 +31,8 @@ internal static partial class StudioTheme
     internal static readonly Vector4 Warning = new(0.95f, 0.72f, 0.32f, 1f);
     // A clickable address in a site's text (SiteText).
     internal static readonly Vector4 Link = new(0.55f, 0.76f, 0.96f, 1f);
+    // The dark band inside a chosen grid cell's ring (DrawChosenOutline).
+    internal static readonly Vector4 ChosenHalo = new(0.04f, 0.04f, 0.05f, 0.9f);
 
     internal const ImGuiWindowFlags PanelFlags =
         ImGuiWindowFlags.NoDecoration |
@@ -124,11 +126,18 @@ internal static partial class StudioTheme
         public float IconCenter => Inset + Icon / 2f;
     }
 
-    // The outline of the chosen cell in a grid of swatches or icons (dyes, items, glasses, a picker's choices).
+    // The outline of the chosen cell in a grid of swatches or icons (dyes, items, glasses, a picker's choices). A bright
+    // ring on the cell's edge with a dark band inside it: the ring then always has dark on both sides (the panel outside,
+    // the band inside), so it reads on any swatch or icon, light ones included.
     internal static void DrawChosenOutline(Vector2 start, Vector2 size)
     {
-        var scale = ImGuiHelpers.GlobalScale;
-        ImGui.GetWindowDrawList().AddRect(start, start + size, ImGui.GetColorU32(AccentGold), 3f * scale, ImDrawFlags.None, 2f * scale);
+        var draw = ImGui.GetWindowDrawList();
+        var line = 2f * ImGuiHelpers.GlobalScale;
+        var rounding = ImGui.GetStyle().FrameRounding;
+        var ring = new Vector2(line / 2f);
+        var band = new Vector2(line * 1.5f);
+        draw.AddRect(start + band, start + size - band, ImGui.GetColorU32(ChosenHalo), Math.Max(rounding - line, 0f), ImDrawFlags.None, line);
+        draw.AddRect(start + ring, start + size - ring, ImGui.GetColorU32(AccentGoldBright), rounding, ImDrawFlags.None, line);
     }
 
     // The diagonal that marks a square cell as "none" (no dye, no glasses, Nothing), so it does not read as a dark color.

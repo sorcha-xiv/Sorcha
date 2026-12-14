@@ -5,31 +5,36 @@ using System.Text.Json;
 
 namespace Sorcha;
 
-// Bust size and height past the character creator's 100, each through a mod Sorcha generates. The game scales a clan's
-// bust and height between its smallest and largest (human.cmp's racial scaling) at Glamourer's value (0 to 100), and
-// Penumbra's RSP hooks take those ends from a collection's edits, but Glamourer's value cannot go past 100: bust size
-// keeps one byte, and Penumbra's RspHeightHook reads a height over 100 as 0, the clan's shortest, for every character
-// drawn with a mod collection. So each mod has one option that raises every clan's largest to the slider's maximum
-// (Penumbra RSP edits), and past 100 Glamourer's value places the character on that longer line (Native). A drag past
-// 100 then changes only Glamourer's value, which neither bust size nor height redraws for, so it follows the pointer
-// as within 100; Penumbra changes, and redraws, only as a drag crosses 100. The option is an ordinary layer: previews,
-// undo, saved looks, wearing, and Lightless, which sends Penumbra's meta edits to pairs. An RSP edit reaches every
-// character drawn with the collection that enables it; wearing allows only the player's own collection (RecipeWear).
+// Bust size and height past the character creator's 100, where every size on the slider is exactly the size the
+// character gets, one per Glamourer step. The game scales a clan's bust and height between its smallest and largest
+// (human.cmp's racial scaling) at Glamourer's value v, smallest + (largest - smallest) * v / 100, and Penumbra's RSP
+// hooks take those ends from a collection's edits. Glamourer's value cannot go past 100: Glamourer stores a bust over
+// 100 but the game draws it as 100, and Penumbra's RspHeightHook reads a height over 100 as 0, the clan's shortest.
+// So each size past 100 goes through a mod Sorcha generates, with one option per hundred (Block): the option moves every
+// clan's line to run from the size at its hundred to the size at the next (Penumbra RSP edits, both ends), so
+// Glamourer's value v is exactly hundred + v. A drag within a hundred changes only Glamourer's value, which neither bust
+// nor height redraws for; Penumbra changes, and redraws, only as a drag crosses a hundred. The option is an ordinary
+// layer: previews, undo, saved looks, wearing, and Lightless, which sends Penumbra's meta edits to pairs. An RSP edit
+// reaches every character drawn with the collection that enables it; wearing allows only the player's own collection
+// (RecipeWear).
+// Earlier versions made "Sorcha bust size" (only the clan's largest bust raised, options 110% to 500%) and "Sorcha
+// height" (only the clan's tallest raised), whose Glamourer steps were several sizes apart. Looks saved with them still
+// show their size (OldShown), and the slider's first change takes that layer off.
 internal sealed class SizeBoost
 {
     public const int CreatorMaximum = 100;
+    private const int Hundred = 100;
 
-    // Bust continues its clan's line, smallest + (largest - smallest) * value / 100, up to 300 (150 through Glamourer
-    // alone barely shows; past 300 the shape looks off). Every clan's bust has X 0.92 to 1.08, Y 0.80 to 1.20, Z 0.816 to
-    // 1.184, and the game scales female busts only.
-    public static readonly SizeBoost Bust = new("BustSize", "bust", "Sorcha bust size", "Bust size", 300, false,
-        [new("BustMaxX", 8, 11), new("BustMaxY", 9, 12), new("BustMaxZ", 10, 13)]);
+    // Bust continues its clan's line, smallest + (largest - smallest) * size / 100, up to 300 (past 300 the shape looks
+    // off). Every clan's bust has X 0.92 to 1.08, Y 0.80 to 1.20, Z 0.816 to 1.184, and the game scales female busts only.
+    public static readonly SizeBoost Bust = new("BustSize", "bust", "Bust size", 300, "Sorcha bust size past 100", "Sorcha bust size", false,
+        [new("BustMinX", "BustMaxX", 8, 11), new("BustMinY", "BustMaxY", 9, 12), new("BustMinZ", "BustMaxZ", 10, 13)]);
 
     // A clan's height range is a few percent (Xaela men 0.962 to 1.038), so continuing its line would barely show; past
-    // 100 height counts in the clan's tallest instead, largest * value / 100, for both genders: 125 is a quarter taller
+    // 100 height counts in the clan's tallest instead, largest * size / 100, for both genders: 125 is a quarter taller
     // than the creator allows, up to twice as tall.
-    public static readonly SizeBoost Height = new("Height", "height", "Sorcha height", "Height", 200, true,
-        [new("MaleMaxSize", 0, 1), new("FemaleMaxSize", 4, 5)]);
+    public static readonly SizeBoost Height = new("Height", "height", "Height", 200, "Sorcha height past 100", "Sorcha height", true,
+        [new("MaleMinSize", "MaleMaxSize", 0, 1), new("FemaleMinSize", "FemaleMaxSize", 4, 5)]);
 
     public static readonly SizeBoost[] All = [Bust, Height];
 
@@ -45,20 +50,22 @@ internal sealed class SizeBoost
     private const int EntryFloats = 14;
     private const int EntryBytes = EntryFloats * 4;
 
-    // An RSP attribute the mod raises, and where its clan's smallest and largest are in an entry.
-    internal readonly record struct Edit(string Attribute, int Smallest, int Largest);
+    // An RSP attribute pair the mod sets and where its clan's smallest and largest are in an entry.
+    private readonly record struct Edit(string Smallest, string Largest, int SmallestIndex, int LargestIndex);
 
+    private readonly string oldModName;
+    private readonly bool scalesTallest;
     private readonly Edit[] edits;
-    private readonly bool scalesLargest;
 
-    private SizeBoost(string field, string name, string modName, string groupName, int maximum, bool scalesLargest, Edit[] edits)
+    private SizeBoost(string field, string name, string groupName, int maximum, string modName, string oldModName, bool scalesTallest, Edit[] edits)
     {
         Field = field;
         Name = name;
-        ModName = modName;
         GroupName = groupName;
         Maximum = maximum;
-        this.scalesLargest = scalesLargest;
+        ModName = modName;
+        this.oldModName = oldModName;
+        this.scalesTallest = scalesTallest;
         this.edits = edits;
     }
 
@@ -66,9 +73,10 @@ internal sealed class SizeBoost
     public string Field { get; }
     // The trace prefix and the folder the package is written to.
     public string Name { get; }
-    public string ModName { get; }
     public string GroupName { get; }
+    // A whole number of hundreds, so every size past 100 has an option.
     public int Maximum { get; }
+    public string ModName { get; }
 
     public static SizeBoost? For(string field)
     {
@@ -78,83 +86,99 @@ internal sealed class SizeBoost
         return null;
     }
 
-    public static bool IsModName(string name) => All.Any(boost => name.Trim().Equals(boost.ModName, StringComparison.OrdinalIgnoreCase));
+    // Sorcha's own size mods, current and older, which belong to the sliders rather than any part's list.
+    public static bool IsModName(string name)
+        => All.Any(boost => Matches(name, boost.ModName) || Matches(name, boost.oldModName));
 
     public static bool IsAnyLayer(RecipeLayer layer) => IsModName(layer.ModName);
 
-    // "Bust size past 100" or "Height past 100" for a boost layer, else null; the size is on the slider.
+    // "Bust size past 100" or "Height past 100" for a size layer, else null; the size is on the slider.
     public static string? LayerName(RecipeLayer layer)
     {
         foreach (var boost in All)
-            if (boost.Percent(layer) is not null)
+            if (boost.IsLayer(layer) || boost.IsOldLayer(layer))
                 return $"{boost.GroupName} past {CreatorMaximum}";
         return null;
     }
 
+    private static bool Matches(string name, string modName) => name.Trim().Equals(modName, StringComparison.OrdinalIgnoreCase);
+
     public int Snap(int value) => Math.Clamp(value, 0, Maximum);
 
-    public bool IsLayer(RecipeLayer layer) => layer.ModName.Trim().Equals(ModName, StringComparison.OrdinalIgnoreCase);
+    // The hundred a size's option starts at, as its count (1 for 101 to 200, 2 for 201 to 300), or 0 within the
+    // creator's range, which needs no layer.
+    public static int Block(int size) => size <= CreatorMaximum ? 0 : (size - 1) / Hundred;
 
-    // The option a layer of the mod has, or null for another mod's layer or an option name that is no size past 100.
-    // Older looks hold bust options other than the maximum (110% to 500%, a mod installed by an older version still has
-    // them since it is only made when missing), which Native and Shown read the same way.
-    public int? Percent(RecipeLayer layer)
-        => layer.Enabled && IsLayer(layer) && layer.Options.TryGetValue(GroupName, out var chosen) && chosen is [var option]
+    // Glamourer's value for a size: the size itself, or past 100 its place above the option's hundred.
+    public static int Native(int size) => size - Hundred * Block(size);
+
+    // A layer of the boost's current mod (any state).
+    public bool IsLayer(RecipeLayer layer) => Matches(layer.ModName, ModName);
+
+    // A layer of the boost's older mod (any state), which a change takes off.
+    public bool IsOldLayer(RecipeLayer layer) => Matches(layer.ModName, oldModName);
+
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> Options(int block)
+        => new Dictionary<string, IReadOnlyList<string>> { [GroupName] = [OptionName(block)] };
+
+    private static string OptionName(int block) => $"Past {Hundred * block}";
+
+    // The option block of an enabled layer of the current mod, or null.
+    public int? LayerBlock(RecipeLayer layer)
+    {
+        if (!layer.Enabled || !IsLayer(layer) || !layer.Options.TryGetValue(GroupName, out var chosen) || chosen is not [var option])
+            return null;
+        for (var block = 1; block < Maximum / Hundred; block++)
+            if (option == OptionName(block))
+                return block;
+        return null;
+    }
+
+    // The size the slider shows for Glamourer's value under the stack's layers: on an option's line its hundred + the
+    // value, under an older mod's option the size it gave (null while a height's clan range is unknown), else the value.
+    public int? Shown(int native, IEnumerable<RecipeLayer> layers, (float Smallest, float Largest)? range)
+    {
+        foreach (var layer in layers)
+        {
+            if (LayerBlock(layer) is { } block)
+                return Hundred * block + native;
+            if (OldPercent(layer) is { } percent)
+                return OldShown(native, percent, range);
+        }
+        return native;
+    }
+
+    // An older mod's chosen option past 100 (bust 110% to 500%, height 135% to 200%), or null.
+    private int? OldPercent(RecipeLayer layer)
+        => layer.Enabled && IsOldLayer(layer) && layer.Options.TryGetValue(GroupName, out var chosen) && chosen is [var option]
             && option.EndsWith('%') && int.TryParse(option[..^1], NumberStyles.None, CultureInfo.InvariantCulture, out var percent)
             && percent > CreatorMaximum
             ? percent
             : null;
 
-    public IReadOnlyDictionary<string, IReadOnlyList<string>> Options()
-        => new Dictionary<string, IReadOnlyList<string>> { [GroupName] = [OptionName(Maximum)] };
-
-    private static string OptionName(int percent) => percent.ToString(CultureInfo.InvariantCulture) + "%";
-
-    // The actor's clan's shortest and tallest (Customize Clan 1 to 16, Gender 0 or 1) from ReadScaling's entries, which
-    // height needs to place a size on its option's line; null for a value outside them. Bust's line is the same for
-    // every clan.
-    public static (float Smallest, float Largest)? HeightRange(float[][] scaling, int clan, int gender)
+    // The older mods placed Glamourer's value on the option's line: bust continued its clan's line to the option, height
+    // ran from the clan's shortest to the option times its tallest.
+    private int? OldShown(int native, int option, (float Smallest, float Largest)? range)
     {
-        if (clan < 1 || clan > scaling.Length || gender is not (0 or 1))
-            return null;
-        var edit = Height.edits[gender];
-        return (scaling[clan - 1][edit.Smallest], scaling[clan - 1][edit.Largest]);
-    }
-
-    // Glamourer's value for a size under the layer's option (percent): the size up to 100; past it, the game puts
-    // Glamourer's value v at smallest + (raised - smallest) * v / 100, solved for the size and rounded up, so Shown never
-    // reads under the size asked for. One step is 3% of bust size under 300% and about 1% of the tallest for height. Null
-    // for a height while the clan's range is unknown.
-    public int? Native(int size, int option, (float Smallest, float Largest)? range)
-    {
-        if (size <= CreatorMaximum)
-            return Math.Max(0, size);
-        float share;
-        if (!scalesLargest)
-            share = (float)size / option;
-        else if (range is (var smallest, var largest))
-            share = (largest * size / 100f - smallest) / (largest * option / 100f - smallest);
-        else
-            return null;
-        return Math.Clamp((int)MathF.Ceiling(100f * share - 1e-3f), 0, CreatorMaximum);
-    }
-
-    // The size Glamourer's value gives under the layer's option, the way the slider shows it.
-    public int? Shown(int native, int option, (float Smallest, float Largest)? range)
-    {
-        if (!scalesLargest)
+        if (!scalesTallest)
             return (int)MathF.Round(option * native / 100f);
         if (range is not (var smallest, var largest))
             return null;
         return (int)MathF.Round(100f * (smallest + (largest * option / 100f - smallest) * native / 100f) / largest);
     }
 
-    // The option's raised largest.
-    private float Raised(float smallest, float largest, int percent)
-        => scalesLargest ? largest * percent / 100f : smallest + (largest - smallest) * percent / 100f;
+    // The actor's clan's shortest and tallest (Customize Clan 1 to 16, Gender 0 or 1) from ReadScaling's entries, which an
+    // older height layer needs to show its size; null for a value outside them.
+    public static (float Smallest, float Largest)? HeightRange(float[][] scaling, int clan, int gender)
+    {
+        if (clan < 1 || clan > scaling.Length || gender is not (0 or 1))
+            return null;
+        var edit = Height.edits[gender];
+        return (scaling[clan - 1][edit.SmallestIndex], scaling[clan - 1][edit.LargestIndex]);
+    }
 
     // Every clan's entry from human.cmp, whose racial scaling table ends the file (16 entries in clan order).
-    public float[][] ReadScaling(byte[] cmp)
+    public static float[][] ReadScaling(byte[] cmp)
     {
         var start = cmp.Length - Clans.Length * EntryBytes;
         if (start < 0)
@@ -166,12 +190,18 @@ internal sealed class SizeBoost
             for (var index = 0; index < EntryFloats; index++)
                 entry[index] = BitConverter.ToSingle(cmp, start + clan * EntryBytes + index * 4);
             // A changed file layout would read other numbers; a bust or height scale stays well within these.
-            if (edits.Any(edit => entry[edit.Smallest] is not (>= 0.2f and <= 5f) || entry[edit.Largest] is not (>= 0.2f and <= 5f)))
-                throw new InvalidDataException($"human.cmp's {GroupName.ToLowerInvariant()} scaling is not where Sorcha expects it.");
+            if (All.SelectMany(boost => boost.edits).Any(edit => entry[edit.SmallestIndex] is not (>= 0.2f and <= 5f) || entry[edit.LargestIndex] is not (>= 0.2f and <= 5f)))
+                throw new InvalidDataException("human.cmp's bust or height scaling is not where Sorcha expects it.");
             entries[clan] = entry;
         }
         return entries;
     }
+
+    // The scale a size gives on a clan's line for one attribute pair.
+    private float Scale(float[] entry, Edit edit, int size)
+        => scalesTallest
+            ? entry[edit.LargestIndex] * size / 100f
+            : entry[edit.SmallestIndex] + (entry[edit.LargestIndex] - entry[edit.SmallestIndex]) * size / 100f;
 
     // The Penumbra package (format 3, like the ones Penumbra imports from TexTools and the site): no files, one group.
     public void WritePackage(string path, float[][] scaling)
@@ -205,6 +235,7 @@ internal sealed class SizeBoost
         }
     }
 
+    // One option per hundred past 100, each running every clan's line from the size at its hundred to the next.
     private object Group(float[][] scaling) => new
     {
         Name = GroupName,
@@ -212,90 +243,97 @@ internal sealed class SizeBoost
         Priority = 0,
         Type = "Single",
         DefaultSettings = 0,
-        Options = new[]
+        Options = Enumerable.Range(1, Maximum / Hundred - 1).Select(block => new
         {
-            new
+            Name = OptionName(block),
+            Description = string.Empty,
+            Files = new Dictionary<string, string>(),
+            FileSwaps = new Dictionary<string, string>(),
+            Manipulations = scaling.SelectMany((entry, clan) => edits.SelectMany(edit => new[]
             {
-                Name = OptionName(Maximum),
-                Description = string.Empty,
-                Files = new Dictionary<string, string>(),
-                FileSwaps = new Dictionary<string, string>(),
-                Manipulations = scaling.SelectMany((entry, clan) => edits.Select(edit => (object)new
-                {
-                    Type = "Rsp",
-                    Manipulation = new
-                    {
-                        Entry = Raised(entry[edit.Smallest], entry[edit.Largest], Maximum),
-                        SubRace = Clans[clan],
-                        Attribute = edit.Attribute,
-                    },
-                })).ToArray(),
-            },
-        },
+                Rsp(clan, edit.Smallest, Scale(entry, edit, Hundred * block)),
+                Rsp(clan, edit.Largest, Scale(entry, edit, Hundred * (block + 1))),
+            })).ToArray(),
+        }).ToArray(),
     };
+
+    private static object Rsp(int clan, string attribute, float entry)
+        => new { Type = "Rsp", Manipulation = new { Entry = entry, SubRace = Clans[clan], Attribute = attribute } };
 
     public static void SelfCheck()
     {
-        if (Bust.Snap(-3) != 0 || Bust.Snap(237) != 237 || Bust.Snap(900) != 300 || Height.Snap(137) != 137 || Height.Snap(900) != 200)
+        if (Bust.Snap(-3) != 0 || Bust.Snap(237) != 237 || Bust.Snap(900) != 300 || Height.Snap(137) != 137 || Height.Snap(900) != 200
+            || For("Height") != Height || For("BustSize") != Bust || For("Face") is not null)
             throw new InvalidOperationException("A size must stay within 0 and the boost's maximum.");
-        var layer = new RecipeLayer("dir", Bust.ModName, true, Bust.Options().ToDictionary(pair => pair.Key, pair => pair.Value.ToArray()));
-        if (Bust.Percent(layer) != 300 || Bust.Percent(layer with { Enabled = false }) is not null || Bust.Percent(layer with { ModName = "Other" }) is not null
-            || Bust.Percent(layer with { Options = new() { [Bust.GroupName] = ["100%"] } }) is not null
-            || Bust.Percent(layer with { Options = new() { [Bust.GroupName] = ["245%"] } }) != 245
-            || Height.Percent(layer) is not null || LayerName(layer) != "Bust size past 100")
-            throw new InvalidOperationException("Only an enabled layer of a boost's own mod with an option past 100 gives a size.");
-        var height = new RecipeLayer("dir", Height.ModName, true, Height.Options().ToDictionary(pair => pair.Key, pair => pair.Value.ToArray()));
-        if (Height.Percent(height) != 200 || LayerName(height) != "Height past 100" || For("Height") != Height || For("BustSize") != Bust || For("Face") is not null
-            || !IsAnyLayer(height) || !IsModName(" sorcha HEIGHT ") || IsModName("Au ra height"))
-            throw new InvalidOperationException("A height layer must be told apart from a bust layer and other mods.");
+
+        // Every size shows back as itself, with Glamourer's value within the creator's 100.
+        foreach (var boost in All)
+        {
+            if (boost.Maximum % Hundred != 0)
+                throw new InvalidOperationException($"{boost.GroupName}'s maximum must be a whole number of hundreds.");
+            for (var size = 0; size <= boost.Maximum; size++)
+            {
+                var block = Block(size);
+                RecipeLayer[] layers = block == 0 ? [] : [new("dir", boost.ModName, true, boost.Options(block).ToDictionary(pair => pair.Key, pair => pair.Value.ToArray()))];
+                if (boost.Shown(Native(size), layers, null) != size || Native(size) is < 0 or > CreatorMaximum || (block > 0 && boost.LayerBlock(layers[0]) != block))
+                    throw new InvalidOperationException($"{boost.GroupName} {size} must show back as itself.");
+            }
+        }
+        if (Block(100) != 0 || Block(101) != 1 || Block(200) != 1 || Block(201) != 2 || Native(185) != 85 || Native(200) != 100 || Native(201) != 1)
+            throw new InvalidOperationException("A size past 100 must take its hundred's option.");
+        var off = new RecipeLayer("dir", Bust.ModName, false, Bust.Options(1).ToDictionary(pair => pair.Key, pair => pair.Value.ToArray()));
+        if (Bust.Shown(50, [off], null) != 50 || Height.LayerBlock(off) is not null || Height.LayerBlock(off with { Enabled = true }) is not null)
+            throw new InvalidOperationException("Only an enabled layer of the boost's own mod places its size.");
+
+        // Older mods' layers: bust 300% at Glamourer's 62 showed 186; height needs the clan's range.
+        var oldBust = new RecipeLayer("old", "Sorcha bust size", true, new() { [Bust.GroupName] = ["300%"] });
+        var oldHeight = new RecipeLayer("old", "Sorcha height", true, new() { [Height.GroupName] = ["200%"] });
+        if (Bust.Shown(62, [oldBust], null) != 186 || Bust.Shown(62, [oldBust with { Options = new() { [Bust.GroupName] = ["100%"] } }], null) != 62
+            || Height.Shown(100, [oldHeight], null) is not null || Height.Shown(100, [oldHeight], (0.962f, 1.038f)) != 200
+            || Bust.Shown(62, [oldHeight], null) != 62 || !Bust.IsOldLayer(oldBust) || Bust.IsLayer(oldBust) || !Height.IsOldLayer(oldHeight))
+            throw new InvalidOperationException("An older size layer must show the size its option gave.");
+        if (LayerName(off) != "Bust size past 100" || LayerName(oldBust) != "Bust size past 100" || LayerName(oldHeight) != "Height past 100"
+            || !IsAnyLayer(oldBust) || !IsModName(" sorcha HEIGHT ") || !IsModName("Sorcha bust size past 100") || IsModName("Au ra height"))
+            throw new InvalidOperationException("Size layers must be told apart from each other and from other mods.");
 
         var cmp = new byte[100 + Clans.Length * EntryBytes];
         for (var clan = 0; clan < Clans.Length; clan++)
             for (var index = 0; index < EntryFloats; index++)
-                BitConverter.TryWriteBytes(cmp.AsSpan(100 + clan * EntryBytes + index * 4), index < 8 ? 1f : index < 11 ? 0.8f : 1.2f);
-        var scaling = Bust.ReadScaling(cmp);
-        if (scaling.Length != 16 || scaling[15][9] != 0.8f || scaling[0][13] != 1.2f)
+                BitConverter.TryWriteBytes(cmp.AsSpan(100 + clan * EntryBytes + index * 4), index < 8 ? (index is 1 or 5 ? 1.04f : 0.96f) : index < 11 ? 0.8f : 1.2f);
+        var scaling = ReadScaling(cmp);
+        if (scaling.Length != 16 || scaling[15][9] != 0.8f || scaling[0][13] != 1.2f
+            || HeightRange(scaling, 12, 1) != (0.96f, 1.04f) || HeightRange(scaling, 17, 0) is not null || HeightRange(scaling, 12, 2) is not null)
             throw new InvalidOperationException("human.cmp's racial scaling must be read from the end of the file.");
+
+        // Bust 0.8 to 1.2: 100 to 200 runs 1.2 to 1.6, 200 to 300 runs 1.6 to 2.0. Height 1.04 tallest: 100 to 200 runs
+        // 1.04 to 2.08.
+        CheckGroup(Bust, ["Past 100", "Past 200"], 96, 1, "BustMinY", "BustMaxY", 1.6f, 2.0f);
+        CheckGroup(Height, ["Past 100"], 64, 0, "FemaleMinSize", "FemaleMaxSize", 1.04f, 2.08f);
+
         BitConverter.TryWriteBytes(cmp.AsSpan(100 + 9 * 4), float.NaN);
         try
         {
-            Bust.ReadScaling(cmp);
-            throw new InvalidOperationException("A bust range that is not a scale must be refused.");
+            ReadScaling(cmp);
+            throw new InvalidOperationException("A range that is not a scale must be refused.");
         }
         catch (InvalidDataException)
         {
         }
-        // The broken float is a bust one, so height still reads.
-        Height.ReadScaling(cmp);
 
-        CheckGroup(Bust, "300%", 48, "BustMaxY", 2.0f);
-        CheckGroup(Height, "200%", 32, "FemaleMaxSize", 2.0f);
-
-        // Bust under 300%: Glamourer's value is a third of the size, rounded up; an older 240% option at 100 shows 240.
-        if (Bust.Native(90, 300, null) != 90 || Bust.Native(200, 300, null) != 67 || Bust.Shown(67, 300, null) != 201
-            || Bust.Native(300, 300, null) != 100 || Bust.Shown(100, 240, null) != 240 || Bust.Native(240, 240, null) != 100)
-            throw new InvalidOperationException("A bust size past 100 must be a share of the option's line.");
-        // Xaela men (0.962 to 1.038): every height past 100 shows back as itself or just over, and the maximum is
-        // Glamourer's 100; an older 135% option at 100 shows 135.
-        scaling[11][0] = 0.962f;
-        scaling[11][1] = 1.038f;
-        if (HeightRange(scaling, 12, 0) is not (var smallest, var largest) || smallest != 0.962f || HeightRange(scaling, 17, 0) is not null
-            || HeightRange(scaling, 12, 2) is not null || Height.Native(200, 200, (smallest, largest)) != 100
-            || Height.Native(150, 200, null) is not null || Height.Shown(100, 135, (smallest, largest)) != 135)
-            throw new InvalidOperationException("A clan's height range must come from its own entry and the maximum must be Glamourer's 100.");
-        for (var size = 101; size <= Height.Maximum; size++)
-            if (Height.Shown(Height.Native(size, 200, (smallest, largest)) ?? 0, 200, (smallest, largest)) is not { } shown || shown < size || shown > size + 2)
-                throw new InvalidOperationException($"Height {size} past 100 must show back as itself or just over.");
-
-        void CheckGroup(SizeBoost boost, string name, int edits, string secondAttribute, float secondAtMaximum)
+        void CheckGroup(SizeBoost boost, string[] names, int editsPerOption, int last, string smallest, string largest, float lastSmallest, float lastLargest)
         {
             using var document = JsonDocument.Parse(JsonSerializer.Serialize(boost.Group(scaling)));
             var options = document.RootElement.GetProperty("Options");
-            var top = options[0].GetProperty("Manipulations");
-            if (options.GetArrayLength() != 1 || options[0].GetProperty("Name").GetString() != name || top.GetArrayLength() != edits
-                || top[1].GetProperty("Manipulation").GetProperty("Attribute").GetString() != secondAttribute
-                || MathF.Abs(top[1].GetProperty("Manipulation").GetProperty("Entry").GetSingle() - secondAtMaximum) > 1e-4f)
-                throw new InvalidOperationException($"The {boost.GroupName.ToLowerInvariant()} mod must have one {name} option raising every clan's largest.");
+            var top = options[last].GetProperty("Manipulations");
+            // The first clan's second attribute pair: bust Y, or female height.
+            const int pair = 2;
+            if (!options.EnumerateArray().Select(option => option.GetProperty("Name").GetString()).SequenceEqual(names)
+                || options.EnumerateArray().Any(option => option.GetProperty("Manipulations").GetArrayLength() != editsPerOption)
+                || top[pair].GetProperty("Manipulation").GetProperty("Attribute").GetString() != smallest
+                || top[pair + 1].GetProperty("Manipulation").GetProperty("Attribute").GetString() != largest
+                || MathF.Abs(top[pair].GetProperty("Manipulation").GetProperty("Entry").GetSingle() - lastSmallest) > 1e-4f
+                || MathF.Abs(top[pair + 1].GetProperty("Manipulation").GetProperty("Entry").GetSingle() - lastLargest) > 1e-4f)
+                throw new InvalidOperationException($"The {boost.GroupName.ToLowerInvariant()} mod must run every clan's line from each hundred to the next.");
         }
     }
 }

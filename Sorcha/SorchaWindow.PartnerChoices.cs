@@ -201,18 +201,30 @@ internal sealed partial class SorchaWindow
         if (ImGui.BeginCombo("##SorchaPartnerLook", PartnerLookLabel(shown, shownId)))
         {
             CloseOnEscape();
+            // Saved looks kept before looks recorded their files cannot dress the partner; saving one again adds them.
+            var saved = recipeStore.Recipes.Where(recipe => recipe.Partner is not null).ToArray();
+            BeginChoiceSearch(saved.Length);
             foreach (var choice in (ReadOnlySpan<PartnerLookChoice>)[PartnerLookChoice.OtherGender, PartnerLookChoice.Actor, PartnerLookChoice.Target])
                 if ((choice != PartnerLookChoice.Target || targetLook is not null)
                     && ImGui.Selectable(PartnerLookLabel(choice, null), choice == shown) && choice != shown)
                     picked = (choice, null);
-            // Saved looks kept before looks recorded their files cannot dress the partner; saving one again adds them.
-            foreach (var recipe in recipeStore.Recipes.Where(recipe => recipe.Partner is not null))
+            AppearanceRecipe? last = null;
+            foreach (var recipe in saved)
             {
+                if (!ChoiceShows(recipe.Name))
+                    continue;
+                last = recipe;
                 var current = shown == PartnerLookChoice.Saved && shownId == recipe.Id;
                 ImGui.PushID(recipe.Id);
                 if (ImGui.Selectable(recipe.Name, current) && !current)
                     picked = (PartnerLookChoice.Saved, recipe.Id);
                 ImGui.PopID();
+            }
+            if (ChoiceEntered && last is not null)
+            {
+                if (shown != PartnerLookChoice.Saved || shownId != last.Id)
+                    picked = (PartnerLookChoice.Saved, last.Id);
+                ImGui.CloseCurrentPopup();
             }
             ImGui.EndCombo();
         }
@@ -264,11 +276,23 @@ internal sealed partial class SorchaWindow
         if (ImGui.BeginCombo("##SorchaPartnerEmote", Label(source, current)))
         {
             CloseOnEscape();
+            BeginChoiceSearch(choices.Length);
+            (ModChoice Mod, EmoteMotion Emote, bool Selected)? last = null;
             foreach (var choice in choices)
             {
+                var label = Label(choice.Mod, choice.Emote);
+                if (!ChoiceShows(label))
+                    continue;
                 var selected = choice.Emote.Loop == current.Loop && IsSelectedMod(choice.Mod.Directory, source.Directory);
-                if (ImGui.Selectable($"{Label(choice.Mod, choice.Emote)}##{choice.Mod.Directory}/{choice.Emote.Loop}", selected) && !selected)
+                last = (choice.Mod, choice.Emote, selected);
+                if (ImGui.Selectable($"{label}##{choice.Mod.Directory}/{choice.Emote.Loop}", selected) && !selected)
                     picked = choice;
+            }
+            if (ChoiceEntered && last is { } only)
+            {
+                if (!only.Selected)
+                    picked = (only.Mod, only.Emote);
+                ImGui.CloseCurrentPopup();
             }
             ImGui.EndCombo();
         }
@@ -296,9 +320,22 @@ internal sealed partial class SorchaWindow
             if (ImGui.BeginCombo("##SorchaPartnerPart", current ?? "Default"))
             {
                 CloseOnEscape();
+                BeginChoiceSearch(group.Options.Length);
+                string? last = null;
                 foreach (var option in group.Options)
+                {
+                    if (!ChoiceShows(option.Name))
+                        continue;
+                    last = option.Name;
                     if (ImGui.Selectable(option.Name, option.Name == current) && option.Name != current)
                         picked = option.Name;
+                }
+                if (ChoiceEntered && last is not null)
+                {
+                    if (last != current)
+                        picked = last;
+                    ImGui.CloseCurrentPopup();
+                }
                 ImGui.EndCombo();
             }
             ImGui.PopID();

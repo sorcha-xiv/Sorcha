@@ -14,8 +14,8 @@ namespace Sorcha;
 internal sealed partial class SorchaWindow
 {
     // The slider being dragged and the value under the pointer. While held, the slider shows that value rather than the
-    // one applied: a size past 100 lands on the nearest Glamourer step (SizeBoost.Native), which can read one or two
-    // over, and a slider shown at the applied value would move under a still pointer and preview again every frame.
+    // one applied: after a refused change a slider shown at the applied value would move under a still pointer and
+    // preview again every frame.
     private string? draggedSlider;
     private int? heldSliderValue;
 

@@ -9,8 +9,11 @@ namespace Sorcha;
 // (PenumbraPreview.ActiveLayers), Undo and Undo every change go back to it as saved, and the footer offers Save to <look>, which
 // saves over it (RecipeStore.Update), beside Save as new look. Saved looks' Edit wears a look and opens the parts.
 // The worn look on the character stays as saved until a save, so Exit, wearing another look or taking it off with
-// unsaved changes asks first, in the footer (DrawDiscardPrompt); Escape and /sorcha go through the same question.
+// unsaved changes asks first, in the footer (DrawDiscardPrompt); Escape and /sorcha go through the same question. A new
+// look asks the same way, since nothing else keeps it once the studio closes.
 // Keep this look and Save as new look ask for the new look's name first, also in the footer (DrawLookNamePrompt).
+// Ctrl+S presses the footer's main button, or the name prompt's Save; a text field does not stop it, since Ctrl+S edits
+// no text.
 internal sealed partial class SorchaWindow
 {
     // What runs once the player agrees to drop the edited look's changes; null while no question is asked.
@@ -30,17 +33,22 @@ internal sealed partial class SorchaWindow
     private bool HasLookToKeep
         => glamourer.HasLookChanges || (preview.IsActive && !SameLayers(preview.ActiveLayers, preview.WornLayers)) || butt.Shown != butt.Worn;
 
-    // Runs then at once, or asks first when it would drop changes to the edited look.
+    // Runs then at once, or asks first when it would drop the studio's look: changes to the edited look, or a new look.
     private void ConfirmDiscard(Action then)
     {
-        if (EditedLook is not null && HasLookToKeep && !closeRequested)
+        if (HasLookToKeep && !closeRequested)
             discardThen = then;
         else
             then();
     }
 
-    // Exit, Escape and /sorcha; tests and Keep this look close through Close directly.
-    private void RequestExit() => ConfirmDiscard(Close);
+    // Exit, Escape and /sorcha; tests close through Close directly. Leaving on purpose drops the
+    // unsaved look (SorchaWindow.Draft.cs); a close the player did not ask for, such as GPose ending, keeps it.
+    private void RequestExit() => ConfirmDiscard(() =>
+    {
+        ForgetDraft();
+        Close();
+    });
 
     // The prompt's two buttons; /sorcha test edit answers through the same call.
     private void AnswerDiscard(bool discard)
@@ -82,6 +90,8 @@ internal sealed partial class SorchaWindow
             DrawDiscardPrompt();
         else if (newLookName is not null)
             DrawLookNamePrompt();
+        else if (DraftOffer is not null)
+            DrawDraftPrompt();
         else
             DrawFooterActions();
     }
@@ -125,10 +135,11 @@ internal sealed partial class SorchaWindow
                 newLabel = "Save as new";
             keepWidth -= FitWidth(newLabel) + spacing;
         }
-        ImGui.BeginDisabled(busy || !changed && !refresh);
+        var canKeep = !busy && (changed || refresh);
+        ImGui.BeginDisabled(!canKeep);
         var keepLabel = RecipeBusy ? "Saving..."
             : FitText(edited is not null ? $"Save to {edited.Name}" : "Keep this look", keepWidth - 2f * ImGui.GetStyle().FramePadding.X);
-        if (PrimaryButton($"{keepLabel}###Keep", ButtonHeight.Action, keepWidth))
+        if (PrimaryButton($"{keepLabel}###Keep", ButtonHeight.Action, keepWidth) || canKeep && SaveShortcutPressed())
         {
             if (edited is null)
                 AskLookName();
@@ -137,7 +148,7 @@ internal sealed partial class SorchaWindow
         }
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip(changed ? "Save, wear and close"
+            ImGui.SetTooltip(changed ? "Save and wear (Ctrl+S)"
                 : refresh ? "Save again so its partner shows your body mod"
                 : edited is null ? "Preview a change first" : "Change something first");
         if (edited is not null)
@@ -165,22 +176,35 @@ internal sealed partial class SorchaWindow
     // answers Keep editing.
     private void DrawDiscardPrompt()
     {
+        var question = EditedLook is { } edited ? $"Discard changes to {edited.Name}?" : "Discard this look?";
+        if (DrawFooterQuestion(question, "Discard", "Keep editing") is { } keep)
+            AnswerDiscard(!keep);
+    }
+
+    // A question on the footer's single row, its answers on the right: true for the primary answer, false for the
+    // secondary one, null while unanswered.
+    private static bool? DrawFooterQuestion(string question, string secondary, string primary, bool primaryEnabled = true)
+    {
         var top = ImGui.GetCursorPosY();
         var spacing = ImGui.GetStyle().ItemSpacing.X;
-        var discardWidth = FitWidth("Discard");
-        var keepWidth = FitWidth("Keep editing");
-        var buttonsX = ImGui.GetContentRegionMax().X - discardWidth - spacing - keepWidth;
+        var secondaryWidth = FitWidth(secondary);
+        var primaryWidth = FitWidth(primary);
+        var buttonsX = ImGui.GetContentRegionMax().X - secondaryWidth - spacing - primaryWidth;
         ImGui.SetCursorPosY(top + (HeightOf(ButtonHeight.Action) - ImGui.GetTextLineHeight()) / 2f);
-        ImGui.TextUnformatted(FitText($"Discard changes to {EditedLook?.Name ?? "this look"}?", buttonsX - ImGui.GetCursorPosX() - spacing));
+        ImGui.TextUnformatted(FitText(question, buttonsX - ImGui.GetCursorPosX() - spacing));
         ImGui.SameLine();
         ImGui.SetCursorPos(new Vector2(buttonsX, top));
-        if (SecondaryButton("Discard", ButtonHeight.Action, discardWidth))
-            AnswerDiscard(true);
+        bool? answer = null;
+        if (SecondaryButton(secondary, ButtonHeight.Action, secondaryWidth))
+            answer = false;
         ImGui.SameLine();
         // SameLine would put it at the question's height, the line's first item.
         ImGui.SetCursorPosY(top);
-        if (PrimaryButton("Keep editing", ButtonHeight.Action, keepWidth))
-            AnswerDiscard(false);
+        ImGui.BeginDisabled(!primaryEnabled);
+        if (PrimaryButton(primary, ButtonHeight.Action, primaryWidth))
+            answer = true;
+        ImGui.EndDisabled();
+        return answer;
     }
 
     // Keep this look and Save as new look: the footer asks for the name, filled in with the one Sorcha would give.
@@ -230,7 +254,11 @@ internal sealed partial class SorchaWindow
         ImGui.SetCursorPosY(top);
         if (SecondaryButton("Cancel", ButtonHeight.Action, cancelWidth) || cancelled)
             newLookName = null;
-        else if (saved || entered && !busy)
+        else if (saved || (entered || SaveShortcutPressed()) && !busy)
             SaveNamedLook();
     }
+
+    // Only on the press itself, so holding the keys saves once.
+    private static bool SaveShortcutPressed()
+        => ImGui.GetIO().KeyCtrl && ImGui.IsKeyPressed(ImGuiKey.S, false);
 }

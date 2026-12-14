@@ -407,7 +407,7 @@ internal sealed partial class SorchaWindow
             scale, pictures.Length);
 
         ImGui.Spacing();
-        DrawOnlineActions(entry, state, site);
+        DrawOnlineActions(entry, state, site, view?.Details);
         if (state.Installed is { } installedMod)
             DrawRequirement(installedMod);
 
@@ -499,8 +499,9 @@ internal sealed partial class SorchaWindow
 
     // One row: the main action filling it, and an icon that opens the mod's page in the player's own browser (the page
     // is on the source's own host; OnlineCatalog refuses any other). A mod with no main action gets the page as a
-    // button.
-    private void DrawOnlineActions(OnlineEntry entry, OnlineState state, string site)
+    // button. With an XMA page's details, the main action also gets the mods its description calls required
+    // (SorchaWindow.RequiredMods.cs).
+    private void DrawOnlineActions(OnlineEntry entry, OnlineState state, string site, XmaSearch.Details? details)
     {
         var label =
             state.Progress is { } progress ? $"{TryoutStageText} {progress * 100:0}%"
@@ -517,7 +518,9 @@ internal sealed partial class SorchaWindow
         }
         ImGui.BeginDisabled(state.Progress is not null || (IsPoseCard(entry) ? poseFetch is not null : tryout is not null && state.Installed is null));
         if (PrimaryButton(label, ButtonHeight.Row, ImGui.GetContentRegionAvail().X - HeightOf(ButtonHeight.Row) - ImGui.GetStyle().ItemSpacing.X))
-            RunOnlineAction(entry);
+            RunOnlineActionWithRequired(entry, state.Installed is null ? details : null);
+        if (state.Installed is null)
+            DrawRequiredTooltip(entry, details);
         ImGui.EndDisabled();
         ImGui.SameLine();
         if (IconButton(FontAwesomeIcon.ExternalLinkAlt, $"Open on {site}"))
