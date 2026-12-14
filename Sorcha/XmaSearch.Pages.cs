@@ -7,7 +7,7 @@ namespace Sorcha;
 // XMA's JSON answers (search pages and mod pages) read into cards, details and files; pure, with SelfCheck cases.
 internal sealed partial class XmaSearch
 {
-    // Whether a mod page (IsModPage) is marked NSFW.
+    // Whether a validated mod page is marked NSFW.
     internal static bool IsNsfwPage(string json)
     {
         using var document = JsonDocument.Parse(json);
@@ -56,7 +56,7 @@ internal sealed partial class XmaSearch
 
     // A mod page (/modid/<id>?json=true) as a card with its file, or null when it is not a one-click shown mod (Hidden)
     // under a Sorcha part: XMA must host a file of this mod in a package format Sorcha installs, or the page must link
-    // to the mod on Heliosphere, or elsewhere is the file a Mega, Drive or Patreon link on the page holds
+    // to the mod on Heliosphere, or elsewhere is the file a supported external link on the page holds
     // (ReadLinkedModAsync). A pose's file is a .pose or .cmp or an archive of them; Heliosphere only builds modpacks, so a
     // pose is never read from there.
     internal static OnlineMod? ReadMod(string json, bool nsfw = false, OnlineFile? elsewhere = null)
@@ -75,24 +75,6 @@ internal sealed partial class XmaSearch
         catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {
             return null;
-        }
-    }
-
-    // Whether the answer is this mod's own page with the fields every card needs.
-    internal static bool IsModPage(string json, string id)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(json);
-            return document.RootElement.ValueKind == JsonValueKind.Object
-                && document.RootElement.TryGetProperty("mod", out var mod) && mod.ValueKind == JsonValueKind.Object
-                && IdText(mod) == id
-                && mod.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String
-                && mod.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.Number;
-        }
-        catch (JsonException)
-        {
-            return false;
         }
     }
 
@@ -195,27 +177,20 @@ internal sealed partial class XmaSearch
         return OnlineCatalog.IsBareFileName(fileName) ? new OnlineFile(fileName, 0, string.Empty, found.PageUrl) : null;
     }
 
-    // A mod page that ReadMod finds no file for but whose download links (primary first) include a Mega, Google Drive or
-    // Patreon post link: the mod with what the first such link holds (MegaClient.ChooseAsync: one API call;
-    // DriveClient.ChooseAsync: a folder listing and one probe of the chosen file; PatreonClient.ChooseAsync: one read of
-    // the post), named as the host names the file, or the mod's name as a .zip for a folder's or post's modpacks packed
-    // into a bundle. Null when the page has no such link, the mod would not be shown anyway (the host is then not asked),
-    // or the link holds nothing Sorcha installs (a members-only post included). Throws what LinkedFiles.IsReadFailure
-    // accepts when the host does not answer.
+    // When ReadMod finds no file, take a Mega, Drive or public Patreon download, or a Mega file
+    // attached to a public Trello card. Keep the host's filename unless bundling several modpacks.
+    // A missing file returns null. A failed read throws so it never becomes a cached exclusion.
     internal static async Task<OnlineMod?> ReadLinkedModAsync(string json, bool nsfw, MegaClient mega, DriveClient drive, PatreonClient patreon,
         CancellationToken cancellation)
     {
-        var url = LinkedOf(json);
-        var onMega = url is null ? null : MegaLink.Parse(url);
-        var onDrive = url is null || onMega is not null ? null : DriveLink.Parse(url);
-        var onPatreon = url is null || onMega is not null || onDrive is not null ? null : PatreonLink.Parse(url);
-        var address = onMega?.Address ?? onDrive?.Address ?? onPatreon?.Address;
-        // The card first with a stand-in file, so a mod that would not be shown costs no request to the host.
-        if (address is null || ReadMod(json, nsfw, new OnlineFile("linked.pmp", 0, string.Empty, address)) is not { } mod)
+        // Check visibility before contacting any host. Only the selected file becomes a package URL.
+        if (LinkedOf(json) is not { } url || ReadMod(json, nsfw, OnlineFile.Pending) is not { } mod)
             return null;
-        var pick = onMega is not null ? await mega.ChooseAsync(onMega, cancellation).ConfigureAwait(false)
-            : onDrive is not null ? await drive.ChooseAsync(onDrive, cancellation).ConfigureAwait(false)
-            : await patreon.ChooseAsync(onPatreon!, cancellation).ConfigureAwait(false);
+        var pick = MegaLink.Parse(url) is { } onMega ? await mega.ChooseAsync(onMega, cancellation).ConfigureAwait(false)
+            : DriveLink.Parse(url) is { } onDrive ? await drive.ChooseAsync(onDrive, cancellation).ConfigureAwait(false)
+            : PatreonLink.Parse(url) is { } onPatreon ? await patreon.ChooseAsync(onPatreon, cancellation).ConfigureAwait(false)
+            : TrelloCard.Parse(url) is { } card ? await mega.ChooseAsync(card, cancellation).ConfigureAwait(false)
+            : null;
         if (pick is null)
             return null;
         var name = pick.IsBundle ? SafeFileName(mod.Name).TrimEnd('.', ' ') + ".zip" : SafeFileName(pick.Name);
@@ -228,17 +203,24 @@ internal sealed partial class XmaSearch
     private static (string Site, string NotAnswering) LinkedSiteOf(string url)
         => DriveLink.Parse(url) is not null ? (DriveLink.Name, DriveClient.NotAnswering)
             : PatreonLink.Parse(url) is not null ? (PatreonLink.Name, PatreonClient.NotAnswering)
+            : TrelloCard.Parse(url) is not null ? ("Trello or Mega", TrelloCard.NotAnswering)
             : (MegaLink.Name, MegaClient.NotAnswering);
 
-    // The first Mega, Google Drive or Patreon post link among a page's download links (the primary download, then the
-    // others in order).
+    // Prefer direct links in page order. A Trello card requires another read to identify the actual file.
     internal static string? LinkedOf(string json)
     {
         try
         {
             using var document = JsonDocument.Parse(json);
-            return Links(document.RootElement.GetProperty("mod"), uploadsOnly: false)
-                .FirstOrDefault(link => MegaLink.Parse(link) is not null || DriveLink.Parse(link) is not null || PatreonLink.Parse(link) is not null);
+            string? card = null;
+            foreach (var link in Links(document.RootElement.GetProperty("mod"), uploadsOnly: false))
+            {
+                if (MegaLink.Parse(link) is not null || DriveLink.Parse(link) is not null || PatreonLink.Parse(link) is not null)
+                    return link;
+                if (card is null && TrelloCard.Parse(link) is not null)
+                    card = link;
+            }
+            return card;
         }
         catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException)
         {
@@ -301,6 +283,9 @@ internal sealed partial class XmaSearch
                 return ModCategory.Minions;
             case MountType:
                 return ModCategory.Mounts;
+            // Shared looks can include skill effects without a corresponding studio part.
+            case VfxType:
+                return ModCategory.Other;
             case AnimationType:
                 return ModCategory.Emotes;
             case PoseType:
@@ -321,6 +306,7 @@ internal sealed partial class XmaSearch
             12 => "Character Scaling",
             MinionType => "Minion",
             MountType => "Mount",
+            VfxType => "VFX",
             AnimationType => "Animation",
             PoseType => "Pose",
             _ => "Other",

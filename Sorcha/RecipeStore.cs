@@ -16,10 +16,16 @@ internal sealed record RecipeLayer(
 // shows the look's body mod; false for looks kept before that step and for copies of a character (PartnerLook.ToSaved).
 internal sealed record LookFiles(Dictionary<string, string> Files, string Meta, bool WithBody = false);
 
+// The share of a partner look's character when it was copied (SharedLook) and the game paths the copy itself held, so a
+// later session can plan the share against the library again: the copy's files still win and mods installed since fill
+// in the rest (SharedTarget.ForSaved). Untrusted like any received share, so read only through SharedLook.IsSane.
+internal sealed record SavedShare(SharedLook Look, string[] CopyPaths);
+
 // Looks saved by older builds may also hold bodyScalePercent, a removed GPose-only Body scale. Reading skips the field,
 // so those looks still load. ButtPercent (ButtSize.cs) is missing from older looks, which read as 100; Partner is missing
 // from older looks, which cannot dress the partner until saved again. A partner look (PartnerOnly) is a
-// copied character saved for the partner (often a friend's): it has no layers and is never worn on the player.
+// copied character saved for the partner (often a friend's): it has no layers and is never worn on the player. Share is
+// kept only on a partner look whose character shared its look, and is missing from partner looks saved before.
 internal sealed record AppearanceRecipe(
     int SchemaVersion,
     string Id,
@@ -28,7 +34,8 @@ internal sealed record AppearanceRecipe(
     RecipeLayer[] Layers,
     int ButtPercent = ButtSize.Default,
     LookFiles? Partner = null,
-    bool PartnerOnly = false);
+    bool PartnerOnly = false,
+    SavedShare? Share = null);
 
 // The recipe worn on the player's real character and the Penumbra collection it was worn through. The collection id
 // (not a character name) decides whether a later login is the same character, so it can be worn again.
@@ -280,6 +287,9 @@ internal sealed partial class RecipeStore
             throw new InvalidDataException("The look's partner files are invalid.");
         if (recipe.PartnerOnly && (recipe.Partner is null || recipe.Layers.Length > 0))
             throw new InvalidDataException("A partner look must hold its files and no mod layers.");
+        if (recipe.Share is { } share && (!recipe.PartnerOnly || share.Look is not { } look || !SharedLook.IsSane(look)
+            || share.CopyPaths is not { Length: <= MaximumPartnerFiles } || share.CopyPaths.Any(path => path is not { Length: > 0 and <= 1024 })))
+            throw new InvalidDataException("The partner look's share is invalid.");
 
         foreach (var layer in recipe.Layers)
         {

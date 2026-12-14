@@ -115,7 +115,7 @@ public sealed class Plugin : IDalamudPlugin
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
             HelpMessage = PluginInterface.IsDev
-                ? "Open Sorcha, wear a saved look (wear <look name>), take off a worn look (takeoff), share your looks with sync pairs (share on|off) or read your target's (share check), restore the native UI, or run doctor and live tests."
+                ? "Open Sorcha, wear a saved look (wear <look name>), take off a worn look (takeoff), share your looks with sync pairs (share on|off) or read your target's (share check), restore the native UI, run doctor and live tests, or report frame costs (audit)."
                 : "Open Sorcha, wear a saved look (wear <look name>), take off a worn look (takeoff), share your looks with sync pairs (share on|off) or read your target's (share check), restore the native UI, or check its dependencies (doctor).",
         });
 
@@ -190,13 +190,16 @@ public sealed class Plugin : IDalamudPlugin
             case "share check":
                 window.CheckTargetShare();
                 break;
+            case "audit" when PluginInterface.IsDev:
+                window.ReportAudit();
+                break;
             case "restore ui":
                 ChatGui.Print(brio.ShowNativeUi()
                     ? "[Sorcha] Native UI restored."
                     : "[Sorcha] Native UI restoration failed.");
                 break;
             default:
-                var testCommands = PluginInterface.IsDev ? string.Concat(tests.Select(test => $", /sorcha test {test.Name}")) : string.Empty;
+                var testCommands = PluginInterface.IsDev ? string.Concat(tests.Select(test => $", /sorcha test {test.Name}")) + ", /sorcha audit" : string.Empty;
                 ChatGui.Print($"[Sorcha] Use /sorcha, /sorcha wear <look name>, /sorcha takeoff, /sorcha share on|off|check, /sorcha doctor{testCommands}, or /sorcha restore ui.");
                 break;
         }

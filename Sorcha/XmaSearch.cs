@@ -17,7 +17,7 @@ namespace Sorcha;
 // 930). It is not proof of a hosted file either: mod 126951, whose only download is its Heliosphere page, counted
 // 18,897; its card is one click once its page is read. A mod nobody downloaded from XMA may still be one click through
 // a link on its page: Heliosphere, which builds its package (HeliosphereLink), or a Mega or Google Drive file or folder
-// or a public Patreon post, which Sorcha reads itself (ReadLinkedModAsync). Such a mod shows as a card at once and its
+// (including a Mega file attached to a Trello card) or a public Patreon post. Such a mod shows as a card at once and its
 // page is read behind it (XmaSearch.Feed.cs), so the card becomes one click or opens on XMA, and later sessions leave
 // the latter out like the others. The site's two levels are kept: a card's click opens its details panel (DetailsFor),
 // read from the mod's own page, and that one read also names its file (ResolveAsync, for the card's download icon):
@@ -26,7 +26,7 @@ namespace Sorcha;
 // session whichever comes first. A mod whose page has no such file keeps its card for the session, marked as opening
 // on XMA, and is left out of later sessions until its creator updates it.
 // What reads found is kept on disk under online\xma: files.json (resolved mods in OnlineCatalog's format, named so
-// that OnlineLibrary does not list them on its own), not-one-click-5.json (mods without a one-click file, by version
+// that OnlineLibrary does not list them on its own), not-one-click-6.json (mods without a one-click file, by version
 // time), pictures.json (each opened mod's first page picture with its version time, for the hover preview in later
 // sessions; OnlineLibrary keeps that picture itself under images\, named after its address) and installed-pictures.json
 // (the XMA picture of installed mods that have none, XmaSearch.Installed.cs).
@@ -44,7 +44,7 @@ internal sealed partial class XmaSearch : IDisposable
     internal const string NoHostedFile = "XIV Mod Archive does not host a file Sorcha can install for this mod.";
     // Shown with a Try again button (Retry, RetryDetails).
     internal const string NotAnswering = "XIV Mod Archive did not answer.";
-    // An answer that is not the page asked for (an error body, a layout Sorcha does not know).
+    // An unreadable search response stops the queue. A rejected mod page has its own reason (ModPageProblem).
     internal const string NotUnderstood = "Sorcha could not read XIV Mod Archive's answer.";
     internal const string TextRefused = "XIV Mod Archive did not take this search, so its mods show only without one.";
     // A page XMA answered with no mods at all, told apart from one whose mods were all left out ("none can be installed
@@ -73,12 +73,14 @@ internal sealed partial class XmaSearch : IDisposable
     private const string FilesName = "files.json";
     // Renamed whenever a new kind of mod becomes one click (RetiredStateNames holds the old names), so the mods an old
     // file left out for having no one-click file are looked at again (EnsureLoaded deletes it).
-    private const string StateName = "not-one-click-5.json";
-    private static readonly string[] RetiredStateNames = ["state.json", "skipped.json", "unlisted.json", "left-out.json", "not-one-click.json", "not-one-click-2.json", "not-one-click-3.json", "not-one-click-4.json"];
+    private const string StateName = "not-one-click-6.json";
+    private static readonly string[] RetiredStateNames = ["state.json", "skipped.json", "unlisted.json", "left-out.json", "not-one-click.json", "not-one-click-2.json", "not-one-click-3.json", "not-one-click-4.json", "not-one-click-5.json"];
     // XMA's mod type for tattoos (TypeName), the one type whose loose textures Sorcha installs (TattooBuilder).
+    private const int HairType = 4;
     private const int TattooType = 10;
     private const int MinionType = 7;
     private const int MountType = 8;
+    private const int VfxType = 14;
     private const int AnimationType = 15;
     // Pose files for posing tools (clientHelpers.js "Pose"; 11 is "Legacy Pose", which its search no longer offers).
     private const int PoseType = 13;
@@ -137,7 +139,8 @@ internal sealed partial class XmaSearch : IDisposable
 
     // One XMA search: the mod types for a part, one race bit of XMA's bitmask (clientHelpers.js; OnlineCatalog.Races
     // holds the same names in the same order) or 0 for any race, a gender (0 any, 1 male, 2 female), the search text,
-    // one of Sorts' keys and a body mod's tag (BodyMods; empty for any). Any race sends races=511, every bit (a mod tagged
+    // one of Sorts' keys (rank for a shared mod's lookup, XmaSearch.Shared.cs) and a body mod's tag (BodyMods; empty
+    // for any). Any race sends races=511, every bit (a mod tagged
     // for any one race matches it): a signed-in search without races gets the account's Dashboard default
     // (searchSettings.races) instead, while genders=0 is kept as sent. No dt_compat is sent, so XMA's default minimum
     // compatibility applies: only mods marked fully Dawntrail+ compatible (0) or compatible via TexTools (1) are listed,
@@ -256,7 +259,7 @@ internal sealed partial class XmaSearch : IDisposable
     {
         int[] types = part switch
         {
-            ModCategory.Hair => [4],
+            ModCategory.Hair => [HairType],
             ModCatalog.FaceParts => [3],
             // Body Replacement (shapes and skins alike) and Character Scaling.
             ModCatalog.BodyParts => [2, 12],
@@ -481,15 +484,16 @@ internal sealed partial class XmaSearch : IDisposable
         }
         catch (Exception exception) when (XmaClient.IsReadFailure(exception) && !cancellation.IsCancellationRequested)
         {
-            log.Warning("Sorcha could not read an XIV Mod Archive mod page ({ErrorType}).", exception.GetType().Name);
-            throw new InvalidDataException(ProblemOf(exception));
+            var reason = ModPageReadProblem(exception);
+            log.Warning("XIV Mod Archive page {Id} failed ({ErrorType}): {Reason}", id, exception.GetType().Name, reason);
+            throw new InvalidDataException(reason);
         }
         // Only this mod's own page may say it has no one-click file: that is kept on disk and leaves the mod out of later
         // sessions, which an error body or a changed layout must never do.
-        if (!IsModPage(json, id))
+        if (ModPageProblem(json, id) is { } problem)
         {
-            log.Warning("Sorcha did not understand an XIV Mod Archive mod page.");
-            throw new InvalidDataException(NotUnderstood);
+            log.Warning("XIV Mod Archive page {Id} rejected: {Reason}", id, problem);
+            throw new InvalidDataException(problem);
         }
         // Not recorded as having no one-click file: the mod is only hidden while NSFW is not shown.
         if (!nsfw && IsNsfwPage(json))
@@ -501,7 +505,7 @@ internal sealed partial class XmaSearch : IDisposable
             {
                 mod = await ReadLinkedModAsync(json, nsfw, client.Mega, client.Drive, client.Patreon, cancellation).ConfigureAwait(false) is { } linked && linked.Id == id ? linked : null;
             }
-            // Not recorded as having no one-click file: Mega, Drive or Patreon may answer next time. The check of other cards
+            // Not recorded as having no one-click file: the external host may answer next time. The check of other cards
             // goes on (CheckAsync), since XMA itself answered.
             catch (Exception exception) when (LinkedFiles.IsReadFailure(exception) && !cancellation.IsCancellationRequested)
             {

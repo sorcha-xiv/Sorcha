@@ -1,36 +1,31 @@
-using System.Text;
-using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Objects.SubKinds;
-using static Sorcha.StudioTheme;
 
 namespace Sorcha;
 
-// Getting the mods of a look the target shares (LookShare): read once at the studio's open, like the target's copied
-// look, and planned against the library (SharedLookPlan). Get <name>'s mods, in Saved looks and Partner options, downloads
-// the mods that have a one-click page, then those found on XIV Mod Archive by name (XmaSearch.IdForName), one at a time
-// through the tryout path in its install-only mode: each is filed under "Sorcha tryouts" and recorded in the
-// TryoutLedger, never previewed on the character. A card's own tryout goes first; the queue waits for it. XIV Mod
-// Archive is read through XmaSearch, so its pacing applies. The queue keeps its original target through studio exits
-// and ends on completion or plugin unload. The installed mods dress the partner (SorchaWindow.SharedDressing.cs).
+// Saving or updating a partner look from a target that shares its look requests its missing mods, and so does a saved
+// look's Get missing mods (SorchaWindow.PartnerLookRows.cs). Requests keep their original target through studio exits.
+// Each waits for the previous copy's refresh and Penumbra's page links before planning. One-click pages first, then name
+// lookups, all through the regular paced, install-only tryout path. A saved partner look that kept its share, picked in a
+// later session, is planned again without downloads, so mods installed since fill it in.
 internal sealed partial class SorchaWindow
 {
-    private sealed class SharedDownload(SharedTarget target, SharedModStep[] steps, string bodyMod)
-    {
-        public SharedTarget Target { get; } = target;
-        public string BodyMod { get; } = bodyMod;
-        public SharedModStep[] Steps { get; } = steps;
-        // The step being fetched; Steps.Length once every step is done.
-        public int Next { get; set; }
-        public Task<OnlineEntry>? Resolving { get; set; }
-        public bool Installing { get; set; }
-        public int Installed { get; set; }
-        public List<string> Problems { get; } = [];
-    }
-
+    // Download: false only for a saved look's refresh without downloads (RequestSavedShare).
+    private readonly Queue<(SharedTarget Target, string BodyMod, bool Download)> sharedRequests = new();
     private SharedTarget studioTarget = new(null, null);
     private SharedDownload? sharedDownload;
     private SharedTarget? pendingSharedRefresh;
-    private bool SharedDownloadBusy => sharedDownload is not null || pendingSharedRefresh is not null;
+    private bool SharedDownloadBusy => sharedRequests.Count > 0 || sharedDownload is not null || pendingSharedRefresh is not null;
+
+    // Whether a request or the running download is for this saved look; download: only one that downloads counts.
+    private bool SharedQueued(string id, bool download)
+    {
+        if (sharedDownload?.Target.MatchesSaved(id) == true)
+            return true;
+        foreach (var request in sharedRequests)
+            if (request.Target.MatchesSaved(id) && (request.Download || !download))
+                return true;
+        return false;
+    }
 
     // At the studio's open, beside CopyTargetLook.
     private void ReadTargetShare()
@@ -41,55 +36,71 @@ internal sealed partial class SorchaWindow
         studioTarget = new SharedTarget(targetLook, share);
     }
 
-    private void DrawGetSharedMods()
+    // The target's copy was just saved or updated as a partner look: get the mods its share lists that are missing.
+    private void RequestSharedMods()
     {
-        var ready = !preview.ReadingModFiles;
-        if (studioTarget.PlanFor(preview.Mods) is not { } plan)
+        if (studioTarget.HasShare && !ReferenceEquals(sharedDownload?.Target, studioTarget)
+            && !sharedRequests.Any(request => ReferenceEquals(request.Target, studioTarget)))
+            sharedRequests.Enqueue((studioTarget, CharacterBodyMod, true));
+    }
+
+    // A saved partner look that kept its character's share: the share is planned against the library again
+    // (SharedTarget.ForSaved) and the look and partners wearing it get what it resolves now. download: its missing mods
+    // are downloaded too (Get missing mods); a pick only fills in what is installed. The look saved from this session's
+    // target is that target, whose copy already gets what is installed (SorchaWindow.SharedDressing.cs).
+    private void RequestSavedShare(string id, bool download)
+    {
+        if (SharedQueued(id, download))
             return;
-        var label = sharedDownload is { } download
-            ? $"Getting {download.Target.Copy?.Name ?? "a partner"}'s mods ({Math.Min(download.Next + 1, download.Steps.Length)}/{download.Steps.Length})###shared-mods"
-            : $"Get {targetLook?.Name ?? "your target"}'s mods###shared-mods";
-        ImGui.BeginDisabled(SharedDownloadBusy || !ready || plan.Downloads.Length == 0 || !CanEdit);
-        if (SecondaryButton(label, ButtonHeight.Row))
-            StartSharedDownload(plan);
-        ImGui.EndDisabled();
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip(sharedDownload is { } running && !ReferenceEquals(running.Target, studioTarget)
-                ? "The previous look is still downloading. You can get this one when it finishes."
-                : ready ? SharedPlanText(plan) : "Waiting for the installed mods' page links.");
+        if (studioTarget.MatchesSaved(id))
+        {
+            if (download)
+                RequestSharedMods();
+            return;
+        }
+        if (recipeStore.Recipes.FirstOrDefault(recipe => recipe.Id == id) is not { Share: not null } recipe
+            || SlowStep.Measure(log, "Read a saved look's share", () => SharedTarget.ForSaved(recipe)) is not { } target)
+            return;
+        target.KeepFrom(savedTargets.GetValueOrDefault(id));
+        savedTargets[id] = target;
+        sharedRequests.Enqueue((target, CharacterBodyMod, download));
     }
 
-    private static string SharedPlanText(SharedLookPlan plan)
+    private void StartNextSharedDownload()
     {
-        var text = new StringBuilder($"{plan.Installed} of the {plan.Steps.Length} mods they share are installed.");
-        if (plan.Downloads.Length > plan.ByName)
-            text.Append($"\n{plan.Downloads.Length - plan.ByName} can be downloaded from their page.");
-        if (plan.ByName > 0)
-            text.Append($"\n{plan.ByName} have no page Sorcha can download from (").AppendJoin(", ", ReasonText(plan, SharedModRoute.XmaByName))
-                .Append("). Sorcha looks each up on XIV Mod Archive by name and downloads it when one mod has that exact title.");
-        if (plan.Unavailable > 0)
-            text.Append($"\n{plan.Unavailable} have neither a page nor a name to search for.");
-        if (plan.Downloads.Length > 0)
-            text.Append($"\nDownloads go one at a time into {TryoutFolder}.");
-        return text.Append("\nDownloads continue after you close the studio and update the partner look you save in this session.").ToString();
-    }
-
-    private static IEnumerable<string> ReasonText(SharedLookPlan plan, SharedModRoute route)
-        => plan.ByReason(route).Select(group => $"{group.Count} {group.Reason}");
-
-    private void StartSharedDownload(SharedLookPlan plan)
-    {
-        sharedDownload = new SharedDownload(studioTarget, plan.Downloads, CharacterBodyMod);
-        Trace("shared.download.start", true,
-            $"Getting {plan.Downloads.Length} mods of a shared look of {plan.Steps.Length} ({plan.Installed} installed, {plan.ByName} searched by name, {plan.Unavailable} out of reach).");
+        if (sharedRequests.Count == 0 || pendingSharedRefresh is not null || preview.ReadingModFiles)
+            return;
+        var request = sharedRequests.Dequeue();
+        if (!preview.IsReady)
+        {
+            if (ReferenceEquals(request.Target, studioTarget))
+                SetAction("Penumbra is unavailable. Try getting the shared mods again.", false);
+        }
+        else if (request.Target.PlanFor(preview.Mods) is { } plan)
+        {
+            if (request.Download && plan.Downloads.Length > 0)
+            {
+                sharedDownload = new SharedDownload(request.Target, plan.Downloads, request.BodyMod);
+                Trace("shared.download.start", true,
+                    $"Getting {plan.Downloads.Length} mods of a shared look of {plan.Steps.Length} ({plan.Installed} installed, {plan.ByName} searched by name, {plan.Unavailable} out of reach).");
+                return;
+            }
+            // An early save can still be waiting on the files of mods that were already installed, and a saved look on
+            // mods installed since it was saved.
+            QueueSharedRefresh(request.Target);
+        }
+        if (!isOpen || closeAppearanceRestored)
+            EndStudioBrowsing();
     }
 
     // Runs on the framework thread after AdvanceTryout, including while the studio is closed.
     private void AdvanceSharedDownload()
     {
+        if (sharedDownload is null)
+            StartNextSharedDownload();
         if (sharedDownload is not { Installing: false } download || tryout is not null)
             return;
-        if (download.Next >= download.Steps.Length)
+        if (download.Finished)
         {
             FinishSharedDownload(download);
             return;
@@ -98,7 +109,7 @@ internal sealed partial class SorchaWindow
         if (download.Resolving is null)
         {
             // Null while XIV Mod Archive's sign-in check runs; asked again next frame.
-            download.Resolving = ResolveSharedAsync(step);
+            download.Resolving = ResolveSharedAsync(step, download.CurrentTitle);
             return;
         }
         if (!download.Resolving.IsCompleted)
@@ -108,44 +119,63 @@ internal sealed partial class SorchaWindow
         if (!resolving.IsCompletedSuccessfully)
         {
             EndSharedStep(download, resolving.Exception?.GetBaseException() is InvalidDataException problem
-                ? problem.Message : $"{OnlineCatalog.DisplayText(step.Mod.Name)} could not be read.");
+                ? problem.Message : $"{download.CurrentTitle} could not be read.");
             return;
         }
-        // A name can lead to an XIV Mod Archive mod installed under another name.
-        if (step.Route == SharedModRoute.XmaByName && preview.Mods.FirstOrDefault(mod => mod.XmaId == resolving.Result.Mod.Id) is { } installed)
+        var entry = resolving.Result;
+        var requiredName = step.RequiredNameFor(entry.Mod);
+        if (requiredName is not null)
+            log.Information("Shared lookup: checking package name for {Key}.", entry.Mod.Key);
+        else if (step.Route == SharedModRoute.XmaByName && preview.Mods.FirstOrDefault(mod => mod.XmaId == entry.Mod.Id) is { } installed)
         {
             SharedModArrived(download, installed);
             return;
         }
         download.Installing = true;
-        StartTryout(resolving.Result, null, finish: new TryoutFinish(download.BodyMod, mod => SharedModArrived(download, mod), message => EndSharedStep(download, message)));
+        StartTryout(entry, null, finish: new TryoutFinish(download.BodyMod, step.Mod.Name, requiredName,
+            mod => SharedModArrived(download, mod), message => EndSharedStep(download, message)));
     }
 
     // A Heliosphere page is built like a recolor's original; an XIV Mod Archive page, given or found by name, is read
     // like a card's click. Null while XIV Mod Archive's sign-in check runs.
-    private Task<OnlineEntry>? ResolveSharedAsync(SharedModStep step)
+    private Task<OnlineEntry>? ResolveSharedAsync(SharedModStep step, string title)
     {
-        var title = OnlineCatalog.DisplayText(step.Mod.Name);
         if (step.Route == SharedModRoute.Heliosphere)
             return HeliosphereLink.Parse(step.Key) is { } link
-                ? Task.FromResult(xmaSearch.OriginalEntry(link) with { Title = title })
+                ? Task.Run(() => xmaSearch.OriginalEntry(link with { Variant = step.Variant }) with { Title = title })
                 : Task.FromException<OnlineEntry>(new InvalidDataException($"{title} has no page Sorcha can download from."));
+        if (step.Route == SharedModRoute.Patreon)
+            return xmaSearch.SharedPost(step.Mod);
         if (!xmaSearch.AccountReady())
             return null;
+        if (step.Route == SharedModRoute.XmaHint)
+        {
+            if (SharedPages.AccessProblem(step.Key, xma.Account.State) is { } problem)
+            {
+                log.Information("Shared XMA lookup: page {Id} unavailable. {Reason}", step.Key, problem);
+                return Task.FromException<OnlineEntry>(new InvalidDataException(problem));
+            }
+            log.Information("Shared XMA lookup: checking known page {Id}.", step.Key);
+        }
         if (step.Route == SharedModRoute.XmaByName)
-            return ResolveByNameAsync(xmaSearch.IdForName(step.Key), title);
+            return ResolveByNameAsync(step.Mod, title);
         return ResolveXmaAsync(step.Key, title);
     }
 
-    private async Task<OnlineEntry> ResolveByNameAsync(Task<string?> search, string title)
-        => await search.ConfigureAwait(false) is { } id ? await ResolveXmaAsync(id, title).ConfigureAwait(false)
-            : throw new InvalidDataException($"{title} is not on XIV Mod Archive under that exact name.");
+    private async Task<OnlineEntry> ResolveByNameAsync(SharedMod mod, string title)
+    {
+        if (await xmaSearch.IdForName(mod).ConfigureAwait(false) is not { } id)
+            throw new InvalidDataException($"No unique match for {title} on XIV Mod Archive.");
+        return await ResolveXmaAsync(id, title).ConfigureAwait(false);
+    }
 
     private async Task<OnlineEntry> ResolveXmaAsync(string id, string title)
     {
         var page = await xmaSearch.PageFor(id).ConfigureAwait(false);
-        return page is { Mod: not null, Card: { } card } ? card
-            : throw new InvalidDataException($"{title} has no file Sorcha can download in one click.");
+        if (page is { Mod: not null, Card: { } card })
+            return card;
+        log.Information("Shared XMA lookup: no supported file on the page.");
+        throw new InvalidDataException($"{title} has no file Sorcha can download in one click.");
     }
 
     private void SharedModArrived(SharedDownload download, ModChoice mod)
@@ -163,35 +193,33 @@ internal sealed partial class SorchaWindow
         if (!ReferenceEquals(sharedDownload, download))
             return;
         var step = download.Steps[download.Next];
-        if (problem is null)
-            download.Installed++;
-        else
-            download.Problems.Add(problem);
         Trace("shared.download.mod", problem is null, $"Shared mod {download.Next + 1} of {download.Steps.Length} ({step.Route}): "
             + (problem is null ? "installed." : "not installed."));
-        download.Installing = false;
-        // XIV Mod Archive not answering ends the queue: the mods left would only ask it again, a second apart.
-        download.Next = problem is XmaSearch.NotAnswering or XmaSearch.NotUnderstood ? download.Steps.Length : download.Next + 1;
+        if (problem is not null)
+            download.Target.Failed(step, problem);
+        download.CompleteStep(problem);
+    }
+
+    private void QueueSharedRefresh(SharedTarget target)
+    {
+        if (target.Copy is not null)
+            pendingSharedRefresh = target;
     }
 
     private void FinishSharedDownload(SharedDownload download)
     {
         sharedDownload = null;
-        if (download.Installed > 0 && download.Target.Copy is not null)
-            pendingSharedRefresh = download.Target;
+        QueueSharedRefresh(download.Target);
         if (!isOpen || closeAppearanceRestored)
             EndStudioBrowsing();
-        var failed = download.Problems.Count;
-        Trace("shared.download.finish", failed == 0, $"{download.Installed} of {download.Steps.Length} shared mods installed" + (failed > 0 ? $", {failed} not." : "."));
-        if (ReferenceEquals(download.Target, studioTarget))
-            SetAction(failed == 0 ? $"{download.Installed} mods installed under {TryoutFolder}."
-                : $"{download.Installed} of {download.Steps.Length} mods installed. {download.Problems[^1]}", failed == 0);
+        // The look's row names what is still missing and why (SorchaWindow.PartnerLookRows.cs).
+        Trace("shared.download.finish", download.LastProblem is null, $"{download.Installed} of {download.Steps.Length} shared mods installed.");
     }
 
     // Stop the list at exit. The queued mod pages, account check and browser share a session until the last install.
     private void EndStudioBrowsing()
     {
-        if (sharedDownload is not null)
+        if (sharedDownload is not null || sharedRequests.Count > 0)
         {
             xmaSearch.StopBrowsing();
             return;

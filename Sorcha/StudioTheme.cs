@@ -5,7 +5,7 @@ using Dalamud.Interface.Utility;
 namespace Sorcha;
 
 // The studio's palette, ImGui style stack, panel placement and the grid its icon rows share; its buttons are in
-// StudioTheme.Buttons.cs and its spacing scale in StudioSpacing.cs.
+// StudioTheme.Buttons.cs, its menus in StudioTheme.Menus.cs and its spacing scale in StudioSpacing.cs.
 internal static partial class StudioTheme
 {
     internal const int ThemeColorCount = 20;

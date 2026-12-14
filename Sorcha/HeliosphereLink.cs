@@ -22,6 +22,17 @@ internal sealed partial record HeliosphereLink(Guid Package)
 
     public string PageUrl => $"https://{Host}/mod/{Encode(Package)}";
 
+    // The plugin names its installs "[HS] Package (Variant)". All variants advertise the same page.
+    public string? Variant { get; init; }
+
+    public static string? SharedVariant(string name)
+    {
+        name = name.Trim();
+        var start = name.LastIndexOf(" (", StringComparison.Ordinal);
+        return name.StartsWith("[HS] ", StringComparison.OrdinalIgnoreCase) && start > 5 && name.EndsWith(')')
+            && name[(start + 2)..^1].Trim() is { Length: > 0 } variant ? variant : null;
+    }
+
     // The mod of a Heliosphere mod page (https on the default port, Heliosphere's own host, /mod/<short id or UUID>
     // with anything after it), else null.
     public static HeliosphereLink? Parse(string url)

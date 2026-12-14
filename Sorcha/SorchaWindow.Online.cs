@@ -109,7 +109,7 @@ internal sealed partial class SorchaWindow
             {
                 changed |= FilterCombo("##SorchaOnlineBodyMod", "Any body mod", BodyMods.Labels, ref onlineBodyMod, width);
                 if (ImGui.IsItemHovered())
-                    ImGui.SetTooltip("Mods tagged for this body mod\nStarts on yours");
+                    ImGui.SetTooltip("Mods tagged for this body mod");
             }
             changed |= FilterCombo("##SorchaOnlineRace", "Any race", OnlineCatalog.Races, ref onlineRace, width);
             if (ImGui.IsItemHovered())
@@ -152,7 +152,7 @@ internal sealed partial class SorchaWindow
                 parts.Add(onlineBodyMod.Length > 0 ? onlineBodyMod : "Any body mod");
             parts.Add(onlineRace.Length > 0 ? onlineRace : "Any race");
             parts.Add(XmaSearch.Sorts[sort].Label);
-            onlineFiltersSummary = $"Filters and order\n\n{string.Join(", ", parts)}";
+            onlineFiltersSummary = $"Filters: {string.Join(", ", parts)}";
         }
         return onlineFiltersSummary;
     }

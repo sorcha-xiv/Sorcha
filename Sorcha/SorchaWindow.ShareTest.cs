@@ -92,7 +92,7 @@ internal sealed partial class SorchaWindow
                 Trace("test.share.read", shared.Mods.Length == lookShare.SharedModCount,
                     $"Reading the character back gives the shared look: {shared.Mods.Length} mods, {shared.Mods.Count(mod => mod.Website.Length > 0)} with a page.");
                 // The player's own share, planned against the player's own library, has nothing to download.
-                var plan = SharedLookPlan.For(shared, preview.Mods.Select(mod => (mod.Directory, mod.Name, mod.XmaId)));
+                var plan = SharedLookPlan.For(shared, preview.Mods);
                 Trace("test.share.plan", plan.Installed == shared.Mods.Length,
                     $"Planned against this library: {plan.Installed} installed, {plan.Downloads.Length} to download, {plan.Unavailable} out of reach.");
                 // Its options as a partner's files. Options of group kinds the layout does not read count as unknown, so

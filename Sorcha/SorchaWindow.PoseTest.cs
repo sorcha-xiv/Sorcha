@@ -49,6 +49,14 @@ internal sealed partial class SorchaWindow
     private Quaternion poseTestOriginalHead;
     private int poseTestLookAtGroups;
     private ulong poseTestLookAtOffSince;
+    // The changes made on the posed actor in the studio, one per settle period, so a failure names the one that moved the
+    // pose; poseTestChange is the last one made.
+    private sealed record PoseTestChange(string Name, Func<bool> Apply);
+
+    private readonly Queue<PoseTestChange> poseTestChanges = new();
+    private string? poseTestChange;
+    private ModChoice? poseTestChin;
+    private ModChoice? poseTestTattoo;
     private Vector3 poseTestPosition;
     private Quaternion poseTestRotation;
     // The GPose camera before the studio opened; Exit must give it back.
@@ -162,41 +170,46 @@ internal sealed partial class SorchaWindow
                 }
                 var heightValue = glamourer.GetValue(height);
                 var defaults = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
-                if (!glamourer.Preview(height, heightValue < height.Maximum ? heightValue + 1 : heightValue - 1)
-                    || !preview.Preview(chin, defaults, brio.Actor)
-                    || !preview.Preview(tattoo, defaults, brio.Actor))
-                {
-                    FailPoseTest("The native or mod previews could not start on the posed actor.");
-                    return;
-                }
-
+                poseTestChin = chin;
+                poseTestTattoo = tattoo;
+                poseTestChange = null;
+                poseTestChanges.Clear();
+                poseTestChanges.Enqueue(new("The height preview", () => glamourer.Preview(height, heightValue < height.Maximum ? heightValue + 1 : heightValue - 1)));
+                poseTestChanges.Enqueue(new("The chin mod preview", () => preview.Preview(chin, defaults, brio.Actor)));
+                poseTestChanges.Enqueue(new("The tattoo mod preview", () => preview.Preview(tattoo, defaults, brio.Actor)));
                 // The player's GPose camera must come back after Exit, so move it as a stage drag does.
-                if (poseTestCamera is null || !brio.OrbitCamera(new Vector2(-200f, 80f), 1920f))
-                {
-                    FailPoseTest("The GPose camera could not be read before the studio or orbited inside it.");
-                    return;
-                }
-
-                // The newest mod lands on top.
-                if (TestPreviewedLayers() is not [var top, var below]
-                    || !IsSelectedMod(top.ModDirectory, tattoo.Directory)
-                    || !IsSelectedMod(below.ModDirectory, chin.Directory))
-                {
-                    FailPoseTest("The mod stack did not put the newest layer on top.");
-                    return;
-                }
-
-                Trace("test.pose.studio", true, "The studio kept the player pose and applied native and stacked mod previews.");
+                poseTestChanges.Enqueue(new("The camera orbit", () => poseTestCamera is not null && brio.OrbitCamera(new Vector2(-200f, 80f), 1920f)));
+                Trace("test.pose.studio", true, "The studio kept the player pose.");
                 poseTestStep = PoseTestStep.WaitingAfterPreviews;
-                poseTestNextFrame = frame + PoseSettleFrames;
+                poseTestNextFrame = frame;
                 break;
 
             case PoseTestStep.WaitingAfterPreviews:
                 if (frame < poseTestNextFrame)
                     return;
-                if (!HoldsTestPose())
+                if (poseTestChange is { } made && !HoldsTestPose())
                 {
-                    FailPoseTest($"A preview redraw unfroze or moved the player's pose ({DescribeTestPose()}).");
+                    FailPoseTest($"{made} unfroze or moved the player's pose ({DescribeTestPose()}).");
+                    return;
+                }
+                if (poseTestChanges.TryDequeue(out var next))
+                {
+                    if (!next.Apply())
+                    {
+                        FailPoseTest($"{next.Name} could not start on the posed actor.");
+                        return;
+                    }
+                    poseTestChange = next.Name;
+                    poseTestNextFrame = frame + PoseSettleFrames;
+                    return;
+                }
+
+                // The newest mod lands on top.
+                if (TestPreviewedLayers() is not [var top, var below]
+                    || !IsSelectedMod(top.ModDirectory, poseTestTattoo!.Directory)
+                    || !IsSelectedMod(below.ModDirectory, poseTestChin!.Directory))
+                {
+                    FailPoseTest("The mod stack did not put the newest layer on top.");
                     return;
                 }
                 // Each mod preview redraws the actor; the new model must show the studio facing.

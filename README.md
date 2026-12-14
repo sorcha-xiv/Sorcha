@@ -54,9 +54,10 @@ Previews exist only in GPose and end when you exit. A worn look uses temporary P
 your own character. Sorcha never edits the saved settings of other plugins or your mod files; it installs mods only
 through Penumbra when you ask, and keeps its own files in its Dalamud configuration folder.
 
-Sorcha goes online only while the studio is open and only for what you browse: XIV Mod Archive, and Heliosphere, Mega,
-Google Drive or Patreon when a mod's page links there. Nothing about your character is sent. Signing in to XIV Mod
-Archive, which shows NSFW mods, is optional and goes through Discord in a window Sorcha opens.
+Sorcha searches XIV Mod Archive when you browse or request missing mods for a shared look. Downloads can continue
+after you close the studio. A mod's page can lead to Heliosphere, Mega, Google Drive or Patreon. For a public Trello
+card, Sorcha checks its attachments for a single Mega file. Nothing about your character is sent. Signing in to XIV
+Mod Archive, which shows NSFW mods, is optional and goes through Discord in a window Sorcha opens.
 
 ## Disclaimer
 

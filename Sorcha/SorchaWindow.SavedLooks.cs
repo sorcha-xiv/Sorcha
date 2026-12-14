@@ -9,14 +9,16 @@ namespace Sorcha;
 // The Saved looks page. Two tabs, shown once there is a partner look or a target to save as one: My looks, the player's
 // own, and Partners, copied characters saved for the studio's partner (SorchaWindow.PartnerLookSave.cs). A partner look
 // is often a friend's face and holds no layers, only the files Penumbra served that character, so it is never worn or
-// edited (RecipeWear.Wear refuses it); its row offers what it is for instead, Use for partner.
+// edited (RecipeWear.Wear refuses it); its row offers what it is for instead, Use for partner, checked while it is the
+// partner's look; its shared mods' download shows under its name, and its menu lists those still missing
+// (SorchaWindow.PartnerLookRows.cs).
 // One row per look: its picture, a grip and its name, which the player drags to reorder the tab (LookOrder.Within keeps
 // the other tab's places), then the row's buttons and a menu icon. A row is as tall as its picture and its line is
 // centered in it. The whole row highlights on hover, since everything on it acts on that look, and keeps a tint while
 // its look is worn or is the partner's. The menu, also opened by a right-click anywhere on the row, holds Rename (the
 // name becomes a text field), Copy macro command (SorchaWindow.WearCommand.cs), Use for partner on an own look that
-// kept its files, and Delete, which asks once more. A look with missing mods shows its name in the warning color with
-// a warning icon; its tooltip names what is missing. Above the tabs, the choice to share looks with sync pairs
+// kept its files, and Delete, which asks once more. An own look with missing mods shows its name in the warning color
+// with a warning icon; its tooltip names what is missing. Above the tabs, the choice to share looks
 // (SorchaWindow.LookSharing.cs).
 internal sealed partial class SorchaWindow
 {
@@ -32,9 +34,8 @@ internal sealed partial class SorchaWindow
     private const int RenameFocusFrames = 10;
     private const string LookMenu = "LookMenu";
     private const string UseForPartnerLabel = "Use for partner";
-    private const string PartnersLookLabel = "Partner's look";
     // The pick lasts until the studio closes, like one under Partner options.
-    private const string UseForPartnerTooltip = "Your partner comes in this look\nin couple emotes and poses";
+    private const string UseForPartnerTooltip = "Your partner wears this look";
 
     private LooksTab looksTab;
     // Split again only when the looks list is replaced (RecipeStore.Recipes, or the order shown during a drag or rename).
@@ -58,12 +59,9 @@ internal sealed partial class SorchaWindow
         var all = shownLooks ?? recipeStore.Recipes;
         var tabs = LookTabsOf(all);
         DrawLookSharing();
-        var partners = (tabs.Partners.Length > 0 || targetLook is not null) && DrawLooksTabs() == LooksTab.Partners;
+        var partners = (tabs.Partners.Length > 0 || targetLook is not null || SharedDownloadBusy) && DrawLooksTabs() == LooksTab.Partners;
         if (partners)
-        {
             DrawSaveTargetLook();
-            DrawGetSharedMods();
-        }
         var looks = partners ? tabs.Partners : tabs.Mine;
         if (looks.Length == 0)
         {
@@ -85,7 +83,7 @@ internal sealed partial class SorchaWindow
         var lift = (lookHeight - rowHeight) / 2f;
         var wearWidth = FitWidth("Take off", "Wear");
         var editWidth = FitWidth("Edit");
-        var useWidth = FitWidth(UseForPartnerLabel, PartnersLookLabel);
+        var useWidth = FitWidth(UseForPartnerLabel) + PickMarkWidth;
         // Right of the name: Edit and Wear or Take off, or Use for partner; then the menu icon.
         var buttonsWidth = (partners ? useWidth : editWidth + spacing + wearWidth) + spacing + rowHeight;
         var commands = WearCommandRowsFor(all);
@@ -98,7 +96,8 @@ internal sealed partial class SorchaWindow
             ImGui.PushID(recipe.Id);
             var worn = wear.WornRecipeId == recipe.Id;
             var active = worn || IsPartnerPick(recipe);
-            var problems = recipeProblems.GetValueOrDefault(recipe.Id) ?? [];
+            // A partner look's missing mods are listed in its menu (SorchaWindow.PartnerLookRows.cs), not warned about.
+            string[] problems = partners ? [] : recipeProblems.GetValueOrDefault(recipe.Id) ?? [];
             var rowStart = ImGui.GetCursorPos();
             var rowWidth = ImGui.GetContentRegionAvail().X;
             var rightClicked = DrawLookRowBackground(new Vector2(rowWidth, lookHeight), active, draggedLookId == recipe.Id);
@@ -198,7 +197,8 @@ internal sealed partial class SorchaWindow
     }
 
     // The picture, grip and name: one invisible button the player drags to move the row. Returns whether it is held.
-    // lineTop is the row's line within the row, where the name is centered.
+    // lineTop: the top of the row's line (its buttons') within the row, where the warning icon is centered. The name is
+    // centered in the row, and with a partner look's download line under it, the two are centered together.
     private bool DrawLookHandle(AppearanceRecipe recipe, Vector2 size, Vector2 picture, float lineTop, bool active, string[] problems)
     {
         var scale = ImGuiHelpers.GlobalScale;
@@ -213,7 +213,10 @@ internal sealed partial class SorchaWindow
 
         var rowHeight = HeightOf(ButtonHeight.Row);
         var inset = StudioSpacing.Inset * scale;
-        var y = start.Y + lineTop + (rowHeight - ImGui.GetFontSize()) / 2f;
+        var font = ImGui.GetFontSize();
+        var line = recipe.PartnerOnly ? SharedRowLine(recipe) : null;
+        var lineGap = StudioSpacing.Tight * scale;
+        var y = start.Y + (size.Y - font - (line is null ? 0f : lineGap + SharedLineHeight(line))) / 2f;
         ImGui.PushFont(UiBuilder.IconFont);
         draw.AddText(new Vector2(start.X + picture.X + inset, y), ImGui.GetColorU32(Muted), IconText(FontAwesomeIcon.GripVertical));
         ImGui.PopFont();
@@ -227,6 +230,8 @@ internal sealed partial class SorchaWindow
         var name = FitText(recipe.Name, right - textX);
         var color = problems.Length > 0 ? ImGui.GetColorU32(Warning) : active ? ImGui.GetColorU32(Success) : ImGui.GetColorU32(ImGuiCol.Text);
         draw.AddText(new Vector2(textX, y), color, name);
+        if (line is not null)
+            DrawSharedLine(draw, line, new Vector2(textX, y + font + lineGap), right - textX);
 
         if (hovered && draggedLookId is null)
         {
@@ -235,7 +240,13 @@ internal sealed partial class SorchaWindow
                 name == recipe.Name ? null : recipe.Name,
                 wear.WornRecipeId == recipe.Id ? "Worn" : null,
                 IsPartnerPick(recipe) ? "Your partner's look" : null,
-                problems.Length > 0 ? $"Missing: {string.Join("; ", problems)}" : null,
+                line?.Tooltip,
+                problems.Length switch
+                {
+                    0 => null,
+                    1 => $"Missing: {problems[0]}",
+                    _ => $"Missing:\n{string.Join("\n", problems)}",
+                },
             }.OfType<string>());
             // ImGui draws an empty tooltip as a bare box over the row.
             if (tooltip.Length > 0)
@@ -267,19 +278,32 @@ internal sealed partial class SorchaWindow
             ImGui.SetTooltip("Wear this look. Sync pairs see it.");
     }
 
-    // A partner look's one action: make it the look the studio's partner comes in. It reads Partner's look, in the worn
-    // color, while it is; a click then goes back to the other gender.
+    // Use for partner's check and the gap after it: the button fits its label with the check, so its width stays.
+    private static float PickMarkWidth => ImGui.GetFontSize() + ImGui.GetStyle().ItemInnerSpacing.X;
+
+    // A partner look's one action: make it the look the studio's partner comes in. Its label stays, centered like any
+    // button's; while it is, the label takes the worn color with a check before it, the two centered together, and a
+    // click goes back to the other gender.
     private void DrawPartnerPickButton(AppearanceRecipe recipe, float width)
     {
         var picked = IsPartnerPick(recipe);
         if (picked)
+        {
             ImGui.PushStyleColor(ImGuiCol.Text, Success);
-        // ### keeps one id while the label changes.
-        var clicked = SecondaryButton($"{(picked ? PartnersLookLabel : UseForPartnerLabel)}###UseForPartner", ButtonHeight.Row, width);
+            // The label at the right of the padding leaves the check exactly PickMarkWidth at its left.
+            ImGui.PushStyleVar(ImGuiStyleVar.ButtonTextAlign, new Vector2(1f, 0.5f));
+        }
+        var clicked = SecondaryButton($"{UseForPartnerLabel}###UseForPartner", ButtonHeight.Row, width);
         if (picked)
+        {
+            ImGui.PopStyleVar();
+            var min = ImGui.GetItemRectMin();
+            var center = new Vector2(min.X + ImGui.GetStyle().FramePadding.X + ImGui.GetFontSize() / 2f, (min.Y + ImGui.GetItemRectMax().Y) / 2f);
+            DrawIconCentered(ImGui.GetWindowDrawList(), FontAwesomeIcon.Check, center, ImGui.GetColorU32(Success));
             ImGui.PopStyleColor();
+        }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(picked ? "Your partner comes in this look.\nClick to undo" : UseForPartnerTooltip);
+            ImGui.SetTooltip(picked ? "Your partner's look. Click to undo." : UseForPartnerTooltip);
         if (clicked)
             TogglePartnerPick(recipe);
     }
@@ -292,20 +316,19 @@ internal sealed partial class SorchaWindow
     private void TogglePartnerPick(AppearanceRecipe look)
     {
         var picked = IsPartnerPick(look);
-        partnerLookChoice = picked ? PartnerLookChoice.OtherGender : PartnerLookChoice.Saved;
-        partnerSavedLookId = picked ? null : look.Id;
+        PickPartnerLook(picked ? PartnerLookChoice.OtherGender : PartnerLookChoice.Saved, picked ? null : look.Id);
     }
 
-    // The row's menu, at the menu icon or the pointer. command: the look's macro command, or null for a partner look.
+    // The row's menu (the menu standard, StudioTheme.Menus.cs), at the menu icon or the pointer. command: the look's
+    // macro command, or null for a partner look.
     private void DrawLookMenu(AppearanceRecipe recipe, bool worn, WearCommandRow? command)
     {
-        if (!ImGui.BeginPopup(LookMenu))
+        if (!BeginMenuPopup(LookMenu))
         {
             if (deleteRecipeId == recipe.Id)
                 deleteRecipeId = null;
             return;
         }
-        CloseOnEscape();
         if (ImGui.Selectable("Rename"))
             StartLookRename(recipe);
         if (command is not null)
@@ -318,9 +341,11 @@ internal sealed partial class SorchaWindow
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip(UseForPartnerTooltip);
         }
-        ImGui.Separator();
+        if (recipe.PartnerOnly)
+            DrawSharedLookMenuItems(recipe);
+        MenuSeparator();
         DrawLookDeleteItem(recipe, worn);
-        ImGui.EndPopup();
+        EndMenuPopup();
     }
 
     // Delete keeps the menu open and asks once more; the worn look cannot be deleted.
@@ -348,6 +373,7 @@ internal sealed partial class SorchaWindow
         ImGui.CloseCurrentPopup();
         if (!QueueRecipeIo(() => recipeStore.Delete(recipe.Id)))
             return;
+        ForgetSharedLook(recipe.Id);
         // A partner would otherwise come as "That saved look is gone." until another pick.
         if (IsPartnerPick(recipe))
             TogglePartnerPick(recipe);

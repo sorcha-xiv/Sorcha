@@ -18,8 +18,8 @@ internal sealed partial class SorchaWindow
     private static readonly string[] CastNumbers = [.. Enumerable.Range(1, BrioPreview.MaxPartners).Select(number => number.ToString(CultureInfo.InvariantCulture))];
     private static readonly string[] CastChipIds = [.. CastNumbers.Select(number => $"{number}##SorchaCast")];
     // Icon tooltips are also their ids, so they are built once.
-    private static readonly string AddPartnerTip = $"Add a partner\nIn the look under Partner options, up to {BrioPreview.MaxPartners}";
-    private static readonly string AddEveryoneTip = $"Add everyone\nA partner for each of the pack's other poses, up to {BrioPreview.MaxPartners}";
+    private static readonly string AddPartnerTip = $"Add a partner (up to {BrioPreview.MaxPartners})";
+    private static readonly string AddEveryoneTip = $"Add a partner for each pose (up to {BrioPreview.MaxPartners})";
     private const string RemovePartnerTip = "Remove this partner";
 
     // The cast row's pick: -1 for the actor, else a partner's place in cast.
@@ -35,7 +35,7 @@ internal sealed partial class SorchaWindow
         if (CastChip("You##SorchaCast", "You", selectedCast < 0 || !castHere))
             selectedCast = -1;
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("You\nThe pose rows pose your character");
+            ImGui.SetTooltip("You");
         for (var index = 0; index < count; index++)
         {
             ImGui.SameLine(0, spacing);
@@ -44,7 +44,7 @@ internal sealed partial class SorchaWindow
                 selectedCast = index;
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip($"Partner {index + 1}: {PartnerLookLabel(partner.LookChoice, partner.SavedLookId)}"
-                    + (partner.Stage == PartnerStage.Dancing ? string.Empty : "\nOn the way") + "\nThe pose rows pose this partner");
+                    + (partner.Stage == PartnerStage.Dancing ? string.Empty : ", on the way"));
         }
 
         ImGui.SameLine(0, spacing);

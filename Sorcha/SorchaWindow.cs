@@ -141,6 +141,7 @@ internal sealed partial class SorchaWindow
         IDataManager dataManager,
         IPluginLog log)
     {
+        audit = new FrameAudit(line => log.Information("{Line}", line));
         this.pluginInterface = pluginInterface;
         this.objectTable = objectTable;
         this.preview = preview;
@@ -326,6 +327,7 @@ internal sealed partial class SorchaWindow
     {
         pluginInterface.ActivePluginsChanged -= OnActivePluginsChanged;
         // Shared downloads outlive the studio, never the plugin.
+        sharedRequests.Clear();
         sharedDownload = null;
         pendingSharedRefresh = null;
         CancelTryout();
@@ -359,10 +361,21 @@ internal sealed partial class SorchaWindow
 
     public void Update(IFramework framework)
     {
+        audit.BeginUpdate();
+        UpdateFrame();
+        audit.EndUpdate();
+    }
+
+    // Each audit.Lap names the calls since the one before it (FrameAudit.cs); a new call joins a lap or gets its own.
+    private void UpdateFrame()
+    {
         AdvanceRecipeIo();
         AdvanceTryoutLedger();
+        audit.Lap("recipes");
         wear.Update(recipeStore.Recipes);
+        audit.Lap("wear");
         lookShare.Update(wear.NativeChanges, isOpen || closeRequested);
+        audit.Lap("share");
         brio.CompleteGposeExit();
         brio.DespawnLeavingPartners();
         if (!RecipeBusy && requestedAction is { } action)
@@ -371,38 +384,15 @@ internal sealed partial class SorchaWindow
             if (!closeRequested)
                 action();
         }
+        audit.Lap("action");
         if (closeRequested && !RecipeBusy && pluginInterface.UiBuilder.FrameCount >= closeFadeEndFrame)
             CompleteClose();
+        audit.Lap("close");
         brio.AdvanceChildDraw();
-        AdvancePresentationTest();
-        AdvanceGuidedTest();
-        AdvanceRecipeTest();
-        AdvancePoseTest();
-        AdvanceOpenTest();
-        AdvanceStageTest();
-        AdvanceWearTest();
-        AdvanceEditTest();
-        AdvanceBrowseTest();
-        AdvanceArrivalTest();
-        AdvanceTryoutTest();
-        AdvanceXmaTest();
-        AdvanceHeliosphereTest();
-        AdvanceMegaTest();
-        AdvanceDriveTest();
-        AdvancePatreonTest();
-        AdvanceHostSurveyTest();
-        AdvanceRecolorTest();
-        AdvanceClothesTest();
-        AdvanceEmoteTest();
-        AdvanceCompanionsTest();
-        AdvanceAnimationTest();
-        AdvancePairTest();
-        AdvanceCoupleTest();
-        AdvanceBustTest();
-        AdvanceDemoTest();
-        AdvanceEarsTest();
-        AdvanceOutfitTest();
-        AdvanceShareTest();
+        // An idle test step still compiles on its first call: calling them all froze the first frame after a load.
+        if (IsTestRunning)
+            AdvanceTests();
+        audit.Lap("tests");
 
         // Escape belongs to the studio while it is open. Dalamud hands ImGui ordinary keys only while a text field has
         // the keyboard, so the studio reads Escape here, from the game's key buffer, and DrawFrame acts on it. The key is
@@ -449,27 +439,40 @@ internal sealed partial class SorchaWindow
             if (pluginInterface.UiBuilder.FrameCount >= nextConnectionAttemptFrame)
                 StartActor();
         }
+        audit.Lap("connect");
         // The black hold before the fade-in is over: the actor's blend into idle has run fast enough to finish.
         if (studioSettledFrame != 0 && pluginInterface.UiBuilder.FrameCount + StudioTransitionFrames >= studioSettledFrame)
             brio.EndHurryIntoIdle();
         brio.KeepModelTransform();
         AdvanceCompanion();
+        audit.Lap("actor");
         brio.HideCrowd();
+        audit.Lap("crowd");
         brio.KeepLookingAhead();
         brio.AdvanceCameraGlide();
         FollowStageCenter();
+        audit.Lap("camera");
         AdvanceBareBody();
+        audit.Lap("outfit");
         AdvanceKeepLook();
+        audit.Lap("keep-look");
         AdvanceVisibleFiles();
+        audit.Lap("visible-files");
         AdvanceTattooFit();
+        audit.Lap("tattoo-fit");
         AdvanceDownloads();
+        audit.Lap("downloads");
         EnsureBoostMods();
         KeepRecolorsOverBases();
+        audit.Lap("layers");
         AdvanceLookPicture();
+        audit.Lap("look-picture");
         KeepEmotePlaying();
         AdvancePoses();
+        audit.Lap("emotes");
         KeepPartner();
         AdvancePartnerLookPicture();
+        audit.Lap("partner");
     }
 
     // Measures each layer's files on screen once the latest change has settled and the model is drawn again (a slow
@@ -493,7 +496,8 @@ internal sealed partial class SorchaWindow
         }
     }
 
-    // Called through Draw (BrowseTest.cs), which times it while the browse test runs.
+    // Called through Draw (SorchaWindow.Audit.cs), which times every frame, and DrawTimedForBrowse (BrowseTest.cs).
+    // Each audit.Lap names the drawing since the one before it.
     private void DrawFrame()
     {
         EscapePressed = escapeQueued;
@@ -568,6 +572,7 @@ internal sealed partial class SorchaWindow
         NoteView(StudioView.Studio);
         stageCenterX = StageCenter(layout, viewport);
         DrawStage(viewport);
+        audit.Lap("stage");
         PushTheme(scale);
         if (panelsHidden)
             DrawHiddenPanelsHint(viewport, scale);
@@ -579,8 +584,11 @@ internal sealed partial class SorchaWindow
             cardPanelArea = layout.Details;
             navigationPanelArea = layout.Navigation;
             DrawCategories(layout.Navigation.Position, layout.Navigation.Size, scale);
+            audit.Lap("navigation");
             DrawInspector(layout.Inspector.Position, layout.Inspector.Size, scale);
+            audit.Lap("inspector");
             DrawDetailsPanel(layout.Details, scale);
+            audit.Lap("details");
         }
         PopTheme();
 
@@ -625,7 +633,11 @@ internal sealed partial class SorchaWindow
         var previousCompanion = brio.ShownCompanion;
         try
         {
-            if (operation())
+            audit.Mark("preview");
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            var applied = operation();
+            audit.SpeedSince("preview", started);
+            if (applied)
             {
                 preview.InvalidateVisibleFiles();
                 NoteActorChanged();
@@ -774,12 +786,15 @@ internal sealed partial class SorchaWindow
     }
 
     private void Trace(string step, bool passed, string detail)
-        => log.Information(
+    {
+        audit.Mark(step);
+        log.Information(
             "[Trace {Sequence:000}] {Step} {Outcome}: {Detail}",
             ++traceSequence,
             step,
             passed ? "PASS" : "FAIL",
             detail);
+    }
 
     private AppearanceCategory CurrentCategory => AppearanceSections[selectedSection].Children[selectedCategory];
 
@@ -791,6 +806,7 @@ internal sealed partial class SorchaWindow
     {
         if (brio.ShownCompanion is { } shown && shown.Part != CompanionPart)
             LeaveCompanion();
+        audit.Mark("navigate");
         resetOptionsScroll = true;
         optionsScroll.Forget();
         ResetModSelection();

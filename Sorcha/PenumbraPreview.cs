@@ -22,6 +22,7 @@ internal sealed record ModChoice(
     string XmaId = "")
 {
     public CompanionChoice[] Companions { get; init; } = [];
+    public HeliosphereLink? Heliosphere { get; init; }
 }
 
 internal sealed record ModOptionGroup(string Name, string[] Options, GroupType Type);
@@ -461,6 +462,7 @@ internal sealed partial class PenumbraPreview
                         {
                             ThumbnailPath = FindThumbnail(package.Path, package.Image),
                             XmaId = files.TryGetValue(mod.Directory, out var read) ? XmaSearch.ModIdOf(read.Website) : string.Empty,
+                            Heliosphere = read is null ? null : HeliosphereLink.Parse(read.Website.Trim()),
                         }
                         : mod)
                     .ToArray();

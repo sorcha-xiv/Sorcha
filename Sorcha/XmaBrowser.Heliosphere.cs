@@ -5,7 +5,8 @@ namespace Sorcha;
 
 // Builds a Heliosphere mod's .pmp the way Heliosphere's website does (HeliosphereLink), in Sorcha's browser: the mod's
 // page loads, then HeliosphereBuild.Script asks Heliosphere's GraphQL API for the package's variants, finds the site's own package
-// builder (a shared worker) among the page's scripts and runs it for the newest version of the first variant. The
+// builder (a shared worker) among the page's scripts and runs it for the newest version of the requested variant
+// (the first by display order when no variant was named). The
 // builder hands the page the finished file as a blob, which the script saves through an ordinary download into
 // Sorcha's folder (OnDownloadStarting). The builder's file name changes with each Heliosphere release, so the script
 // looks for it by its name's stem, following the page's script imports.
@@ -123,7 +124,7 @@ internal static class HeliosphereBuild
     // The bar while the built file is saved (saved from 0 to 1).
     public static double SavingFraction(double saved) => BuiltShare + (1 - BuiltShare) * Math.Clamp(saved, 0, 1);
 
-    // The script's state, read once a second: its step ("starting", then the builder's "creating", "downloading" and
+    // The script's state, read once a second: setup ("starting", "scripts", "worker"), then "creating", "downloading" and
     // "packing", then "saving"), the builder's counts for that step, the version's download size, and why it stopped
     // (Problem: "missing", "builder", "failed"; Detail is the site's own text, for the log only).
     internal sealed record BuildState(string Step, long Current, long Total, long Size, string Problem, string Detail)
@@ -150,6 +151,7 @@ internal static class HeliosphereBuild
         public string PlayerProblem => Problem switch
         {
             "missing" => "This mod is no longer on Heliosphere.",
+            "variant" => "Heliosphere does not have a unique download for this shared variant.",
             "builder" => "Heliosphere's website changed, so Sorcha cannot build this mod's file until Sorcha is updated.",
             _ => "Heliosphere could not build this mod's file. Try again later.",
         };
@@ -198,6 +200,7 @@ internal static class HeliosphereBuild
                   const url = queue.shift().split('#')[0].split('?')[0];
                   if (!url.startsWith(root) || !url.endsWith('.js') || url.includes('/workers/') || seen.has(url)) continue;
                   seen.add(url);
+                  state.current = seen.size;
                   const answer = await fetch(url);
                   if (!answer.ok) continue;
                   const text = await answer.text();
@@ -212,20 +215,31 @@ internal static class HeliosphereBuild
                   method: 'POST',
                   headers: { 'content-type': 'application/json' },
                   body: JSON.stringify({
-                    query: 'query SorchaPackage($id: UUID!) { package(id: $id) { variants { id displayOrder versions { id downloadSize createdAt } } } }',
+                    query: 'query SorchaPackage($id: UUID!) { package(id: $id) { variants { id name displayOrder versions { id downloadSize createdAt } } } }',
                     variables: { id: '{{link.Package:D}}' },
                   }),
                 });
                 if (!answer.ok) return stop('failed', 'GraphQL answered ' + answer.status);
                 const found = (await answer.json())?.data?.package;
-                const variant = (found?.variants ?? []).filter(candidate => candidate.versions?.length > 0)
-                  .sort((a, b) => a.displayOrder - b.displayOrder)[0];
-                if (!variant) return stop('missing');
+                const variants = (found?.variants ?? []).filter(candidate => candidate.versions?.length > 0);
+                if (variants.length === 0) return stop('missing');
+                const requested = {{JsonSerializer.Serialize(link.Variant)}};
+                const matches = requested === null ? variants.sort((a, b) => a.displayOrder - b.displayOrder)
+                  : variants.filter(candidate => candidate.name === requested);
+                if (requested !== null && matches.length !== 1) return stop('variant');
+                const variant = matches[0];
                 const version = [...variant.versions].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
                 state.size = Number(version.downloadSize) || 0;
+                state.step = 'scripts';
                 const builder = await findBuilder();
                 if (!builder) return stop('builder', 'no builder script');
-                const worker = new SharedWorker(builder, { type: 'module', name: 'sorcha' });
+                state.step = 'worker';
+                state.current = 0;
+                // The previous page's worker can still be alive on the next build. Its port no longer
+                // has a listener, so keep each build and its replies on a fresh worker.
+                const id = crypto.randomUUID();
+                const worker = new SharedWorker(builder, { type: 'module', name: 'sorcha-' + id });
+                window.addEventListener('pagehide', () => worker.port.close(), { once: true });
                 worker.onerror = () => stop('builder', 'the builder did not start');
                 worker.port.onmessage = event => {
                   const message = event.data ?? {};
@@ -236,6 +250,7 @@ internal static class HeliosphereBuild
                   } else if (message.kind === 'error') {
                     stop('failed', message.data?.message ?? message.data);
                   } else if (message.kind === 'download' && message.data instanceof Blob) {
+                    worker.port.close();
                     state.step = 'saving';
                     const save = document.createElement('a');
                     save.href = URL.createObjectURL(message.data);
@@ -244,7 +259,7 @@ internal static class HeliosphereBuild
                     save.click();
                   }
                 };
-                worker.port.postMessage({ kind: 'download', id: crypto.randomUUID(), data: { versionId: version.id } });
+                worker.port.postMessage({ kind: 'download', id, data: { versionId: version.id } });
               })().catch(error => stop('failed', error?.message ?? error));
             })();
             """;
@@ -264,7 +279,14 @@ internal static class HeliosphereBuild
             || new BuildState("starting", 1, 0, 0, string.Empty, string.Empty).Fraction != 0
             || SavingFraction(0) != BuiltShare || SavingFraction(1) != 1)
             throw new InvalidOperationException("A Heliosphere build's state must read back from the page and fill the bar in order.");
-        var script = Script(new HeliosphereLink(Guid.Parse("aa337eee-7a1e-4ba2-bb75-4d8e4adb76b0")));
+        var link = new HeliosphereLink(Guid.Parse("aa337eee-7a1e-4ba2-bb75-4d8e4adb76b0"));
+        var variant = link with { Variant = "Extra\"</script>" };
+        if (Script(variant).Contains("</script>", StringComparison.Ordinal)
+            || XmaSearch.OriginalMod(variant) is not { File.HeliosphereVariant: "Extra\"</script>" } extra
+            || !OnlineCatalog.IsSafeId(extra.Id) || extra.Id == XmaSearch.OriginalMod(link).Id
+            || extra.Id == XmaSearch.OriginalMod(link with { Variant = "Base" }).Id)
+            throw new InvalidOperationException("A shared variant must be a script literal with its own safe package cache key.");
+        var script = Script(link);
         if (!script.Contains("variables: { id: 'aa337eee-7a1e-4ba2-bb75-4d8e4adb76b0' }", StringComparison.Ordinal)
             || !script.Contains("kind: 'download'", StringComparison.Ordinal) || script.Contains("{{", StringComparison.Ordinal))
             throw new InvalidOperationException("The build script must ask for the mod's own package.");

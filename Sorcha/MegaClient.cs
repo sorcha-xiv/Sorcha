@@ -36,6 +36,10 @@ internal sealed class MegaClient(OnlineWeb web)
         public string Name => LinkedFiles.Name(this);
     }
 
+    public async Task<LinkedPick?> ChooseAsync(TrelloCard card, CancellationToken cancellation)
+        => await card.ReadFileAsync(web, cancellation).ConfigureAwait(false) is { } file
+            ? await ChooseAsync(file, cancellation).ConfigureAwait(false) : null;
+
     // What a click on this link would install, or null when it holds nothing Sorcha installs or leads nowhere. Throws
     // what LinkedFiles.IsReadFailure accepts when Mega does not answer.
     public async Task<LinkedPick?> ChooseAsync(MegaLink link, CancellationToken cancellation)

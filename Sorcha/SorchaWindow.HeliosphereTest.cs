@@ -6,8 +6,8 @@ namespace Sorcha;
 // /sorcha test heliosphere: a mod XIV Mod Archive does not host, whose page links to Heliosphere, against both real
 // sites. Reads the mod's ?json=true page (through XmaClient, like the xma test; /modid/ only) and requires XmaSearch's
 // rules to map it onto a one-click card whose package is its Heliosphere page, then prepares it the way a card click
-// does (OnlineLibrary.PrepareAsync: Heliosphere's own builder in Sorcha's browser, XmaBrowser.Heliosphere.cs, then
-// ModPackage's checks) in a test folder, requires the progress bar to only move forward, and deletes that folder.
+// does, then builds a named, non-first variant as a shared download in the same browser. Both packages go through
+// OnlineLibrary.PrepareAsync in a test folder, with forward-only progress. The folder is removed at the end.
 // Nothing reaches Penumbra; the shared install path after PrepareAsync is covered by the tryout test. It downloads a
 // real mod (about 6 MB), so the harness runs it only by name, never in "all".
 internal sealed partial class SorchaWindow
@@ -17,6 +17,7 @@ internal sealed partial class SorchaWindow
         Idle,
         LoadingPage,
         Building,
+        BuildingVariant,
     }
 
     // An NSFW chest piece whose primary download is its Heliosphere page. Only its
@@ -42,7 +43,7 @@ internal sealed partial class SorchaWindow
         heliosphereTestProgress = 0;
         heliosphereTestBackwards = 0;
         Trace("test.heliosphere.start", true, $"Reading mod {HeliosphereTestModId}'s page from XIV Mod Archive.");
-        chatGui.Print("[Sorcha Heliosphere] Reading one XIV Mod Archive mod page and building its file from Heliosphere, then deleting it.");
+        chatGui.Print("[Sorcha Heliosphere] Building a linked package and a shared variant on Heliosphere, then deleting both.");
         heliosphereTestStarted = Stopwatch.GetTimestamp();
         heliosphereTestPage = xma.GetJsonAsync($"/modid/{HeliosphereTestModId}?json=true", CancellationToken.None);
         SetHeliosphereTestStep(HeliosphereTestStep.LoadingPage);
@@ -75,19 +76,11 @@ internal sealed partial class SorchaWindow
                 }
                 Trace("test.heliosphere.page", true, $"Mod page read and mapped ({mod.Type} under {ModCatalog.Label(mod.Parts)}), its package {mod.File.Url} as {mod.File.Name}.");
                 mod = mod with { Id = $"test-{mod.Id}" };
-                var entry = new OnlineEntry(mod, OnlineCatalog.DisplayText(mod.Name), heliosphereTestFolder,
-                    Path.Combine(heliosphereTestFolder, "packages", mod.Id, mod.File.Name), false,
-                    new PackageReport(PackageKind.Unsupported, string.Empty, [], null, "Not downloaded yet."), null);
-                heliosphereTestBuild = online.PrepareAsync(entry, null, value =>
-                {
-                    if (value + 1e-9 < Volatile.Read(ref heliosphereTestProgress))
-                        Interlocked.Increment(ref heliosphereTestBackwards);
-                    Volatile.Write(ref heliosphereTestProgress, value);
-                }, CancellationToken.None);
-                SetHeliosphereTestStep(HeliosphereTestStep.Building);
+                BuildTestPackage(mod, HeliosphereTestStep.Building);
                 break;
 
             case HeliosphereTestStep.Building:
+            case HeliosphereTestStep.BuildingVariant:
                 if (heliosphereTestBuild is not { IsCompleted: true } build)
                     return;
                 if (!build.IsCompletedSuccessfully)
@@ -98,11 +91,37 @@ internal sealed partial class SorchaWindow
                 var backwards = Volatile.Read(ref heliosphereTestBackwards);
                 Trace("test.heliosphere.built", backwards == 0, $"Built {OnlineCatalog.Size(build.Result.Bytes)} ({build.Result.ModName}) and checked; Penumbra could install it "
                     + $"{Stopwatch.GetElapsedTime(heliosphereTestStepStarted).TotalSeconds:F1} s after the click. The progress bar went back {backwards} time(s).");
-                FinishHeliosphereTest(backwards == 0, backwards == 0
-                    ? "An XMA mod linking to Heliosphere mapped onto a one-click card, and a card click built its package from Heliosphere and passed the package checks."
-                    : "The package was built, but the progress bar went backwards.");
+                if (backwards != 0)
+                    FinishHeliosphereTest(false, "The package was built, but the progress bar went backwards.");
+                else if (heliosphereTestStep == HeliosphereTestStep.Building)
+                {
+                    const string pageUrl = "https://heliosphere.app/mod/v302m8gtcd0rh05dsqvbt7m3wr";
+                    var shared = new SharedMod("[HS] Yet Another Body+ (Skeleton)", pageUrl, []);
+                    var step = SharedLookPlan.For(new SharedLook(SharedLook.CurrentVersion, [shared]), []).Downloads.Single();
+                    var link = HeliosphereLink.Parse(step.Key)! with { Variant = step.Variant };
+                    BuildTestPackage(XmaSearch.OriginalMod(link), HeliosphereTestStep.BuildingVariant);
+                }
+                else if (!build.Result.ModName.Contains("Skeleton", StringComparison.OrdinalIgnoreCase))
+                    FinishHeliosphereTest(false, "The shared build did not return the selected Skeleton variant.");
+                else
+                    FinishHeliosphereTest(true, "The linked package and the shared Skeleton variant both passed the package checks.");
                 break;
         }
+    }
+
+    private void BuildTestPackage(OnlineMod mod, HeliosphereTestStep step)
+    {
+        var entry = new OnlineEntry(mod, OnlineCatalog.DisplayText(mod.Name), heliosphereTestFolder,
+            Path.Combine(heliosphereTestFolder, "packages", mod.Id, mod.File.Name), false,
+            new PackageReport(PackageKind.Unsupported, string.Empty, [], null, "Not downloaded yet."), null);
+        heliosphereTestProgress = 0;
+        heliosphereTestBuild = online.PrepareAsync(entry, null, value =>
+        {
+            if (value + 1e-9 < Volatile.Read(ref heliosphereTestProgress))
+                Interlocked.Increment(ref heliosphereTestBackwards);
+            Volatile.Write(ref heliosphereTestProgress, value);
+        }, CancellationToken.None);
+        SetHeliosphereTestStep(step);
     }
 
     // Where a mod page's download links point, without their full addresses: host, first path segment, and whether XMA

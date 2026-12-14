@@ -4,9 +4,10 @@ using Dalamud.Game.ClientState.Objects.Types;
 namespace Sorcha;
 
 // Pose files on the studio actor and its partners (SorchaWindow.Poses.cs), held the way Brio's own pose import holds one:
-// the character's animation frozen (speed 0) so the frame under the pose stays put, then the file's bones loaded
-// (LoadPoseFromJson, which sets bones only, never the model transform; a CMTool pose through LoadPoseFromFile, the one
-// route that imports it as Brio's own window does, see CmToolPose). Brio adds an import to the bones' earlier
+// the character's animation frozen (speed 0) so the frame under the pose stays put, then the file's bones loaded through
+// LoadPoseFromFile, which imports as Brio's own window does: rotations only, never the model transform. Its JSON route
+// also applies every bone's position and scale, so a file saved on another race or face moved the character's eyes and
+// features out of place, and a CMTool pose collapsed (CmToolPose). Brio adds an import to the bones' earlier
 // changes, so each pose first clears them (ResetPose). ResetPose also drops the model transform Brio holds (the studio's
 // facing, the partner's spot), so that transform is read before and set again right after. Taking a pose off goes the
 // same way back to the studio's idle at speed 1. Never while the studio keeps the player's frozen GPose pose
@@ -16,7 +17,7 @@ internal sealed partial class BrioPreview
     // Whether the studio put a pose on its actor; Stop takes it off.
     private bool actorPosed;
 
-    public bool CanPose => CanPlayEmotes && loadPoseFromJson.Valid && loadPoseFromFile.Valid && setActorSpeed.Valid;
+    public bool CanPose => CanPlayEmotes && loadPoseFromFile.Valid && setActorSpeed.Valid;
 
     public bool IsActorPosed => actorPosed;
 
@@ -60,7 +61,7 @@ internal sealed partial class BrioPreview
         {
             if (!ClearPoseKeepingTransform(target) || !setActorSpeed.Invoke(target, 0f))
                 return false;
-            return pose.Legacy ? LoadCmToolPose(target, pose.Json) : loadPoseFromJson.Invoke(target, pose.Json);
+            return LoadPoseFile(target, pose);
         }
         catch (Exception exception)
         {
@@ -69,14 +70,14 @@ internal sealed partial class BrioPreview
         }
     }
 
-    // Brio reads the file during the call (PosingCapability.ImportPose(path), by its .cmp extension) and applies it on a
-    // later frame, so the file lives only for the call.
-    private bool LoadCmToolPose(IGameObject target, string json)
+    // Brio reads the file during the call (PosingCapability.ImportPose(path), its format by its .cmp or .pose extension)
+    // and applies it on a later frame, so the file lives only for the call.
+    private bool LoadPoseFile(IGameObject target, PoseFile pose)
     {
-        var file = Path.Combine(Path.GetTempPath(), $"sorcha-pose-{Guid.NewGuid():N}.cmp");
+        var file = Path.Combine(Path.GetTempPath(), $"sorcha-pose-{Guid.NewGuid():N}{(pose.Legacy ? ".cmp" : ".pose")}");
         try
         {
-            File.WriteAllText(file, json);
+            File.WriteAllText(file, pose.Json);
             return loadPoseFromFile.Invoke(target, file);
         }
         finally

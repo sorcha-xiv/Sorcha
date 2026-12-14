@@ -9,9 +9,7 @@ namespace Sorcha;
 // share arrived before anything uses it.
 internal sealed partial class SorchaWindow
 {
-    private const string LookSharingTooltip = "Everyone who syncs with you gets the mods you have on and their options,\n"
-        + "so their Sorcha can show your look on a partner. No mod file is sent.\n"
-        + "Turning it off stops sharing; players who already received it keep it.";
+    private const string LookSharingTooltip = "Lets sync pairs show your look on a partner. No mod file is sent.";
 
     private void DrawLookSharing()
     {
@@ -19,7 +17,7 @@ internal sealed partial class SorchaWindow
         if (ImGui.Checkbox("Share my looks with my sync pairs", ref enabled))
             lookShare.SetEnabled(enabled);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(lookShare.Enabled && lookShare.PublishedCarrier is null ? $"{LookSharingTooltip}\n\n{lookShare.Status}" : LookSharingTooltip);
+            ImGui.SetTooltip(lookShare.Enabled && lookShare.PublishedCarrier is null ? $"{LookSharingTooltip}\n{lookShare.Status}" : LookSharingTooltip);
         ImGui.Spacing();
     }
 

@@ -23,9 +23,8 @@ internal sealed partial class XmaSearch
 
     // A mod XMA hosts no file of (SearchItem.Hosted) that no earlier read decided at this version is a card at once, with
     // its picture, and its action icon spins (IsChecking) until its page is read: one linking to Heliosphere
-    // (HeliosphereLink), to a Mega or Google Drive file or folder or to a public Patreon post holding a package
-    // (MegaClient, DriveClient, PatreonClient) then becomes one click, and the others open on XMA for the session and are
-    // left out of later ones (not-one-click-5.json). Each such page is read once rather than checked on click, and
+    // or another supported package (ReadLinkedModAsync) becomes one click. The others open on XMA for the session and
+    // stay out of later ones (not-one-click-6.json). Each such page is read once rather than checked on click, and
     // behind the cards: waiting for those reads before showing a page would make a first visit take about a second per
     // such mod with nothing on screen. A card that turns out to open on XMA keeps its place, so the page does not drift.
     // Only the list page on screen is checked, in card order, after the search pages it needs and before the next page's
@@ -50,8 +49,7 @@ internal sealed partial class XmaSearch
         => checksStopped ? null : cards.FirstOrDefault(card => toCheck.Contains(card.Mod.Key));
 
     // Reads the card's mod page (ModPageAsync, which replaces the card with what it found) or waits for a read a click
-    // started. A read that had failed earlier this session (a click's), a mod hidden while NSFW is not shown, or Mega,
-    // Drive or Patreon not answering for a mod linking there, is not XMA failing now; the card's click reads it again.
+    // started. An earlier failure, a hidden mod or an external host failing should not stop checks of other XMA pages.
     private async Task CheckAsync(OnlineEntry card, CancellationToken cancellation)
     {
         var read = ModPageAsync(card);
@@ -61,7 +59,7 @@ internal sealed partial class XmaSearch
             await read.WaitAsync(cancellation).ConfigureAwait(false);
         }
         catch (InvalidDataException exception) when (readBefore || exception.Message is NsfwHidden or MegaClient.NotAnswering or DriveClient.NotAnswering
-            or PatreonClient.NotAnswering)
+            or PatreonClient.NotAnswering or TrelloCard.NotAnswering)
         {
         }
         catch (InvalidDataException)

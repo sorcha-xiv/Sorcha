@@ -231,6 +231,7 @@ internal sealed partial class SorchaWindow
             // A card's details open in their own panel beside this one (SorchaWindow.Selection.cs), so the list keeps the
             // whole height. A part's tabs, search, filters and pager stay above the scrolling list.
             var partList = selectedSection == LooksSection ? null : DrawPartListHeader(scale);
+            audit.Lap("list-header");
             // Its cards' pictures follow its width, so its scrollbar is decided by optionsScroll (StableScroll).
             if (optionsScroll.Begin("SorchaOptions", FooterHeight))
             {
@@ -251,6 +252,7 @@ internal sealed partial class SorchaWindow
                 }
             }
             optionsScroll.End();
+            audit.Lap("list");
             ImGui.EndDisabled();
             ImGui.Separator();
             DrawFooter();
@@ -290,12 +292,12 @@ internal sealed partial class SorchaWindow
         ImGui.SameLine();
         ImGui.SetCursorPos(new Vector2(iconsLeft, top.Y));
         ImGui.BeginDisabled(!brio.IsActive || closeRequested);
-        if (IconButton(FontAwesomeIcon.Camera, "Hide panels and chat for screenshots\nEscape brings them back"))
+        if (IconButton(FontAwesomeIcon.Camera, "Hide panels for screenshots. Escape shows them."))
             HidePanels();
         ImGui.SameLine();
         DrawOutfitToggle();
         ImGui.SameLine();
-        if (IconButton(FontAwesomeIcon.Undo, "Reset the view\n\nDrag: move the camera\nRight-drag: turn your character\nScroll: zoom"))
+        if (IconButton(FontAwesomeIcon.Undo, "Reset the view"))
             ResetView();
         ImGui.EndDisabled();
         if (parts && !tabsHere)

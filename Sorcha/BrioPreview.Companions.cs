@@ -96,7 +96,7 @@ internal sealed partial class BrioPreview
             companionOwner = target.Address;
             var child = (NativeObject*)owner->ChildObject;
             originalChildHidden = before.Kind != ChildKind.None && (child->RenderFlags & VisibilityFlags.Model) != 0
-                && (!hiddenCrowd.TryGetValue(child->ObjectIndex, out var hidden) || hidden != HiddenCharacter.Of(child));
+                && (!hiddenCrowd.TryGetValue(child->ObjectIndex, out var hidden) || !hidden.IsSame(child));
         }
         if (!ReplaceChild(owner, target, ChildSlot.For(choice)))
         {
@@ -145,7 +145,7 @@ internal sealed partial class BrioPreview
                 return false;
             // HideCrowd can have hidden the original child. Its slot may be reused at the same address.
             var child = (NativeObject*)owner->ChildObject;
-            if (hiddenCrowd.Remove(child->ObjectIndex, out var hidden) && hidden == HiddenCharacter.Of(child))
+            if (hiddenCrowd.Remove(child->ObjectIndex, out var hidden) && hidden.IsSame(child))
                 child->RenderFlags &= ~VisibilityFlags.Model;
             Setup(owner, previous.Kind, 0);
             if (owner->ChildObject == null)

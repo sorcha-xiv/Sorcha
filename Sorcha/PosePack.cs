@@ -4,10 +4,10 @@ using System.Text.Json;
 
 namespace Sorcha;
 
-// One pose file of a pack: its label (the file's name), its JSON as Brio loads it (LoadPoseFromJson), and where the
+// One pose file of a pack: its label (the file's name), its JSON as Brio loads it (BrioPreview.Poses.cs), and where the
 // posing tool's character stood when it was saved: the file's root Position and Rotation, which Brio and Anamnesis write
-// and Brio's import leaves alone. Both are null when the file does not say. Legacy: a CMTool pose (.cmp), which Brio
-// loads only from a file (CmToolPose); such a file never says where its character stood.
+// and Brio's import leaves alone. Both are null when the file does not say. Legacy: a CMTool pose (.cmp, CmToolPose),
+// which never says where its character stood.
 internal sealed record PoseFile(string Label, string Json, Vector3? Position, Quaternion? Rotation, bool Legacy = false);
 
 // A pose card's poses (SorchaWindow.Poses.cs), read from its download (ModPackage's PackageKind.Poses: a .pose alone or

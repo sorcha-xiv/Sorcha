@@ -595,11 +595,13 @@ internal sealed partial class SorchaWindow
         if (duetExitPackage is not null && SharedDownloadBusy)
         {
             CancelTryout();
+            sharedRequests.Clear();
             sharedDownload = null;
             pendingSharedRefresh = null;
             EndStudioBrowsing();
         }
         duetExitPackage = null;
+        duetLaterFiles = null;
         duetSharedPartner = null;
         pairTestPage = null;
         pairTestLinked = null;

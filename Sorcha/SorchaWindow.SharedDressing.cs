@@ -4,7 +4,8 @@ namespace Sorcha;
 // mods give for the sender's options (PenumbraPreview.SharedLookFiles, PartnerLook.WithShared), so a partner in it shows
 // what the sender's game would, the body under the outfit included, and a look saved from it keeps them. Resolved off the
 // frame thread each time the share's plan is made again: at the studio's open, and when Penumbra's mod list changes, as
-// after Get <name>'s mods. A finished queue updates the target copy saved this session and partners wearing it.
+// after a shared download. A finished queue updates the target copy saved this session and partners wearing it, and a
+// saved look's own share picked later (SharedTarget.ForSaved) updates that look the same way, adding to its files.
 internal sealed partial class SorchaWindow
 {
     // Each install replaces the library twice, first by name and then with page IDs. Resolve the final list
@@ -15,7 +16,8 @@ internal sealed partial class SorchaWindow
         var target = pendingSharedRefresh ?? studioTarget;
         var onStage = isOpen && !closeRequested;
         var current = onStage && ReferenceEquals(target, studioTarget);
-        if (refresh && RecipeBusy)
+        // Do not consume an early dressing result while this copy waits for the previous download.
+        if (refresh ? RecipeBusy : sharedRequests.Count > 0)
             return;
         // Once the studio has left this target, only its saved copy still needs the files.
         if (!current && (!refresh || target.SavedLookId is null))
@@ -42,10 +44,11 @@ internal sealed partial class SorchaWindow
             target.Dressing = Task.Run(() => preview.SharedLookFiles(mods));
             return;
         }
+        // A request can find everything installed and this plan already applied.
+        pendingSharedRefresh = null;
         if (target.Dressing is not { } dressing)
             return;
         target.Dressing = null;
-        pendingSharedRefresh = null;
         if (!dressing.IsCompletedSuccessfully)
         {
             Trace("shared.dress", false, $"The target's shared options could not be read ({dressing.Exception?.GetBaseException().GetType().Name}).");
@@ -54,7 +57,7 @@ internal sealed partial class SorchaWindow
             return;
         }
         var (files, unknown) = dressing.Result;
-        var look = copy.WithShared(files);
+        var look = copy.WithShared(target.WithKept(files));
         if (current)
             targetLook = look;
         Trace("shared.dress", true, $"The target's look gets {files.Count} files from its share's {plan.Installed} installed mods"

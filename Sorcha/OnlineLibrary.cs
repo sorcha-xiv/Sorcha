@@ -31,6 +31,8 @@ internal sealed record PreparedPackage(string Path, string ModName, long Bytes);
 internal sealed class OnlineLibrary
 {
     private const string ListingName = "listing.json";
+    // PrepareAsync reports the transfer in the first part of its range, then checks and unpacks the file.
+    private const double DownloadShare = 0.6;
     // Glamour Dresser's folder from older builds that listed it: its listing, scan progress, downloaded packages and
     // pictures. It is Sorcha's own cache and is removed at the first load; mods tried from it stay installed in Penumbra
     // and in the TryoutLedger, so Remove from Penumbra still works for them.
@@ -240,16 +242,18 @@ internal sealed class OnlineLibrary
     }
 
     // Downloads a listed download first, or checks a placed file against the listing's SHA-256; then takes the
-    // chosen modpack out of a bundle (when the player has not chosen: the only one, else the one named for bodyMod,
-    // BodyMods.FittingVersion) and checks the package that will go to Penumbra. Progress runs from 0 to 1. Throws InvalidDataException with a message for the player when the
-    // package cannot be installed.
+    // chosen modpack out of a bundle (when the player has not chosen: the only one, else the one named like sharedName,
+    // else a matching body mod for packages without a race version) and checks the package that will go to Penumbra.
+    // Progress runs from 0 to 1. Throws InvalidDataException with a message for the player when the package cannot be
+    // installed.
     // tattoo: what a package of loose textures is built with; null when the click could not offer it.
+    // sharedName: the package a shared look asks for, which names its version of a bundle; null for a card's click.
     public Task<PreparedPackage> PrepareAsync(OnlineEntry entry, PackageVariant? variant, Action<double> progress, CancellationToken cancellation,
-        TattooRequest? tattoo = null, string bodyMod = "")
+        TattooRequest? tattoo = null, string bodyMod = "", string? sharedName = null)
         => Task.Run(async () =>
         {
             var report = entry.Package;
-            var share = 0.6;
+            var share = DownloadShare;
             if (!entry.Downloaded)
             {
                 if (!entry.Mod.File.IsDownload)
@@ -277,8 +281,12 @@ internal sealed class OnlineLibrary
             var path = entry.PackagePath;
             if (report.Kind is PackageKind.Bundle or PackageKind.Textures)
             {
-                var fitting = BodyMods.FittingVersion([.. report.Variants.Select(candidate => candidate.Label)], bodyMod);
-                variant ??= report.Variants.Count == 1 ? report.Variants[0] : fitting >= 0 ? report.Variants[fitting] : null;
+                if (variant is null)
+                {
+                    var fitting = report.Variants.Count == 1 ? 0 : SharedBundle.Version(path, report, sharedName, bodyMod, cancellation);
+                    if (fitting >= 0)
+                        variant = report.Variants[fitting];
+                }
                 if (variant is null && report.Variants.Count > 1)
                     throw new InvalidDataException($"{entry.Title} comes in {report.Variants.Count} versions. Choose one in its details.");
                 if (variant is null || !report.Variants.Contains(variant))
@@ -356,13 +364,16 @@ internal sealed class OnlineLibrary
         }
     }
 
+    public static int DownloadPercent(double preparation)
+        => (int)(Math.Clamp(preparation / DownloadShare, 0, 1) * 100);
+
     private async Task DownloadPackageAsync(OnlineEntry entry, Action<double> progress, CancellationToken cancellation)
     {
         try
         {
             // XMA's mods, including those whose package Sorcha builds from Heliosphere (XmaClient).
             if (entry.Mod.Source == ModSources.XivModArchive)
-                await xma.DownloadAsync(entry.Mod.File.Url, entry.PackagePath, ModPackage.MaxPackageBytes, progress, cancellation).ConfigureAwait(false);
+                await xma.DownloadAsync(entry.Mod.File, entry.PackagePath, ModPackage.MaxPackageBytes, progress, cancellation).ConfigureAwait(false);
             else
                 await web.DownloadAsync(entry.Mod.Source, entry.Mod.File.Url, entry.PackagePath, ModPackage.MaxPackageBytes, progress, cancellation).ConfigureAwait(false);
         }
@@ -522,6 +533,8 @@ internal sealed class OnlineLibrary
 #if DEBUG
     public static void SelfCheck()
     {
+        if (DownloadPercent(0) != 0 || DownloadPercent(DownloadShare / 2) != 50 || DownloadPercent(DownloadShare) != 100 || DownloadPercent(1) != 100)
+            throw new InvalidOperationException("Download progress must finish before package checks and unpacking.");
         var card = PictureName("7", "https://static.xivmodarchive.com/mod-thumbnails/a.JPG");
         if (card != PictureName("7", "https://static.xivmodarchive.com/mod-thumbnails/a.JPG")
             || !System.Text.RegularExpressions.Regex.IsMatch(card, "^7-[0-9a-f]{8}\\.jpg$")

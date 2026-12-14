@@ -16,6 +16,7 @@ internal static class SelfChecks
         ButtSize.SelfCheck();
         LookPicture.SelfCheck();
         ModelTransformGap.SelfCheck();
+        FrameAudit.SelfCheck();
         StudioLayout.SelfCheck();
         StableScroll.SelfCheck();
         StageInput.SelfCheck();
@@ -41,6 +42,7 @@ internal static class SelfChecks
         HeliosphereLink.SelfCheck();
         LinkHosts.SelfCheck();
         HeliosphereBuild.SelfCheck();
+        TrelloCard.SelfCheck();
         MegaLink.SelfCheck();
         MegaCrypto.SelfCheck();
         MegaClient.SelfCheck();
@@ -63,7 +65,10 @@ internal static class SelfChecks
         PartnerLook.SelfCheck();
         SharedLook.SelfCheck();
         SharedLookPlan.SelfCheck();
+        SharedModMatch.SelfCheck();
+        SharedPageChecks.SelfCheck();
         SharedTarget.SelfCheck();
+        SharedDownload.SelfCheck();
         CharacterHeight.SelfCheck();
         ModRequirements.SelfCheck();
         SiteText.SelfCheck();

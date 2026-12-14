@@ -17,6 +17,9 @@ internal sealed record OnlineFile(string Name, long Bytes, string Sha256, string
 
     public string Identity { get; } = Sha256.Length > 0 ? Sha256 : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Url)));
 
+    // Only shared Heliosphere entries use a named build. They never enter an XMA listing.
+    public string? HeliosphereVariant { get; init; }
+
     public bool IsDownload => Url.Length > 0;
 
     public bool IsPending => Name.Length == 0;

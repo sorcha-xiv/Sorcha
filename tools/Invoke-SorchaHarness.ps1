@@ -37,7 +37,8 @@ demo previews a hair mod and a clothing mod from their cards at a readable pace,
 seconds), for the README's recording; it refuses to start while a saved look is worn.
 xma loads XIV Mod Archive mod pages and downloads a real mod through Sorcha's browser, so all leaves it out and it
 gets at least 300 seconds (it may first wait for the browser and Cloudflare's check). heliosphere reads an XMA mod page
-that links to Heliosphere and builds that mod's package from Heliosphere in Sorcha's browser, so all leaves it out too.
+that links to Heliosphere, then builds its package and a named shared variant in the same browser. Both temporary
+packages are removed after inspection. The all suite skips these downloads.
 mega reads an XMA mod page whose download is a Mega folder, lists the folder through Mega's API and downloads and
 decrypts its modpacks into a test folder, so all leaves it out too. drive reads an XMA mod page whose download is a
 Google Drive folder, lists the folder and downloads its modpack (about 27 MB) into a test folder; all leaves it out.
@@ -54,8 +55,9 @@ wear wears a test recipe (the tattoo fixture) on the real character, which Light
 seconds, so all leaves it out; it also reports how many times Lightless pushed character data during the test.
 edit needs a saved look worn: it edits a copy of that look (Save as new, the discard question, Save to, Edit), which
 sync pairs can see for about a minute, then wears the original again, so all leaves it out.
-command needs a saved look worn: it checks that /sorcha wear refuses a name that fits no look, then wears the worn
-look again by its name in capitals; all leaves it out.
+command needs a saved look worn: it checks that /sorcha wear refuses a name that fits no look, takes the look off
+with /sorcha takeoff, then wears it again by its name in capitals; sync pairs see it go and come back, so all leaves
+it out.
 clothes wears each saved look on the real character in the studio and previews 20 installed clothing mods on each,
 tracing why any shows nothing (about five minutes), then wears the look worn before again; all leaves it out.
 clothes2 does the same with 20 other mods.
@@ -65,6 +67,8 @@ sync pairs see, so all leaves them out. sharecheck sends /sorcha share check, wh
 player's own character without a target).
 toggle sends a plain /sorcha (open or close, like the player) and returns once the session traces it; it works
 with any loaded build, so tools\Record-Sorcha.ps1 uses it for before/after recordings.
+audit sends /sorcha audit, which logs the frame costs since the last report or session change and starts counting
+again; tools\Invoke-SorchaAudit.ps1 uses it to measure the closed studio.
 
 .PARAMETER TimeoutSeconds
 How long each check may take to report its final result; a check that needs longer (xma) gets its own minimum.
@@ -80,11 +84,12 @@ With -Test couple and -ModId, what to try after the id (Sorcha's CoupleTestOptio
 For example '3 2 place 0 0 0.45 180 1 view 90 hold 20'. Sorcha refuses anything else, and the run then times out.
 
 .PARAMETER WaitForReloadAfter
-A dalamud.log length captured before a Release build. The harness first waits until Dalamud logs that it
-finished reloading Sorcha after that point, so the checks run against the new build.
+A dalamud.log length captured before a Release build. The harness first waits until the reloaded Sorcha logs
+after that point that its code is compiled ([Warmup]), so the checks run against the new build and a test's
+first frames are not spent compiling it.
 #>
 param(
-    [ValidateSet('doctor', 'presentation', 'recipe', 'pose', 'open', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'dawntrail', 'ears', 'outfit', 'tattoo', 'xma', 'heliosphere', 'mega', 'drive', 'patreon', 'hosts', 'files', 'clone', 'height', 'recolor', 'wear', 'edit', 'command', 'clothes', 'clothes2', 'emote', 'companions', 'animation', 'idle', 'pair', 'parts', 'duet', 'couple', 'bust', 'demo', 'share', 'shareon', 'shareoff', 'sharecheck', 'toggle', 'all')]
+    [ValidateSet('doctor', 'presentation', 'recipe', 'pose', 'open', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'dawntrail', 'ears', 'outfit', 'tattoo', 'xma', 'heliosphere', 'mega', 'drive', 'patreon', 'hosts', 'files', 'clone', 'height', 'recolor', 'wear', 'edit', 'command', 'clothes', 'clothes2', 'emote', 'companions', 'animation', 'idle', 'pair', 'parts', 'duet', 'couple', 'bust', 'demo', 'share', 'shareon', 'shareoff', 'sharecheck', 'toggle', 'audit', 'all')]
     [string]$Test = 'doctor',
     [ValidateRange(10, 600)]
     [int]$TimeoutSeconds = 120,
@@ -168,6 +173,7 @@ $commands = [ordered]@{
     shareoff     = @{ Command = '/sorcha share off'; Steps = 'share.'; Finish = 'share.off' }
     sharecheck   = @{ Command = '/sorcha share check'; Steps = 'share.'; Finish = 'share.check' }
     toggle       = @{ Command = '/sorcha'; Steps = 'session.'; Finish = @('session.open', 'session.close') }
+    audit        = @{ Command = '/sorcha audit'; Steps = 'audit.'; Finish = 'audit.report' }
 }
 if ($ModId) {
     if ($Test -notin 'pair', 'couple') {
@@ -218,10 +224,10 @@ function Read-LogLines([long]$Offset, [datetime]$Deadline, [scriptblock]$Until) 
 
 if ($WaitForReloadAfter -ge 0) {
     $reloaded = Read-LogLines $WaitForReloadAfter ([datetime]::UtcNow.AddSeconds(60)) {
-        param($line) $line.Contains('[LocalPlugin] Finished loading Sorcha', [System.StringComparison]::Ordinal)
+        param($line) $line.Contains('[Sorcha] [Warmup] Compiled', [System.StringComparison]::Ordinal)
     }
     if (-not $reloaded) {
-        throw 'Dalamud did not reload Sorcha within 60 seconds of the build.'
+        throw 'Dalamud did not reload Sorcha, or Sorcha did not finish compiling, within 60 seconds of the build.'
     }
 }
 

@@ -12,10 +12,11 @@ namespace Sorcha;
 // look); its tooltip shows the command. /sorcha takeoff is left out of the list to keep it clean. The command holds the
 // look's full name rather than its shortest unique start, so a macro keeps working after a look starting the same way is
 // saved. A name another look shares wears neither (LookByName), so that item is in the warning color and its tooltip
-// says to rename one. Partner looks have none: they are never worn on the player.
+// says two looks share it. Partner looks have none: they are never worn on the player.
 //
-// /sorcha test command checks it synchronously: a name that fits no look must change nothing, and the worn look's own
-// name in capitals must wear it again with its mods still set. It needs a look worn, so the harness's all leaves it out.
+// /sorcha test command: a name that fits no look must change nothing; /sorcha takeoff must then leave nothing worn,
+// and the look's own name in capitals must wear it again with its mods set and its gear on the character. It needs a
+// look worn, and sync pairs see it go and come back, so the harness's all leaves it out.
 internal sealed partial class SorchaWindow
 {
     // How long Copy macro command reads Copied after a click.
@@ -23,9 +24,7 @@ internal sealed partial class SorchaWindow
 
     private sealed record WearCommandRow(string Command, bool Ambiguous)
     {
-        public string Tooltip { get; } = Ambiguous
-            ? $"{Command}\n\nTwo looks share this name. Rename one."
-            : $"{Command}\n\nCopy for chat or a macro.\nWorks while Sorcha is closed.";
+        public string Tooltip { get; } = Ambiguous ? $"{Command}\nTwo looks share this name" : Command;
     }
 
     // Made again only when the looks list is replaced (RecipeStore.Recipes, or the order shown during a drag or rename),
@@ -106,6 +105,19 @@ internal sealed partial class SorchaWindow
         return (succeeded, message);
     }
 
+    private enum CommandTestStep
+    {
+        Idle,
+        TakingOff,
+        WaitingForTakenOff,
+        WaitingForWorn,
+    }
+
+    private CommandTestStep commandTestStep;
+    private ulong commandTestNextFrame;
+    private AppearanceRecipe? commandTestLook;
+    private int commandTestChanges;
+
     public void StartWearCommandTest()
     {
         if (!CanStartTest("[Sorcha command]", "command"))
@@ -116,7 +128,7 @@ internal sealed partial class SorchaWindow
             return;
         }
 
-        Trace("test.command.start", true, "Wearing the worn look again by name, after a name that fits no look.");
+        Trace("test.command.start", true, "Taking the worn look off and wearing it again by name, after a name that fits no look.");
         var changes = wear.NativeChanges;
         var (unknownWorn, unknownMessage) = WearByName($"no such look {Guid.NewGuid():N}");
         if (unknownWorn || wear.WornRecipeId != worn.Id || wear.NativeChanges != changes || !unknownMessage.StartsWith("No saved look", StringComparison.Ordinal))
@@ -129,17 +141,69 @@ internal sealed partial class SorchaWindow
             FinishWearCommandTest(false, "Another saved look has the worn look's name, so the command cannot find it; rename one and run the test again.");
             return;
         }
-        var (rewore, _) = WearByName($"  {worn.Name.ToUpperInvariant()} ");
-        if (!rewore || wear.WornRecipeId != worn.Id || wear.NativeChanges == changes || !preview.WornSettingsIntact())
-        {
-            FinishWearCommandTest(false, "The worn look's name in capitals did not wear that look again with its mods set.");
+        commandTestLook = worn;
+        commandTestStep = CommandTestStep.TakingOff;
+        commandTestNextFrame = 0;
+    }
+
+    private void AdvanceCommandTest()
+    {
+        if (commandTestStep == CommandTestStep.Idle)
             return;
+        var frame = pluginInterface.UiBuilder.FrameCount;
+        if (frame < commandTestNextFrame)
+            return;
+
+        var look = commandTestLook!;
+        switch (commandTestStep)
+        {
+            case CommandTestStep.TakingOff:
+                TakeOffWornRecipe();
+                commandTestStep = CommandTestStep.WaitingForTakenOff;
+                commandTestNextFrame = frame + WearTestSettleFrames;
+                break;
+
+            case CommandTestStep.WaitingForTakenOff:
+                if (wear.WornRecipeId is not null || recipeStore.ReadWorn() is not null || preview.WornLayers.Count > 0)
+                {
+                    FinishWearCommandTest(false, "/sorcha takeoff left the look worn.");
+                    return;
+                }
+                Trace("test.command.takeoff", true, "/sorcha takeoff left nothing worn.");
+                commandTestChanges = wear.NativeChanges;
+                if (!WearByName($"  {look.Name.ToUpperInvariant()} ").Worn)
+                {
+                    FinishWearCommandTest(false, "The look's name in capitals did not wear it.");
+                    return;
+                }
+                commandTestStep = CommandTestStep.WaitingForWorn;
+                commandTestNextFrame = frame + WearTestSettleFrames;
+                break;
+
+            case CommandTestStep.WaitingForWorn:
+                // The status text is left out of the trace: it names the look.
+                var missing = wear.WornRecipeId != look.Id || wear.NativeChanges == commandTestChanges ? "the look is not worn"
+                    : !preview.WornSettingsIntact() ? "its mods are not set"
+                    : !glamourer.PlayerWearsGearOf(look.GlamourerState) ? "its gear is not on the character"
+                    : null;
+                if (missing is not null)
+                {
+                    FinishWearCommandTest(false, $"After the look's name in capitals, {missing}.");
+                    return;
+                }
+                FinishWearCommandTest(true, "A name that fits no look changed nothing, /sorcha takeoff left nothing worn, and the look's name in capitals wore it again with its mods set and its gear on.");
+                break;
         }
-        FinishWearCommandTest(true, "A name that fits no look changed nothing, and the worn look's name in capitals wore it again with its mods set.");
     }
 
     private void FinishWearCommandTest(bool passed, string detail)
     {
+        // A failure after the take-off must not leave the player without the look.
+        var restored = commandTestLook is not { } look || wear.WornRecipeId == look.Id || wear.Wear(look);
+        commandTestLook = null;
+        commandTestStep = CommandTestStep.Idle;
+        if (!restored)
+            detail += " The look could not be worn again; wear it from Saved looks.";
         Trace("test.command.finish", passed, detail);
         chatGui.Print($"[Sorcha command] {(passed ? "PASS" : "FAIL")} - {detail} See dalamud.log for the sanitized trace.");
     }

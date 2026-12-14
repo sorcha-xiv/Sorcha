@@ -576,6 +576,24 @@ internal sealed partial class GlamourerPreview
         }
     }
 
+    // The real character wears every piece of gear a saved look's state names; /sorcha test command checks a look worn
+    // by command with it. Weapons are left out: Glamourer keeps the job's own when the look's do not fit it.
+    public bool PlayerWearsGearOf(string lookState)
+    {
+        try
+        {
+            var (result, state) = getState.Invoke(0, Key);
+            return result == GlamourerApiEc.Success && JObject.Parse(lookState)["Equipment"] is JObject gear
+                && gear.Properties().All(slot => slot.Name is "MainHand" or "OffHand" || slot.Value["ItemId"] is not { } item
+                    || JToken.DeepEquals(item, state?["Equipment"]?[slot.Name]?["ItemId"]));
+        }
+        catch (Exception exception)
+        {
+            log.Warning("Sorcha could not read the character's Glamourer state ({ErrorType}).", exception.GetType().Name);
+            return false;
+        }
+    }
+
     private void ClearActor()
     {
         originalState = null;

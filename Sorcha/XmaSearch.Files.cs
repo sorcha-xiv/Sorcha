@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Sorcha;
 
-// What XMA reads found, kept on disk under online\xma (files.json, not-one-click-5.json, pictures.json,
+// What XMA reads found, kept on disk under online\xma (files.json, not-one-click-6.json, pictures.json,
 // installed-pictures.json).
 internal sealed partial class XmaSearch
 {
@@ -26,7 +26,7 @@ internal sealed partial class XmaSearch
         }
     }
 
-    // The ids of mods left out for having no one-click file (not-one-click-5.json), for /sorcha test hosts. Reads the disk on
+    // The ids of mods left out for having no one-click file (not-one-click-6.json), for /sorcha test hosts. Reads the disk on
     // first use, so not on the framework thread.
     internal string[] LeftOutIds()
     {
@@ -105,7 +105,7 @@ internal sealed partial class XmaSearch
         }
     }
 
-    // not-one-click-5.json: { id: version time } of mods without a one-click file. Older builds wrapped it as
+    // not-one-click-6.json: { id: version time } of mods without a one-click file. Older builds wrapped it as
     // { "Skipped": { ... } }.
     private static Dictionary<string, long> ReadState(string json)
     {

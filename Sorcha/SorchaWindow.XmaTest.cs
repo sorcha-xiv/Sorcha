@@ -191,7 +191,7 @@ internal sealed partial class SorchaWindow
             case XmaTestStep.ReadingNsfwPage:
                 if (xmaTestNsfwPage is not { IsCompleted: true } nsfwPage)
                     return;
-                if (!nsfwPage.IsCompletedSuccessfully || !XmaSearch.IsModPage(nsfwPage.Result, XmaNsfwModId))
+                if (!nsfwPage.IsCompletedSuccessfully || XmaSearch.ModPageProblem(nsfwPage.Result, XmaNsfwModId) is not null)
                 {
                     FinishXmaTest(false, $"RUE+'s page did not load as a mod page: {Describe(nsfwPage.Exception)}");
                     return;

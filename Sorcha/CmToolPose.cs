@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace Sorcha;
 
 // CMTool's pose files (.cmp): a flat JSON object of Anamnesis bone names (Waist, SpineA) holding rotations as hex bytes
-// of four little-endian floats, plus the race the pose was made on. Brio loads one only from a file
+// of four little-endian floats, plus the race the pose was made on. Brio loads one from a file like every pose
 // (BrioPreview.Poses.cs, LoadPoseFromFile), which imports its rotations alone. Its JSON route cannot: the legacy flag
 // applies the upgraded file's zero positions and scales too, and the character vanishes; a regular pose built from
 // the character's export with the file's rotations deformed shoulders, hips and hands (both seen on XMA 16704).

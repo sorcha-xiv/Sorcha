@@ -9,13 +9,14 @@ namespace Sorcha;
 // placement saved for the test card first, and requires the partner on the pose picked for it (or the named one) with that
 // file's head rotation, as far from the actor and as turned as its placement says (SorchaWindow.PosePlacement.cs), and
 // staying there while held for a recording (tools\Record-Sorcha.ps1 -Test couple) with the card's details open, turned by
-// the options' view angle. The partner's pose is read again as each hold ends, so a pose lost after it landed fails; a
+// the options' view angle. With self, the actor's own placement is saved too, and the actor must stand that far from its
+// spot while held (a view turn swings it about its spot) and back on it after leaving Poses. The partner's pose is read again as each hold ends, so a pose lost after it landed fails; a
 // redraw during the hold sends the partner back for its pose (KeepPartner), and the test waits and checks it again. With
 // relook, the partner then comes back in each of CoupleTestRelooks in turn, as picks under Partner looks like do, and is
 // checked the same way. With group, Add everyone then fills the stage (SorchaWindow.PoseCast.cs), and every partner must
 // hold its own file (none twice while the pack has files no one holds) where its placement puts it.
 // Leaving Poses must bring the actor back to its standing idle with no partner; then it exits. It downloads a real mod,
-// so it runs only by name. Nothing is installed, and the test card's placement is forgotten.
+// so it runs only by name. Nothing is installed, and the test card's placements are forgotten.
 internal sealed partial class SorchaWindow
 {
     private enum CoupleTestStep
@@ -203,9 +204,11 @@ internal sealed partial class SorchaWindow
                 var placed = pack.Poses.Count(pose => pose.Position is not null && pose.Rotation is not null);
                 coupleTestFindings.Add($"{pack.Poses.Count} poses, {placed} saying where their character stood");
                 Trace("test.couple.actor", true, $"The actor holds pose {actorPose.Index + 1} of {pack.Poses.Count} ({pack.Poses[actorPose.Index].Label}), frozen.");
-                if (!(coupleTestOptions.Placement is { } placement ? posePlacements.Set(actorPose.Key, placement) : posePlacements.Forget(actorPose.Key)))
+                var actorPlacementKey = ActorPlacementKey(actorPose.Key);
+                if (!(coupleTestOptions.Placement is { } placement ? posePlacements.Set(actorPose.Key, placement) : posePlacements.Forget(actorPose.Key))
+                    || !(coupleTestOptions.Self is { } self ? posePlacements.Set(actorPlacementKey, self) : posePlacements.Forget(actorPlacementKey)))
                 {
-                    FailCoupleTest("The test card's partner placement could not be saved.");
+                    FailCoupleTest("The test card's placements could not be saved.");
                     return;
                 }
                 if (AddPosePartner(actorPose.Key) is not { } added)
@@ -244,11 +247,13 @@ internal sealed partial class SorchaWindow
                     FailCoupleTest(partnerHead);
                     return;
                 }
-                if (CheckCoupleTestSpot(partner, coupleTestPlacement) is { } spot)
+                if ((CheckCoupleTestSpot(partner, coupleTestPlacement) ?? CheckCoupleTestActorSpot()) is { } spot)
                 {
                     FailCoupleTest(spot);
                     return;
                 }
+                if (coupleTestOptions.Self is { } actorSelf)
+                    coupleTestFindings.Add($"the actor {actorSelf.Offset.Length():F2} m from its spot");
                 coupleTestFindings.Add($"the partner on pose {partnerIndex + 1} ({held.Poses[partnerIndex].Label}), {coupleTestPlacement.Meters:F2} m from the actor and turned {coupleTestPlacement.Degrees:F0} degrees");
                 if (coupleTestRelooks == 0 && coupleTestOptions.ViewDegrees != 0f && !brio.Rotate(coupleTestOptions.ViewDegrees * MathF.PI / 180f))
                 {
@@ -272,7 +277,7 @@ internal sealed partial class SorchaWindow
                 }
                 if (Stopwatch.GetElapsedTime(coupleTestWaitStarted) < TimeSpan.FromSeconds(coupleTestOptions.HoldSeconds))
                 {
-                    if (CheckCoupleTestSpot(heldPartner, coupleTestPlacement) is { } drift)
+                    if ((CheckCoupleTestSpot(heldPartner, coupleTestPlacement) ?? CheckCoupleTestActorSpot()) is { } drift)
                         FailCoupleTest($"While held: {drift}");
                     return;
                 }
@@ -334,13 +339,14 @@ internal sealed partial class SorchaWindow
                 break;
 
             case CoupleTestStep.WaitingForIdle:
-                if (brio.IsActorPosed || brio.PartnerCount > 0 || cast.Count > 0 || brio.ActorSpeed() is not > 0f || !brio.IsActorStanding)
+                if (brio.IsActorPosed || brio.PartnerCount > 0 || cast.Count > 0 || brio.ActorSpeed() is not > 0f || !brio.IsActorStanding
+                    || brio.ActorDistanceFromSpot() is not < CoupleTestMaxMeters)
                 {
                     if (Stopwatch.GetElapsedTime(coupleTestWaitStarted) > TimeSpan.FromSeconds(3))
-                        FailCoupleTest($"Leaving Poses did not bring the standing idle back (posed {brio.IsActorPosed}, partners {brio.PartnerCount}, speed {brio.ActorSpeed()}, {DescribeStance(brio.ReadLocalActorStance())}).");
+                        FailCoupleTest($"Leaving Poses did not bring the standing idle back on the actor's spot (posed {brio.IsActorPosed}, partners {brio.PartnerCount}, speed {brio.ActorSpeed()}, {brio.ActorDistanceFromSpot():F3} m from its spot, {DescribeStance(brio.ReadLocalActorStance())}).");
                     return;
                 }
-                Trace("test.couple.idle", true, "Leaving Poses brought the actor back to its standing idle without partners.");
+                Trace("test.couple.idle", true, "Leaving Poses brought the actor back to its standing idle on its spot without partners.");
                 Close();
                 coupleTestStep = CoupleTestStep.WaitingForExit;
                 break;
@@ -432,6 +438,15 @@ internal sealed partial class SorchaWindow
                 ? $"Partner {PartnerNumber(partner)} stands {gap.Meters:F2} m away turned {gap.Degrees:F1} degrees; its placement says {placement.Meters:F2} m and {placement.Degrees:F1} degrees."
             : null;
 
+    // The actor as far from its spot as its own placement says (none: on its spot).
+    private string? CheckCoupleTestActorSpot()
+    {
+        var expected = coupleTestOptions.Self?.Offset.Length() ?? 0f;
+        return brio.ActorDistanceFromSpot() is not { } distance ? "The actor's model could not be read."
+            : MathF.Abs(distance - expected) > CoupleTestMaxMeters ? $"The actor stands {distance:F2} m from its spot; its placement says {expected:F2} m."
+            : null;
+    }
+
     // Every partner of the group on its own file while the pack has files no one holds, its body whole, its checked bone
     // turned as its file says, and standing where its placement puts it.
     private string? CheckCoupleTestGroup()
@@ -470,8 +485,8 @@ internal sealed partial class SorchaWindow
 
     private void EndCoupleTest()
     {
-        if (coupleTestEntry is { } entry && !posePlacements.Forget(entry.Mod.Key))
-            log.Warning("Sorcha could not forget its couple test's partner placement.");
+        if (coupleTestEntry is { } entry && !(posePlacements.Forget(entry.Mod.Key) & posePlacements.Forget(ActorPlacementKey(entry.Mod.Key))))
+            log.Warning("Sorcha could not forget its couple test's placements.");
         coupleTestStep = CoupleTestStep.Idle;
         coupleTestPage = null;
         coupleTestLinked = null;

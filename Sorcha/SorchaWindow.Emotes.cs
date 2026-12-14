@@ -131,7 +131,7 @@ internal sealed partial class SorchaWindow
             }
             ImGui.EndDisabled();
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                ImGui.SetTooltip("For emotes made for two\nAdds a partner of the other gender");
+                ImGui.SetTooltip("Adds a partner for emotes made for two");
             DrawPartnerChoices(mod, emote, siblings);
         }
         return true;

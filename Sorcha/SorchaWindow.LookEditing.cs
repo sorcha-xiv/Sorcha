@@ -137,11 +137,9 @@ internal sealed partial class SorchaWindow
         }
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip(edited is null
-                ? changed ? "Save and wear this look.\nThe studio closes." : "Preview a change first."
-                : changed ? $"Save changes to {edited.Name} and wear it.\nThe studio closes."
-                : refresh ? $"Save {edited.Name} again so its partner shows your body mod.\nThe studio closes."
-                : $"Change something to save {edited.Name}.");
+            ImGui.SetTooltip(changed ? "Save, wear and close"
+                : refresh ? "Save again so its partner shows your body mod"
+                : edited is null ? "Preview a change first" : "Change something first");
         if (edited is not null)
         {
             ImGui.SameLine();
@@ -151,7 +149,7 @@ internal sealed partial class SorchaWindow
                 AskLookName();
             ImGui.EndDisabled();
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                ImGui.SetTooltip($"Save as a new look and wear it.\n{edited.Name} stays unchanged.\nThe studio closes.");
+                ImGui.SetTooltip($"{edited.Name} stays unchanged");
         }
         ImGui.SameLine();
         ImGui.SetCursorPosY(rowTop);
@@ -160,9 +158,7 @@ internal sealed partial class SorchaWindow
             RequestExit();
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(edited is null
-                ? "Leave the studio.\nUnsaved previews are undone."
-                : $"Leave the studio.\n{edited.Name} stays unchanged.");
+            ImGui.SetTooltip(edited is null ? "Undo previews and leave" : "Leave without saving");
     }
 
     // In place of the footer's buttons, on the same single row, so nothing else can be clicked in between: Escape

@@ -116,12 +116,13 @@ internal sealed class XmaClient : IDisposable
     // builds from Heliosphere in the browser, or one on Mega, Google Drive or Patreon (the last four not paced, since
     // they ask nothing of XMA).
     // Throws like OnlineWeb.DownloadAsync, or TimeoutException.
-    public Task DownloadAsync(string url, string target, long maxBytes, Action<double>? progress, CancellationToken cancellation)
+    public Task DownloadAsync(OnlineFile file, string target, long maxBytes, Action<double>? progress, CancellationToken cancellation)
     {
+        var url = file.Url;
         if (!Source.OwnsPackage(url))
             throw new InvalidDataException(NotOnXma);
         if (HeliosphereLink.Parse(url) is { } heliosphere)
-            return browser.BuildHeliosphereAsync(heliosphere, target, maxBytes, progress, cancellation);
+            return browser.BuildHeliosphereAsync(heliosphere with { Variant = file.HeliosphereVariant }, target, maxBytes, progress, cancellation);
         if (MegaLink.Parse(url) is { } mega)
             return Mega.DownloadAsync(mega, target, maxBytes, progress, cancellation);
         if (DriveLink.Parse(url) is { } drive)

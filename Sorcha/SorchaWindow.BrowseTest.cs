@@ -68,8 +68,8 @@ internal sealed partial class SorchaWindow
         Open();
     }
 
-    // Draw entry point: times the frame while the browse test runs.
-    public void Draw()
+    // Times the frame while the browse test runs; Draw (SorchaWindow.Audit.cs) calls it on every frame.
+    private void DrawTimedForBrowse()
     {
         if (browseTestStep != BrowseTestStep.Browsing)
         {

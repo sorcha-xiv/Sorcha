@@ -78,7 +78,8 @@ internal sealed record SharedLook(int Version, SharedMod[] Mods)
         return count >= 0 && EidHeader + (long)count * EidEntry == eid.Length;
     }
 
-    private static bool IsSane(SharedLook look)
+    // Also checks a share kept with a saved partner look (SavedShare), read back from disk.
+    public static bool IsSane(SharedLook look)
         => look.Version == CurrentVersion && look.Mods is { Length: <= MaxMods }
             && look.Mods.All(mod => mod is { Name.Length: > 0 and <= MaxText, Website.Length: <= MaxText, Options.Count: <= MaxOptions }
                 && mod.Options.All(group => group.Key.Length <= MaxText && group.Value is { Length: <= MaxOptions }

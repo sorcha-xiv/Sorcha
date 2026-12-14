@@ -156,8 +156,8 @@ internal sealed partial class SorchaWindow
             else if (ImGui.IsItemHovered())
             {
                 ImGui.SetTooltip(kept
-                    ? "Your own gear stays here.\nPick the mod's piece to wear it."
-                    : "Pick Keep your own to keep your gear here.");
+                    ? "Your own gear stays here"
+                    : "Pick Keep your own to keep your gear here");
             }
             if (!kept)
             {

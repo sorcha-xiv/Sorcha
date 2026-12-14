@@ -6,6 +6,9 @@ internal enum SharedModRoute
     Installed,
     // One XIV Mod Archive mod page (Key: the mod id), installed like a card's click.
     Xma,
+    // Known page for a package name (Key: XMA id or canonical public post). Both require the package's own name.
+    XmaHint,
+    Patreon,
     // One Heliosphere mod page (Key: the page address), built like a recolor's original.
     Heliosphere,
     // No page Sorcha downloads from (Reason says where its page is): looked up on XIV Mod Archive by its name (Key),
@@ -16,12 +19,31 @@ internal enum SharedModRoute
 }
 
 // One mod of a shared look and how this player gets it.
-internal sealed record SharedModStep(SharedMod Mod, SharedModRoute Route, string Key, string Reason);
+internal sealed record SharedModStep(SharedMod Mod, SharedModRoute Route, string Key, string Reason)
+{
+    public string? Variant { get; } = Route switch
+    {
+        SharedModRoute.Heliosphere => HeliosphereLink.SharedVariant(Mod.Name),
+        SharedModRoute.XmaHint or SharedModRoute.Patreon => Mod.Name.Trim(),
+        _ => null,
+    };
+    public (SharedModRoute Route, string Key, string? Variant) Identity => (Route, Key, Variant);
+
+    // A hint, a bundle or a different public label identifies a page only. Its package must pass
+    // the name check before either reusing a local copy or asking Penumbra to install it.
+    public string? RequiredNameFor(OnlineMod page) => Route switch
+    {
+        SharedModRoute.Patreon or SharedModRoute.XmaHint => Mod.Name.Trim(),
+        SharedModRoute.XmaByName when SharedBundle.HasRaceVersion(Key) || SharedModMatch.IsHairAlias(page, Key)
+            || !SharedModMatch.Confirmed(page, Key) => Key,
+        _ => null,
+    };
+}
 
 // What getting a shared look's mods takes on this PC (SorchaWindow.SharedDownloads.cs): each mod is installed already
 // (same name, or the same XIV Mod Archive page as an installed mod's meta.json), downloadable from its own page, else
-// looked up on XIV Mod Archive by name. A mod's page is the sender's meta.json Website, untrusted: only an address
-// XmaSearch.ModIdOf or HeliosphereLink.Parse accepts leads anywhere. Two shared mods with one page or name download once.
+// identified by SharedPages or looked up on XIV Mod Archive by name. Only XMA and Heliosphere mod links
+// are accepted from the sender's untrusted Website. A page is downloaded once per variant.
 internal sealed record SharedLookPlan(SharedModStep[] Steps)
 {
     public const string NoPage = "No page";
@@ -29,8 +51,9 @@ internal sealed record SharedLookPlan(SharedModStep[] Steps)
     public const string OtherSite = "Another site";
 
     // Own pages first, then name searches, which may find nothing.
-    public SharedModStep[] Downloads { get; } = Steps.Where(step => step.Route is SharedModRoute.Xma or SharedModRoute.Heliosphere or SharedModRoute.XmaByName)
-        .DistinctBy(step => (step.Route, step.Key)).OrderBy(step => step.Route == SharedModRoute.XmaByName).ToArray();
+    public SharedModStep[] Downloads { get; } = Steps.Where(step => step.Route is SharedModRoute.Xma or SharedModRoute.XmaHint
+            or SharedModRoute.Patreon or SharedModRoute.Heliosphere or SharedModRoute.XmaByName)
+        .DistinctBy(step => step.Identity).OrderBy(step => step.Route == SharedModRoute.XmaByName).ToArray();
 
     public int ByName { get; } = Steps.Where(step => step.Route == SharedModRoute.XmaByName).DistinctBy(step => step.Key).Count();
 
@@ -38,17 +61,26 @@ internal sealed record SharedLookPlan(SharedModStep[] Steps)
 
     public int Unavailable { get; } = Steps.Count(step => step.Route == SharedModRoute.Unavailable);
 
-    // installed: the player's mods as (directory, name, XmaId from its meta.json, else empty).
-    public static SharedLookPlan For(SharedLook look, IEnumerable<(string Directory, string Name, string XmaId)> installed,
-        IReadOnlyDictionary<(SharedModRoute Route, string Key), (string Directory, string Name)>? received = null)
+    public static SharedLookPlan For(SharedLook look, IEnumerable<ModChoice> installed,
+        IReadOnlyDictionary<(SharedModRoute Route, string Key, string? Variant), (string Directory, string Name)>? received = null)
     {
         var byName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var byXma = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (directory, name, xmaId) in installed)
+        var untagged = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        var defaults = new Dictionary<HeliosphereLink, ModChoice?>();
+        foreach (var item in installed)
         {
-            byName.TryAdd(name.Trim(), directory);
-            if (xmaId.Length > 0)
-                byXma.TryAdd(xmaId, directory);
+            byName.TryAdd(item.Name.Trim(), item.Directory);
+            if (item.XmaId.Length > 0)
+                byXma.TryAdd(item.XmaId, item.Directory);
+            if (item.Heliosphere is { } page && !defaults.TryAdd(page, item))
+                defaults[page] = null;
+
+            // An imported package can omit the sender's creator prefix. A second package with that
+            // base name or a different prefix makes the name alone insufficient.
+            var bare = ModCatalog.WithoutCreatorTags(item.Name).Trim();
+            if (!untagged.TryAdd(bare, bare == item.Name.Trim() ? item.Directory : null))
+                untagged[bare] = null;
         }
         var steps = new List<SharedModStep>(look.Mods.Length);
         foreach (var mod in look.Mods)
@@ -60,7 +92,21 @@ internal sealed record SharedLookPlan(SharedModStep[] Steps)
             else if (xmaId.Length > 0)
                 Download(SharedModRoute.Xma, xmaId);
             else if (HeliosphereLink.Parse(WithHttps(website)) is { } link)
-                Download(SharedModRoute.Heliosphere, link.PageUrl);
+            {
+                // The Heliosphere plugin adds " (Default)" to the website builder's package name.
+                // Other variants on the same page must not count as that package.
+                if (defaults.GetValueOrDefault(link) is { } item
+                    && string.Equals(mod.Name.Trim(), $"{item.Name.Trim()} (Default)", StringComparison.OrdinalIgnoreCase))
+                    steps.Add(new SharedModStep(mod, SharedModRoute.Installed, item.Directory, string.Empty));
+                else
+                    Download(SharedModRoute.Heliosphere, link.PageUrl);
+            }
+            else if (ModCatalog.WithoutCreatorTags(mod.Name).Trim() is { Length: > 0 } bare && untagged.GetValueOrDefault(bare) is { } match)
+                steps.Add(new SharedModStep(mod, SharedModRoute.Installed, match, string.Empty));
+            else if (SharedPages.CreatorPost(website, mod.Name) is { } post)
+                Download(SharedModRoute.Patreon, post.Address);
+            else if (SharedPages.XmaId(mod.Name) is { } id)
+                Download(SharedModRoute.XmaHint, id);
             else if (XmaSearch.TitleKey(mod.Name).Length > 0)
                 Download(SharedModRoute.XmaByName, mod.Name.Trim(), ReasonFor(website));
             else
@@ -70,20 +116,16 @@ internal sealed record SharedLookPlan(SharedModStep[] Steps)
             // library reloads, only while that name still identifies the same directory.
             void Download(SharedModRoute route, string key, string reason = "")
             {
-                if (received is not null && received.TryGetValue((route, key), out var package)
+                var step = new SharedModStep(mod, route, key, reason);
+                if (received is not null && received.TryGetValue(step.Identity, out var package)
                     && byName.TryGetValue(package.Name.Trim(), out var current) && current == package.Directory)
                     steps.Add(new SharedModStep(mod, SharedModRoute.Installed, current, string.Empty));
                 else
-                    steps.Add(new SharedModStep(mod, route, key, reason));
+                    steps.Add(step);
             }
         }
         return new SharedLookPlan([.. steps]);
     }
-
-    // The mods of a route without a page Sorcha downloads from, counted by reason, most first ("24 Ko-fi").
-    public IEnumerable<(string Reason, int Count)> ByReason(SharedModRoute route)
-        => Steps.Where(step => step.Route == route).GroupBy(step => step.Reason)
-            .Select(group => (group.Key, group.Count())).OrderByDescending(group => group.Item2).ThenBy(group => group.Key, StringComparer.Ordinal);
 
     // Creators write pages with or without https://.
     private static string WithHttps(string website)
@@ -113,6 +155,7 @@ internal sealed record SharedLookPlan(SharedModStep[] Steps)
     internal static void SelfCheck()
     {
         static SharedMod Mod(string name, string website) => new(name, website, []);
+        static ModChoice Local(string directory, string name, string id) => new(directory, name, ModCategory.Other, [], [], null, null, [], id);
         var look = new SharedLook(SharedLook.CurrentVersion,
         [
             Mod("Bibo+", "https://www.xivmodarchive.com/modid/1"),
@@ -129,7 +172,7 @@ internal sealed record SharedLookPlan(SharedModStep[] Steps)
             Mod(" Nails ", "https://ko-fi.com/other"),
             Mod("[***]", string.Empty),
         ]);
-        var plan = For(look, [("bibo dir", "Bibo+", string.Empty), ("jacket dir", "Jacket", "2")]);
+        var plan = For(look, [Local("bibo dir", "Bibo+", string.Empty), Local("jacket dir", "Jacket", "2")]);
         var routes = plan.Steps.Select(step => step.Route).ToArray();
         if (!routes.SequenceEqual([SharedModRoute.Installed, SharedModRoute.Installed, SharedModRoute.Installed, SharedModRoute.Xma, SharedModRoute.Xma,
                 SharedModRoute.Heliosphere, SharedModRoute.XmaByName, SharedModRoute.XmaByName, SharedModRoute.XmaByName, SharedModRoute.XmaByName,
@@ -140,15 +183,32 @@ internal sealed record SharedLookPlan(SharedModStep[] Steps)
             throw new InvalidOperationException("A shared look's mods must be matched by name or XMA page, downloaded once per page or name, and searched by name without a page.");
         // A name search can find a mod installed under a different name. Its page is absent from the share.
         var nails = new SharedLook(SharedLook.CurrentVersion, [look.Mods[8], look.Mods[11]]);
-        var received = new Dictionary<(SharedModRoute, string), (string, string)> { [(SharedModRoute.XmaByName, "Nails")] = ("hands", "Manicure") };
-        var after = For(nails, [("hands", "Manicure", "8")], received);
+        var received = new Dictionary<(SharedModRoute, string, string?), (string, string)> { [(SharedModRoute.XmaByName, "Nails", null)] = ("hands", "Manicure") };
+        var after = For(nails, [Local("hands", "Manicure", "8")], received);
         if (after.Installed != 2 || after.Steps.Any(step => step.Key != "hands") || after.Downloads.Length != 0
-            || For(nails, [("hands", "Another mod", "9")], received).Installed != 0 || For(nails, [], received).Installed != 0)
+            || For(nails, [Local("hands", "Another mod", "9")], received).Installed != 0 || For(nails, [], received).Installed != 0)
             throw new InvalidOperationException("A completed download must match its installed package only while that package remains in the library.");
 
-        // Ko-fi twice, the others once, then by reason.
-        if (!plan.ByReason(SharedModRoute.XmaByName).SequenceEqual([("Ko-fi", 2), (OtherSite, 1), (NoPage, 1), ("Patreon", 1), (CreatorPage, 1)])
-            || !plan.ByReason(SharedModRoute.Unavailable).SequenceEqual([(NoPage, 1)]))
+        var link = HeliosphereLink.Parse(plan.Downloads[1].Key)!;
+        var renamed = new SharedLook(SharedLook.CurrentVersion, [Mod("[studio] Ribbon", ""), Mod("[HS] Notes (Default)", link.PageUrl)]);
+        var ribbon = Local("r", "Ribbon", "");
+        var notes = Local("n", "[HS] Notes", "") with { Heliosphere = link };
+        if (For(renamed, [ribbon, notes]).Installed != 2
+            || For(renamed, [ribbon, ribbon with { Name = "[other] Ribbon" }, notes with { Heliosphere = null }]).Installed != 0
+            || For(renamed, [ribbon with { Name = "[other] Ribbon" }, notes with { Name = "[HS] Notes (Extra)" }]).Installed != 0)
+            throw new InvalidOperationException("Reopening must recognize unambiguous imports without substituting another creator or variant.");
+
+        var variants = new SharedLook(SharedLook.CurrentVersion, [Mod("[HS] Set (Base)", link.PageUrl), Mod("[HS] Set (Extra)", link.PageUrl)]);
+        var both = For(variants, []).Downloads;
+        if (both is not [{ Variant: "Base" }, { Variant: "Extra" }])
+            throw new InvalidOperationException("Two shared variants of one Heliosphere mod need separate downloads.");
+        received[both[0].Identity] = (ribbon.Directory, ribbon.Name);
+        if (For(variants, [ribbon], received).Downloads is not [{ Variant: "Extra" }])
+            throw new InvalidOperationException("Receiving one variant must leave the other one missing.");
+
+        if (!plan.Steps.Where(step => step.Route == SharedModRoute.XmaByName).Select(step => step.Reason)
+                .SequenceEqual(["Ko-fi", CreatorPage, NoPage, OtherSite, "Patreon", "Ko-fi"])
+            || plan.Steps[^1] is not { Route: SharedModRoute.Unavailable, Reason: NoPage })
             throw new InvalidOperationException("Shared mods without a page must be counted under fixed reasons, never their addresses.");
     }
 #endif

@@ -77,8 +77,7 @@ internal sealed partial class SorchaWindow
         }
     }
 
-    // Every live test starts from a closed studio outside GPose with the HUD visible, so it can verify that
-    // state comes back. A refusal is printed and traced as the test's FAIL finish, which tools\Invoke-SorchaHarness.ps1 reads.
+    // Update steps the tests only while this holds, so a test missing here never advances.
     private bool IsTestRunning =>
         presentationTestStep != PresentationTestStep.Idle ||
         guidedTestStep != GuidedTestStep.Idle ||
@@ -107,12 +106,50 @@ internal sealed partial class SorchaWindow
         bustTestStep != BustTestStep.Idle ||
         demoTestStep != DemoTestStep.Idle ||
         earsTestStep != EarsTestStep.Idle ||
-        outfitTestStep != OutfitTestStep.Idle;
+        outfitTestStep != OutfitTestStep.Idle ||
+        shareTestStep != ShareTestStep.Idle ||
+        commandTestStep != CommandTestStep.Idle;
+
+    private void AdvanceTests()
+    {
+        AdvancePresentationTest();
+        AdvanceGuidedTest();
+        AdvanceRecipeTest();
+        AdvancePoseTest();
+        AdvanceOpenTest();
+        AdvanceStageTest();
+        AdvanceWearTest();
+        AdvanceEditTest();
+        AdvanceBrowseTest();
+        AdvanceArrivalTest();
+        AdvanceTryoutTest();
+        AdvanceXmaTest();
+        AdvanceHeliosphereTest();
+        AdvanceMegaTest();
+        AdvanceDriveTest();
+        AdvancePatreonTest();
+        AdvanceHostSurveyTest();
+        AdvanceRecolorTest();
+        AdvanceClothesTest();
+        AdvanceEmoteTest();
+        AdvanceCompanionsTest();
+        AdvanceAnimationTest();
+        AdvancePairTest();
+        AdvanceCoupleTest();
+        AdvanceBustTest();
+        AdvanceDemoTest();
+        AdvanceEarsTest();
+        AdvanceOutfitTest();
+        AdvanceShareTest();
+        AdvanceCommandTest();
+    }
 
     // The studio layers a test previewed, top first: a worn look's mods are studio layers too (PenumbraPreview.ActiveLayers).
     private RecipeLayer[] TestPreviewedLayers()
         => [.. preview.ActiveLayers.Where(layer => !preview.WornLayers.Any(worn => IsSelectedMod(worn.ModDirectory, layer.ModDirectory)))];
 
+    // Every live test starts from a closed studio outside GPose with the HUD visible, so it can verify that
+    // state comes back. A refusal is printed and traced as the test's FAIL finish, which tools\Invoke-SorchaHarness.ps1 reads.
     private bool CanStartTest(string prefix, string traceName)
     {
         var refusal =

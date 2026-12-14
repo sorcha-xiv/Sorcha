@@ -39,13 +39,13 @@ internal sealed partial class SorchaWindow
             if (PrimaryButton(FitText("Open Penumbra's Collections tab", width), ButtonHeight.Row))
                 requestedAction = OpenPenumbraCollections;
             if (ImGui.IsItemHovered())
-                ImGui.SetTooltip("Opens Penumbra where your character can get its own collection.\nWear the look again once it has one.");
+                ImGui.SetTooltip("Give your character its own collection there");
             return;
         }
         if (PrimaryButton(FitText($"Use {own.Name} for your character", width), ButtonHeight.Row))
             requestedAction = () => UseOfferedCollection(own.Id, offer);
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip($"Sets {own.Name} for Your Character in Penumbra, then wears the look.\nOthers keep the shared collection.");
+            ImGui.SetTooltip("Then wears the look");
     }
 
     // Keeps the failure line and its steps on screen, since the player follows them in Penumbra's window.

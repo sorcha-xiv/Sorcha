@@ -35,6 +35,11 @@ internal sealed partial class XmaSearch
         if (ReadSearch(mixed).Items.Length != 1 || ReadSearch(mixed, nsfw: true).Items.Select(item => item.Mod.Id).SequenceEqual(["1", "2"]) is false)
             throw new InvalidOperationException("NSFW mods must show only with the sign-in's NSFW, and NSFL mods never.");
 
+        if (!SharedTypes.Contains(VfxType) || ReadSearch("""
+            { "searchResults": [{ "id": 7, "type": 14, "name": "Casting Circle" }] }
+            """).Items is not [{ Mod.Type: "VFX", Mod.Parts: ModCategory.Other }])
+            throw new InvalidOperationException("A shared skill effect must be searchable as VFX.");
+
         // Two measured Clothes pages kept 8 and 6 one-click mods of 15.
         static bool Laid(int[] counts, bool exhausted, ListPage[] expected) => Paginate(counts, exhausted).SequenceEqual(expected);
         if (!Laid([8, 6], true, [new(0, 10, 0, 1), new(10, 14, 1, 1)])
@@ -107,6 +112,12 @@ internal sealed partial class XmaSearch
             || ReadMod(Page(1, 4, "Both", mega, uploads), elsewhere: megaFile)?.File.Url != "https://www.xivmodarchive.com/modid/1/files/c.ttmp2"
             || ReadMod(Page(1, 11, "Legacy", mega), elsewhere: megaFile) is not null)
             throw new InvalidOperationException("An XMA mod linking to Mega must take what the link holds, after any file XMA hosts, and only when it is shown.");
+        const string trello = "https://trello.com/c/Abc123YZ";
+        if (LinkedOf(Page(1, 4, "Ribbon", trello)) != trello
+            || LinkedOf(Page(1, 4, "Ribbon", trello, $$"""{ "m": { "link": "{{mega}}", "order": 1, "upload_id": null } }""")) != mega
+            || ReadMod(Page(1, 4, "Ribbon", trello)) is not null)
+            throw new InvalidOperationException("A Trello card can lead to a package only when a direct download is missing.");
+
         // Mod 20415's shape: the primary download is a Drive folder; a Mega link before it in the page's order wins.
         const string drive = "https://drive.google.com/drive/folders/1uZlSocvNOGbryPESvzeLlTmVtUL2XfYG";
         var driveFile = new OnlineFile("Asymmetrical Eyes Framework 2.0.2.pmp", 27_849_408, string.Empty, drive);
@@ -145,10 +156,7 @@ internal sealed partial class XmaSearch
         if (ReadMod(adult, nsfw: true) is not { Key: "xma/1" } || !IsNsfwPage(adult) || IsNsfwPage(Page(1, 2, "Plain body", "/modid/1/files/a.pmp"))
             || ReadMod(adult.Replace("\"nsfw\": true", "\"nsfw\": true, \"nsfl\": true", StringComparison.Ordinal), nsfw: true) is not null)
             throw new InvalidOperationException("A signed-in player's NSFW mod page must come from XMA like any other, never an NSFL one.");
-        if (!IsModPage(Page(1, 4, "Elsewhere", "https://www.patreon.com/a.pmp"), "1") || IsModPage(Page(1, 4, "Another mod", "/modid/1/files/a.pmp"), "2")
-            || IsModPage("""{ "mod": { "id": 1 } }""", "1") || IsModPage("""{ "error": "Too many requests" }""", "1")
-            || IsModPage("[]", "1") || IsModPage("<html>", "1"))
-            throw new InvalidOperationException("Only a mod's own page may say that it has no one-click file.");
+        CheckModPageResponses(Page(1, 4, "Elsewhere", "https://www.patreon.com/a.pmp"));
         if (ReadMod(Page(1, 4, "Escape", "/modid/1/files/..%2F..%5Ca.pmp"))?.File.Name != ".._.._a.pmp")
             throw new InvalidOperationException("An XMA file name must not leave Sorcha's folder.");
         if (ReadMod(Page(1, 4, "Default picture", "/modid/1/files/a.pmp").Replace("mod-thumbnails/a.jpg", "images/thumbnail-default.jpg", StringComparison.Ordinal)) is not { ImageUrl.Length: 0 })

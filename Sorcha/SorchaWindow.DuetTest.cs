@@ -151,7 +151,16 @@ internal sealed partial class SorchaWindow
         // The previous fixture's picture has been checked. Use its cleanup slot for the target save and finish
         // the download in the same frame, before AdvanceRecipeIo can return the saved id.
         DeletePairTestLook();
-        if (targetLook is not { } target || !QueuePartnerLookSave(target, recipe =>
+        var exitName = $"[c] Sorcha duet exit {Guid.NewGuid():N} - Hair for HAMVERL and Bunboys";
+        var share = new SharedLook(SharedLook.CurrentVersion,
+            [new SharedMod("Duet shared look", string.Empty, []), new SharedMod(exitName, string.Empty, [])]);
+        if (targetLook is not { } target)
+        {
+            FailPairTest("The duet's target copy is gone.");
+            return;
+        }
+        studioTarget = new SharedTarget(target, share);
+        if (!QueuePartnerLookSave(target, studioTarget.ToSaved(), recipe =>
             {
                 pairTestLookId = recipe.Id;
                 TargetLookSaved(recipe);
@@ -160,12 +169,9 @@ internal sealed partial class SorchaWindow
             FailPairTest("The duet's target copy could not be saved.");
             return;
         }
-        var share = new SharedLook(SharedLook.CurrentVersion,
-            [new SharedMod("Duet shared look", string.Empty, []), new SharedMod("Duet after exit", string.Empty, [])]);
-        studioTarget = new SharedTarget(target, share);
         // Supply the first package now. The second is the one remaining download when the test exits.
-        StartSharedDownload(new SharedLookPlan([SharedLookPlan.For(share, []).Steps[0]]));
-        SharedModArrived(sharedDownload!, installed);
+        sharedDownload = new SharedDownload(studioTarget, [SharedLookPlan.For(share, []).Steps[0]], CharacterBodyMod);
+        SharedModArrived(sharedDownload, installed);
     }
 
     private bool CheckSharedDuetCopy(CastPartner partner, PartnerLook look)

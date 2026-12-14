@@ -7,11 +7,13 @@ namespace Sorcha;
 // Forward in front of it (+Z, the way it faces), Turn degrees about the vertical from the actor's facing, and Height the
 // partner's height as a share of the actor's (1 for the same height). Pose files often say only part of this (a .cmp
 // says nothing, and none says the heights its creator used), so the player sets the rest (SorchaWindow.PosePlacement.cs).
+// The actor's own placement uses the same record in the stage's frame (BrioPreview.ActorPlacement.cs), Height unused.
 internal sealed record PosePlacement(float Side, float Up, float Forward, float Turn, float Height)
 {
-    public const float MaxSide = 3f;
-    public const float MaxUp = 1.5f;
-    public const float MaxForward = 3f;
+    // The sliders span these ranges, so a narrower range means finer steps when a handle is dragged.
+    public const float MaxSide = 2f;
+    public const float MaxUp = 1f;
+    public const float MaxForward = 2f;
     public const float MinHeight = 0.5f;
     public const float MaxHeight = 2f;
 
@@ -56,6 +58,28 @@ internal sealed record PosePlacement(float Side, float Up, float Forward, float 
 
     [JsonIgnore]
     public bool IsFinite => float.IsFinite(Side) && float.IsFinite(Up) && float.IsFinite(Forward) && float.IsFinite(Turn) && float.IsFinite(Height);
+
+    // This partner placement moved so the partner stays where it stands while the actor's own placement goes from `from`
+    // to `to`; its height is kept.
+    public PosePlacement Rebased(PosePlacement from, PosePlacement to)
+    {
+        var onStage = from.Offset + Vector3.Transform(Offset, from.Rotation);
+        var offset = Vector3.Transform(onStage - to.Offset, Quaternion.Inverse(to.Rotation));
+        return new PosePlacement(offset.X, offset.Y, offset.Z, Turn + from.Turn - to.Turn, Height).Clamped();
+    }
+
+    // This actor placement turned to `turn` about the middle of its group, the actor and its partners at `partners` (in the
+    // actor's frame), so the group turns in place instead of swinging around the actor. The middle stays put, so a drag
+    // can turn the group a little each frame.
+    public PosePlacement TurnedAbout(float turn, IReadOnlyList<PosePlacement> partners)
+    {
+        var sum = Vector3.Zero;
+        foreach (var partner in partners)
+            sum += partner.Offset;
+        var middle = Vector3.Transform(sum / (partners.Count + 1), Rotation);
+        var shift = Offset + middle - Vector3.Transform(middle, Quaternion.CreateFromAxisAngle(Vector3.UnitY, (turn - Turn) * MathF.PI / 180f));
+        return (this with { Side = shift.X, Forward = shift.Z, Turn = turn }).Clamped();
+    }
 }
 
 internal sealed record PosePlacementsFile(int Version, Dictionary<string, PosePlacement> Placements);
@@ -138,6 +162,23 @@ internal sealed class PosePlacements
         if (new PosePlacement(9f, -9f, 9f, 540f, 9f).Clamped() != new PosePlacement(PosePlacement.MaxSide, -PosePlacement.MaxUp, PosePlacement.MaxForward, 180f, PosePlacement.MaxHeight)
             || new PosePlacement(0f, 0f, 0f, -190f, 0.1f).Clamped() is not { Turn: 170f, Height: PosePlacement.MinHeight })
             throw new InvalidOperationException("A placement must stay within the controls' ranges.");
+
+        // The actor moving and turning under "You" leaves its partner where it stood.
+        var actorFrom = new PosePlacement(0.1f, 0f, -0.2f, 30f, 1f);
+        var actorTo = new PosePlacement(-0.4f, -0.3f, 0.5f, -75f, 1f);
+        var partnerAt = new PosePlacement(0.7f, 0.1f, 0.2f, 160f, 0.9f);
+        var rebased = partnerAt.Rebased(actorFrom, actorTo);
+        if (Vector3.Distance(actorFrom.Offset + Vector3.Transform(partnerAt.Offset, actorFrom.Rotation), actorTo.Offset + Vector3.Transform(rebased.Offset, actorTo.Rotation)) > 0.0001f
+            || BrioPoseJson.RotationDistance(actorFrom.Rotation * partnerAt.Rotation, actorTo.Rotation * rebased.Rotation) > 0.00001f || rebased.Height != partnerAt.Height)
+            throw new InvalidOperationException("A partner must stay where it stands while the actor moves alone.");
+
+        // Turning a pair half around under "Both" swaps their spots about their middle.
+        var pair = PosePlacement.Beside with { Side = 1f };
+        var turned = PosePlacement.OnYourSpot.TurnedAbout(180f, [pair]);
+        if (Vector3.Distance(turned.Offset, new Vector3(1f, 0f, 0f)) > 0.0001f || turned.Turn != 180f
+            || Vector3.Distance(turned.Offset + Vector3.Transform(pair.Offset, turned.Rotation), Vector3.Zero) > 0.0001f
+            || PosePlacement.OnYourSpot.TurnedAbout(90f, []) is not { Side: 0f, Forward: 0f, Turn: 90f })
+            throw new InvalidOperationException("A group must turn about its middle.");
 
         var root = Path.Combine(Path.GetTempPath(), $"SorchaPosePlacements-{Guid.NewGuid():N}");
         try

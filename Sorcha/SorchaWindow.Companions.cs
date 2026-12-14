@@ -27,7 +27,7 @@ internal sealed partial class SorchaWindow
         var label = shown?.Name ?? (mounts ? "Try a mount" : "Try a minion");
         var room = ImGui.GetContentRegionAvail().X - HeightOf(ButtonHeight.Row) - 2 * ImGui.GetStyle().FramePadding.X;
         DrawPopupRow(FitText(label, room), brio.CanShowCompanion
-            ? "Preview a game model and find mods for it. XIV Mod Archive searches by name."
+            ? "Preview a game model and find mods for it"
             : brio.CompanionUnavailable,
             "CompanionPicker", 450f, scale);
         if (!ImGui.BeginPopup("CompanionPicker"))

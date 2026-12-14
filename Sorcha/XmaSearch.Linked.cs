@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -71,8 +73,11 @@ internal sealed partial class XmaSearch
     internal static OnlineMod OriginalMod(HeliosphereLink link)
     {
         var shortId = link.PageUrl[(link.PageUrl.LastIndexOf('/') + 1)..];
-        return new OnlineMod(Source, $"heliosphere-{shortId}", link.PageUrl, "the original mod", string.Empty, string.Empty, string.Empty, string.Empty,
-            [], string.Empty, DateOnly.MinValue, ModCategory.None, new OnlineFile($"{shortId}.pmp", 0, string.Empty, link.PageUrl));
+        // The package cache is keyed by mod id. Keep variant text out of both paths and URLs.
+        var suffix = link.Variant is null ? string.Empty : "-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(link.Variant)))[..20];
+        var file = new OnlineFile($"{shortId}.pmp", 0, string.Empty, link.PageUrl) { HeliosphereVariant = link.Variant };
+        return new OnlineMod(Source, $"heliosphere-{shortId}{suffix}", link.PageUrl, "the original mod", string.Empty, string.Empty, string.Empty, string.Empty,
+            [], string.Empty, DateOnly.MinValue, ModCategory.None, file);
     }
 
     // A mod page by id, read as a card's click reads it; /sorcha test xma opens Happy Crimmas Sweaters with it.

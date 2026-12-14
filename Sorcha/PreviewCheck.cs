@@ -31,7 +31,8 @@ internal sealed record PreviewProblem(PreviewProblemKind Kind, string Text, IRea
 // and Race its Glamourer race (null and 0 when unknown); ModModels the gear .mdl game paths the mod replaces
 // (ModFiles.GearModels), ChangesGearMaterials whether it replaces any gear .mtrl and OnlyTextures whether every file it
 // replaces is a texture (ModFiles.OnlyTextures); LoadedPaths every game path the
-// actor had loaded; HigherLayers the names of layers above it that change the same items (AppearancePlan.Conflicts).
+// actor had loaded; HigherLayers the names of layers above it that change the same items (AppearancePlan.Conflicts);
+// Companion whether it replaces a mount or minion, and Emote whether it is an Emotes mod (ModCatalog.ClassifyMod).
 internal sealed record PreviewFacts(
     int VisibleFiles,
     bool NeedsOtherMod,
@@ -45,7 +46,8 @@ internal sealed record PreviewFacts(
     bool OnlyTextures,
     IReadOnlyCollection<string> LoadedPaths,
     IReadOnlyList<string> HigherLayers,
-    bool Companion = false);
+    bool Companion = false,
+    bool Emote = false);
 
 // Why a previewed mod does not show, from what the game loaded: one route for the details panel
 // (SorchaWindow.PreviewProblems) and /sorcha test clothes, so a case the test finds is fixed where the player sees it.
@@ -53,6 +55,9 @@ internal static partial class PreviewCheck
 {
     public static PreviewProblem? Of(PreviewFacts facts)
     {
+        // An emote mod shows as the animation its preview plays, which the files measured on screen never include.
+        if (facts.Emote)
+            return null;
         // A companion uses its own model. Gear coverage and player body checks cannot explain a missing replacement.
         if (facts.Companion)
             return facts.VisibleFiles > 0 ? null : new(PreviewProblemKind.NotDrawn,
@@ -235,6 +240,9 @@ internal static partial class PreviewCheck
         var companion = Facts(0, [], none, [], []) with { Companion = true };
         if (Of(companion) is not { Kind: PreviewProblemKind.NotDrawn } || Of(companion with { VisibleFiles = 1 }) is not null)
             throw new InvalidOperationException("A missing companion replacement must not suggest changing gear.");
+        // A dance mod: animations only, so no file of it is ever counted on screen.
+        if (Of(Facts(0, [], none, [], []) with { Emote = true }) is not null)
+            throw new InvalidOperationException("An emote mod's preview must not be called invisible.");
         if (Of(Facts(0, [ApiEquipSlot.Body], none, womenTop, [], ["Laced in Leather"])) is not { Kind: PreviewProblemKind.HiddenByLayer } hidden
             || !hidden.Text.StartsWith("Laced in Leather above it", StringComparison.Ordinal)
             || Of(Facts(0, [ApiEquipSlot.Body], none, womenTop, [], needs: true)) is not { Kind: PreviewProblemKind.NeedsOtherMod }

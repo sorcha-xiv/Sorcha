@@ -273,12 +273,12 @@ internal sealed partial class SorchaWindow
             DrawPosePlacement(key, pack, held, selected);
     }
 
-    // The picked partner's look and saved placement, or with the player picked, the next partner's look and the first
-    // partner's saved placement.
+    // The picked partner's look and saved placement (its own or the actor's), or with the player picked, the next
+    // partner's look and the first partner's or the actor's saved placement.
     private string? PosePartnerSummary(string key, CastPartner? selected)
     {
         var look = selected is null ? PartnerLookSummary(partnerLookChoice, partnerSavedLookId) : PartnerLookSummary(selected.LookChoice, selected.SavedLookId);
-        if (posePlacements.Get(PosePlacementKey(key, selected is null ? 1 : PartnerNumber(selected))) is null)
+        if (!HasSavedPlacement(key, PosePlacementKey(key, selected is null ? 1 : PartnerNumber(selected))))
             return look;
         return look is null ? "saved placement" : $"{look}, saved placement";
     }

@@ -14,8 +14,8 @@ namespace Sorcha;
 //   partner's look while the player is picked there). The target's copy is saved as a partner look from Saved looks
 //   (SorchaWindow.PartnerLookSave.cs), so a friend can be the partner while offline.
 // - Partner height: the actor's or its own (SorchaWindow.PartnerHeight.cs); a pick rescales the partner on stage.
-// - Partner placement, while the partner dances: on the actor's spot or moved, saved for the mod
-//   (SorchaWindow.PartnerPlacement.cs).
+// - Placement, while the partner dances: the partner on the actor's spot or moved, or the actor moved alone or with its
+//   partner, saved for the mod (SorchaWindow.PartnerPlacement.cs).
 // - Partner plays: an emote or idle pose of the actor's mod (such as two doze poses, one per partner), or of the other
 //   installed mods of the same XIV Mod Archive bundle (a couple bundle can install its two loops as two mods). A pick
 //   from the same mod only restarts both; a pick from another mod brings a new partner dressed from that mod
@@ -175,7 +175,8 @@ internal sealed partial class SorchaWindow
         Add(PartnerLookSummary(partnerLookChoice, partnerSavedLookId));
         if (partnerOwnHeight)
             Add("own height");
-        if (posePlacements.Get(EmotePlacementKey(mod.Directory)) is not null)
+        var placementKey = EmotePlacementKey(mod.Directory);
+        if (HasSavedPlacement(placementKey, placementKey))
             Add("saved placement");
         var source = PartnerSourceMod(mod);
         if (ActivePick(mod.Directory) is { } pick && (pick.Motion.Loop != actorMotion.Loop || !IsSelectedMod(source.Directory, mod.Directory)))
@@ -216,15 +217,28 @@ internal sealed partial class SorchaWindow
             ImGui.EndCombo();
         }
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("To copy someone, target them before opening the studio.\nSaved looks show here once saved again.");
-        // Opening Saved looks would end the emote or pose and remove the partner.
-        if (shown == PartnerLookChoice.Target && bringAgain is not null)
-            DrawGetSharedMods();
+            ImGui.SetTooltip("Target someone before opening Sorcha to copy them");
+        // Mods are got from Saved looks; the partner shown here updates in place when they arrive.
+        if (sharedDownload is { } download && (IsTargetCopy(shown, shownId) ? ReferenceEquals(download.Target, studioTarget) : download.Target.MatchesSaved(shownId)))
+            DrawSharedProgress(download);
         if (picked is not { } pick)
             return;
-        partnerLookChoice = pick.Choice;
-        partnerSavedLookId = pick.LookId;
+        PickPartnerLook(pick.Choice, pick.LookId);
         bringAgain?.Invoke();
+    }
+
+    private bool IsTargetCopy(PartnerLookChoice choice, string? id)
+        => choice == PartnerLookChoice.Target || choice == PartnerLookChoice.Saved && studioTarget.MatchesSaved(id);
+
+    // A player's pick of a saved look fills it in from the mods its kept share lists that are installed now; it never
+    // downloads (Saved looks' Get missing mods does). The target's copy already gets them at the studio's open
+    // (SorchaWindow.SharedDressing.cs). Rebuilding a cast or bringing the same partner back requests nothing.
+    private void PickPartnerLook(PartnerLookChoice choice, string? id)
+    {
+        partnerLookChoice = choice;
+        partnerSavedLookId = id;
+        if (choice == PartnerLookChoice.Saved && id is not null && !IsTargetCopy(choice, id))
+            RequestSavedShare(id, download: false);
     }
 
     private void DrawPartnerEmote(ModChoice mod, EmoteMotion actorMotion, IReadOnlyList<ModChoice> siblings)

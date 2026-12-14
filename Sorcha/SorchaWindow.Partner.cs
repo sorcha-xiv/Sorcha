@@ -114,6 +114,8 @@ internal sealed partial class SorchaWindow
         partnerSavedLookId = null;
         partnerOwnHeight = false;
         targetLook = null;
+        placementScope = PlacementScope.Partner;
+        draggedPlacement = null;
         ResetPartnerChoices();
     }
 
@@ -243,10 +245,12 @@ internal sealed partial class SorchaWindow
         return removed;
     }
 
-    // Each studio frame: the partners leave with their mod's emote or the actor's pose, stay on their spots beside the
-    // actor, and each goes through its stages.
+    // Each studio frame: the actor on its own placement while partners are on stage (KeepActorPlacement); the partners
+    // leave with their mod's emote or the actor's pose, stay on their spots beside the actor, and each goes through its
+    // stages.
     private void KeepPartner()
     {
+        KeepActorPlacement();
         if (partnerMod is null && partnerPose is null)
             return;
         var wanted = partnerPose is { } pose ? ActorHoldsPose(pose)

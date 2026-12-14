@@ -4,7 +4,8 @@ namespace Sorcha;
 // by hand is one of these steps, so panels, rows and cards line up the same way everywhere:
 // - Hairline: only keeps two edges apart (a popup under its row, a card's title row under its picture).
 // - Tight: inside one row or card (a mark's inset from its frame, a hovered icon's backing), the gap between stacked
-//   list rows (StudioTheme.RowGap) and the extra padding of an Action button.
+//   list rows (StudioTheme.RowGap), the extra padding of an Action button, and a menu's inset around its items'
+//   highlights and gap around a separator (StudioTheme.Menus.cs).
 // - Inset: the theme's ItemSpacing (also the gap between cards), and an edge inset: a row's icon column from its edge
 //   (StudioTheme.IconColumns), controls drawn over a picture.
 // - Gap: between panels (StudioLayout), and the padding of a floating preview.

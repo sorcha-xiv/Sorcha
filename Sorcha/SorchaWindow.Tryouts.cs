@@ -26,7 +26,9 @@ internal sealed partial class SorchaWindow
     }
 
     // What an install-only tryout reports instead of previewing: the installed mod, or the player's message on failure.
-    private sealed record TryoutFinish(string BodyMod, Action<ModChoice> Arrived, Action<string> Failed);
+    // SharedName is the package the shared look asks for, which picks its version of a bundle; RequiredName, when set,
+    // also refuses a package under any other name.
+    private sealed record TryoutFinish(string BodyMod, string SharedName, string? RequiredName, Action<ModChoice> Arrived, Action<string> Failed);
 
     // over: the installed mod that needs this one (an original installed from a model-only mod's details,
     // SorchaWindow.Requirements.cs), previewed over it once it arrives; null for a card's own tryout. finish: set for an
@@ -145,7 +147,7 @@ internal sealed partial class SorchaWindow
         var ownsSelection = over is null && finish is null;
         if (ownsSelection)
             selectedOnlineKey = entry.Mod.Key;
-        if (InstalledOnline(entry, variant) is { } installed)
+        if (finish?.RequiredName is null && InstalledOnline(entry, variant) is { } installed)
         {
             if (finish is null)
                 return UpdateInstalledTryout(entry, installed, over) || ShowArrival(over, installed);
@@ -163,7 +165,8 @@ internal sealed partial class SorchaWindow
         // asked for that skin here, on the framework thread. Not for another player's look, whose skin is not this one.
         var tattoo = finish is null && OnlineLibrary.TakesLooseTextures(entry.Mod) ? new TattooRequest(tattooBuilder, SlowStep.Measure(log, "tryout.skin-textures", () => preview.BodySkinTextures(brio.Actor)), () => Volatile.Write(ref current.Building, true))
             : null;
-        current.Preparing = PrepareTryoutAsync(entry, variant, tattoo, finish?.BodyMod ?? CharacterBodyMod, value => Volatile.Write(ref current.PrepareProgress, value), current.Cancellation.Token);
+        current.Preparing = PrepareTryoutAsync(entry, variant, tattoo, finish?.BodyMod ?? CharacterBodyMod, finish?.SharedName,
+            value => Volatile.Write(ref current.PrepareProgress, value), current.Cancellation.Token);
         tryout = current;
         if (ownsSelection)
             ClearSelectedMod();
@@ -179,13 +182,13 @@ internal sealed partial class SorchaWindow
     }
 
     private async Task<PreparedPackage> PrepareTryoutAsync(OnlineEntry entry, PackageVariant? variant, TattooRequest? tattoo, string bodyMod,
-        Action<double> progress, CancellationToken cancellation)
+        string? sharedName, Action<double> progress, CancellationToken cancellation)
     {
         if (entry.Mod.File.IsPending)
             entry = await xmaSearch.ResolveAsync(entry, cancellation).ConfigureAwait(false);
         try
         {
-            return await online.PrepareAsync(entry, variant, progress, cancellation, tattoo, bodyMod).ConfigureAwait(false);
+            return await online.PrepareAsync(entry, variant, progress, cancellation, tattoo, bodyMod, sharedName).ConfigureAwait(false);
         }
         finally
         {
@@ -220,6 +223,13 @@ internal sealed partial class SorchaWindow
             }
 
             var package = current.Preparing.Result;
+            // The selected variant's own metadata is available only after preparation. Check it
+            // before either reusing an installed copy or handing the package to Penumbra.
+            if (!SharedModMatch.AcceptsPackage(current.Finish?.RequiredName, package.ModName))
+            {
+                FailTryout($"The package for {current.Entry.Title} did not match the shared mod.", "Shared package name mismatch");
+                return;
+            }
             current.Package = package;
             // A version installed earlier, by Sorcha or by hand, is not installed twice.
             if (ModNamed(package.ModName) is { } existing)

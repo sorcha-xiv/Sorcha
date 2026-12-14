@@ -93,7 +93,8 @@ internal sealed partial class SorchaWindow
         var gear = selectedEquipment.ToDictionary(pair => pair.Key, pair => pair.Value.ModelFolder);
         var problem = PreviewCheck.Of(new PreviewFacts(files, requirement is { NeedsBase: true, Met: false }, gear,
             covers, hat == false, glamourer.IsMale, glamourer.Race, preview.GearModelsOf(mod), preview.ChangesGearMaterials(mod),
-            preview.ChangesOnlyTextures(mod), preview.MeasuredGamePaths, higher, Companion: mod.Companions.Length > 0));
+            preview.ChangesOnlyTextures(mod), preview.MeasuredGamePaths, higher, Companion: mod.Companions.Length > 0,
+            Emote: (mod.Categories & ModCategory.Emotes) != 0));
         previewProblem = (mod.Directory, visible, head?.Id ?? 0, chest?.Id ?? 0, hands?.Id ?? 0, legs?.Id ?? 0, selectedEquipment.Count, hat, problem);
         return problem;
     }

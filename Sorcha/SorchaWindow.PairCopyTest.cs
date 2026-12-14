@@ -55,7 +55,7 @@ internal sealed partial class SorchaWindow
                 FailPairTest("The actor's look could not be copied to save it as a partner look.");
                 return;
             }
-            if (!QueuePartnerLookSave(copy, recipe =>
+            if (!QueuePartnerLookSave(copy, null, recipe =>
                 {
                     pairTestLookId = partnerSavedLookId = recipe.Id;
                     AddPairCopyPartner();
@@ -166,7 +166,19 @@ internal sealed partial class SorchaWindow
         // target is copied dressed in the world, so with the outfit hidden its partner cannot load that gear, and it must
         // load the body under it instead. A bare partner loads one race's Emperor's New model per slot, checked apart.
         var targetBare = partnerBare && partnerLookChoice == PartnerLookChoice.Target;
-        var modFiles = look.Files.Where(file => Path.IsPathRooted(file.Value)).Select(file => file.Key)
+        // The copy records the target's loaded resources. The share adds whole packages, including other races
+        // and outfits. Check those redirects against the partner's collection even when this model never loads them.
+        var copy = partnerLookChoice == PartnerLookChoice.Target ? studioTarget.Copy ?? look : look;
+        if (!ReferenceEquals(copy, look))
+        {
+            var extra = look.Files.Where(file => !copy.Files.ContainsKey(file.Key) && Path.IsPathRooted(file.Value)).ToArray();
+            var unresolved = extra.Where(file => preview.DiskFileServed(partner.ObjectIndex, file.Key) is not { } path
+                || !string.Equals(FullPathOf(path), FullPathOf(file.Value), StringComparison.OrdinalIgnoreCase)).Select(file => file.Key).ToArray();
+            if (unresolved.Length > 0)
+                return $"{label} does not resolve {unresolved.Length} of {extra.Length} additional shared files: {PartnerLook.DescribeKinds(unresolved)}.";
+            Trace("test.pair.redirects", true, $"Penumbra resolves all {extra.Length} additional shared files for the partner.");
+        }
+        var modFiles = copy.Files.Where(file => Path.IsPathRooted(file.Value)).Select(file => file.Key)
             .Where(gamePath => PartnerLook.EmperorsSlot(gamePath) is null)
             .Where(gamePath => partnerBare ? !targetBare || !gamePath.StartsWith("chara/equipment/", StringComparison.OrdinalIgnoreCase) : !PartnerLook.IsModelUnderGear(gamePath))
             .ToArray();

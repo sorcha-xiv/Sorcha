@@ -264,6 +264,7 @@ internal sealed partial class BrioPreview
             }
 
             actor = matches[0];
+            DropActorPlacement();
             originalTransform = getModelTransform.Invoke(actor);
             originalFacing = actor.Rotation;
             if (originalTransform.Position is null || originalTransform.Rotation is null || originalTransform.Scale is null)
@@ -334,7 +335,8 @@ internal sealed partial class BrioPreview
         }
     }
 
-    // Turns the actor about the vertical axis; a right drag on the stage calls this every frame.
+    // Turns the stage about the vertical axis, the actor and its partners with it; a right drag on the stage calls this
+    // every frame.
     public bool Rotate(float radians)
     {
         if (!TryGetActor(out var target))
@@ -357,8 +359,7 @@ internal sealed partial class BrioPreview
             }
 
             var yaw = Quaternion.CreateFromAxisAngle(Vector3.UnitY, radians);
-            var rotation = Quaternion.Normalize(yaw * current);
-            if (setModelTransform.Invoke(target, null, rotation, null, relativeMode: false))
+            if (SetStageFacing(target, Quaternion.Normalize(yaw * StageFacing(current))))
                 return true;
 
             Status = "Brio could not rotate the GPose actor.";
@@ -396,8 +397,7 @@ internal sealed partial class BrioPreview
             }
 
             var yaw = MathF.Atan2(directionX, directionZ);
-            var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw);
-            if (setModelTransform.Invoke(target, null, rotation, null, relativeMode: false))
+            if (SetStageFacing(target, Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw)))
             {
                 // Brio turns only the drawn model. Right after GPose connects, the game keeps writing the game
                 // object's own facing onto the model for about a second, which showed the actor's back through
@@ -424,7 +424,7 @@ internal sealed partial class BrioPreview
 
         try
         {
-            if (setModelTransform.Invoke(target, originalTransform.Position, originalTransform.Rotation, null, relativeMode: false))
+            if (originalTransform.Rotation is { } facing && SetStageFacing(target, facing))
                 return true;
 
             Status = "Brio could not reset the GPose actor's angle.";
@@ -452,6 +452,7 @@ internal sealed partial class BrioPreview
             DespawnPartners();
             leavingPartners.Clear();
             actor = null;
+            DropActorPlacement();
             originalStance = null;
             actorPosed = false;
             speedBeforeCatchUp = null;
@@ -510,6 +511,7 @@ internal sealed partial class BrioPreview
                 RestoreStance(target, stance);
 
             actor = null;
+            DropActorPlacement();
             originalStance = null;
             RestoreCamera();
             RestoreNativeUi();
