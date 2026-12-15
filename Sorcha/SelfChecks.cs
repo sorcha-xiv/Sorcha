@@ -19,6 +19,7 @@ internal static class SelfChecks
         FrameAudit.SelfCheck();
         StudioLayout.SelfCheck();
         StableScroll.SelfCheck();
+        StudioTheme.WorkingSelfCheck();
         StageInput.SelfCheck();
         CameraFit.SelfCheck();
         AppearancePlan.SelfCheck();
@@ -79,6 +80,7 @@ internal static class SelfChecks
         OnlineLibrary.SelfCheck();
         NativeColors.SelfCheck();
         SorchaWindow.SelfCheck();
+        SorchaWindow.TransitionSelfCheck();
     }
 }
 #endif

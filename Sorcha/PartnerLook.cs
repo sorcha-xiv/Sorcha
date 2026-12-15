@@ -32,16 +32,20 @@ internal sealed record PartnerLook(string Name, JObject State, IReadOnlyDictiona
         return (new PartnerLook(recipe.Name, state, files, kept.Meta), kept.Files.Count - files.Count);
     }
 
-    // A look's files recorded with the outfit shown, plus those recorded with it hidden (the body under it); the first
-    // wins where both serve a path, and its meta is kept (one collection serves both).
-    public static LookFiles Merge(LookFiles clothed, LookFiles? bare)
+    // A look's kept files with the half they lack added from served, the files recorded with the outfit shown (WithGear)
+    // or hidden (WithBody, the body under it); null when served adds no half. A look without files takes served as it is.
+    // The outfit's file wins where both serve a path, and its meta is kept (one collection serves both).
+    public static LookFiles? Complete(LookFiles? kept, LookFiles served)
     {
-        if (bare is null)
-            return clothed;
+        if (kept is null)
+            return served;
+        if (!(served.WithBody && !kept.WithBody) && !(served.WithGear && !kept.WithGear))
+            return null;
+        var (clothed, bare) = kept.WithGear ? (kept, served) : (served, kept);
         var files = new Dictionary<string, string>(bare.Files, StringComparer.OrdinalIgnoreCase);
         foreach (var (gamePath, file) in clothed.Files)
             files[gamePath] = file;
-        return new LookFiles(files, clothed.Meta, WithBody: true);
+        return new LookFiles(files, clothed.Meta, kept.WithBody || served.WithBody, kept.WithGear || served.WithGear);
     }
 
     // The copy with the files its character's shared look gives (PenumbraPreview.SharedLookFiles) where the copy has
@@ -60,9 +64,12 @@ internal sealed record PartnerLook(string Name, JObject State, IReadOnlyDictiona
         => Files.Count == other.Count && other.All(pair => Files.TryGetValue(pair.Key, out var file)
             && string.Equals(pair.Value, file, StringComparison.OrdinalIgnoreCase));
 
-    // A look of the player's that a partner wears without its body mod under the outfit (kept before looks recorded it,
-    // LookFiles.WithBody): saving it again in the studio records it. A partner look is a copy and cannot be saved again.
+    // A look of the player's that a partner wears without the files of the body under its outfit, or of its outfit: kept
+    // before looks recorded them, or not shown the other way in the studio since its save, which records the missing half
+    // (SorchaWindow.Recipes.cs). A partner look is a copy and is never completed.
     public static bool LacksBody(AppearanceRecipe look) => !look.PartnerOnly && look.Partner?.WithBody != true;
+
+    public static bool LacksGear(AppearanceRecipe look) => !look.PartnerOnly && look.Partner?.WithGear != true;
 
     // Penumbra's resource paths (a served file -> the game paths it serves) as redirects. A game file served for its own
     // path needs none, and a game path Penumbra cannot take as a key (a material's short name) would fail the whole mod.
@@ -198,10 +205,13 @@ internal sealed record PartnerLook(string Name, JObject State, IReadOnlyDictiona
             throw new InvalidOperationException("A saved look dresses the partner with its state marked applied and the files still there, and counts the rest.");
 
         var clothed = new LookFiles(new Dictionary<string, string> { ["chara/top.mdl"] = "top", ["chara/skin.tex"] = "clothed" }, "meta");
-        var merged = Merge(clothed, new LookFiles(new Dictionary<string, string> { ["chara/body.mdl"] = "body", ["CHARA/skin.tex"] = "bare" }, "other"));
-        if (merged.Files.Count != 3 || merged.Files["chara/body.mdl"] != "body" || merged.Files["chara/skin.tex"] != "clothed" || merged.Meta != "meta"
-            || !merged.WithBody || Merge(clothed, null) != clothed)
-            throw new InvalidOperationException("A look kept with its outfit shown adds the bare body's files, its own winning.");
+        var bare = new LookFiles(new Dictionary<string, string> { ["chara/body.mdl"] = "body", ["CHARA/skin.tex"] = "bare" }, "other", WithBody: true, WithGear: false);
+        var merged = Complete(clothed, bare);
+        if (merged is not { Files.Count: 3, Meta: "meta", WithBody: true, WithGear: true } || merged.Files["chara/body.mdl"] != "body" || merged.Files["chara/skin.tex"] != "clothed"
+            || Complete(bare, clothed) is not { Files.Count: 3, Meta: "meta", WithBody: true, WithGear: true } reversed || reversed.Files["chara/skin.tex"] != "clothed"
+            || Complete(clothed, clothed) is not null || Complete(bare, bare) is not null || Complete(merged, bare) is not null || Complete(merged, clothed) is not null
+            || Complete(null, bare) != bare)
+            throw new InvalidOperationException("A look's files gain only the half they lack, the outfit's files winning.");
 
         var copy = new PartnerLook("Friend", new JObject(), new Dictionary<string, string> { ["chara/skin.tex"] = "synced" }, "meta");
         var shared = copy.WithShared(new Dictionary<string, string> { ["chara/body.mdl"] = "mod body", ["CHARA/skin.tex"] = "mod skin" });
@@ -213,7 +223,9 @@ internal sealed record PartnerLook(string Name, JObject State, IReadOnlyDictiona
             throw new InvalidOperationException("Only added, removed or replaced files need a shared partner redraw.");
 
         var own = saved with { PartnerOnly = false };
-        if (!LacksBody(own) || !LacksBody(own with { Partner = null }) || LacksBody(own with { Partner = merged }) || LacksBody(saved))
-            throw new InvalidOperationException("Only a look of the player's kept without the body under its outfit lacks it.");
+        if (!LacksBody(own) || !LacksBody(own with { Partner = null }) || LacksBody(own with { Partner = merged }) || LacksBody(saved)
+            || LacksGear(own) || !LacksGear(own with { Partner = null }) || !LacksGear(own with { Partner = bare }) || LacksGear(own with { Partner = merged })
+            || LacksGear(saved with { Partner = bare }))
+            throw new InvalidOperationException("Only a look of the player's kept without the body under its outfit, or without its outfit, lacks it.");
     }
 }

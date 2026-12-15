@@ -32,7 +32,7 @@ internal sealed partial class SorchaWindow
     }
 
     // Opening is timed to the end of the fade-in, in three stages: GPose entered, the actor connected, the studio fully
-    // shown. Closing is timed from Exit to the restored session; the scene then fades in for StudioTransitionFrames more.
+    // shown. Closing runs from Exit to the restored session. The scene fades in while the HUD check finishes.
     private void FollowSession()
     {
         var now = Stopwatch.GetTimestamp();

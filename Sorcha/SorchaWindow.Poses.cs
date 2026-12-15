@@ -93,7 +93,7 @@ internal sealed partial class SorchaWindow
         var fetch = new PoseFetch(entry);
         fetch.Reading = ReadPosesAsync(entry, value => Volatile.Write(ref fetch.Progress, value), fetch.Cancellation.Token);
         poseFetch = fetch;
-        SetAction(entry.Downloaded ? $"Reading {entry.Title}..." : $"Downloading {entry.Title}...", true);
+        SetAction(entry.Downloaded ? $"Reading {entry.Title}" : $"Downloading {entry.Title}", true);
         Trace("poses.start", true, $"Mod {entry.Mod.Key}: {(entry.Downloaded ? "reading its poses from disk" : "downloading its poses")}.");
         return true;
     }

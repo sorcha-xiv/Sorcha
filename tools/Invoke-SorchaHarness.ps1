@@ -8,6 +8,9 @@ Sorcha's own sanitized trace lines in dalamud.log ("[Sorcha] [Trace NNN] <step> 
 Chat 2's event stream is never opened, so no chat is read and its slow stream reconnects cannot block a run.
 Exits non-zero when any check fails or times out.
 
+.PARAMETER Summary
+Print failures and each test's final result only.
+
 .PARAMETER Test
 doctor, presentation, recipe, pose, open, stage, browse, arrival, tryout, texture, dawntrail, outfit, or all (runs those in that
 order and stops at the first failure). arrival installs a small generated mod with no files through Penumbra and deletes it again;
@@ -54,7 +57,7 @@ Sorcha's config folder (what Penumbra's On-Screen tab shows); a diagnostic, so a
 clone is a survey for a partner cloned from a character on screen: for the player's target (or the player) it traces
 what Penumbra, Glamourer and Customize+ let Sorcha read, and whether the target is a Lightless pair, as counts and
 result codes only; all leaves it out.
-wear wears a test recipe (the tattoo fixture) on the real character, which Lightless pairs can see for about ten
+wear wears a test recipe (a tattoo that fits the body, the tattoo fixture when it does) on the real character, which Lightless pairs can see for about ten
 seconds, so all leaves it out; it also reports how many times Lightless pushed character data during the test.
 edit needs a saved look worn: it edits a copy of that look (Save as new, the discard question, Save to, Edit), which
 sync pairs can see for about a minute, then wears the original again, so all leaves it out.
@@ -86,6 +89,8 @@ With -Test couple and -ModId, what to try after the id (Sorcha's CoupleTestOptio
 [<actor pose number> <partner pose number>] [place <side> <up> <forward> <turn> <height>] [view <degrees>]
 [hold <seconds>] [relook] (the partner comes back as a copy of the player after the hold, and is checked again).
 For example '3 2 place 0 0 0.45 180 1 view 90 hold 20'. Sorcha refuses anything else, and the run then times out.
+With -Test fit, part of an installed clothing mod's name ('laced in leather'): the studio previews that mod over
+the worn look and fits it alone.
 
 .PARAMETER WaitForReloadAfter
 A dalamud.log length captured before a Release build. The harness first waits until the reloaded Sorcha logs
@@ -101,98 +106,62 @@ param(
     [string]$ModId,
     [ValidatePattern('^[a-z0-9 .\-]{1,160}$')]
     [string]$Options,
-    [long]$WaitForReloadAfter = -1
+    [long]$WaitForReloadAfter = -1,
+    [switch]$Summary
 )
 
 $ErrorActionPreference = 'Stop'
 
 $logPath = Join-Path $env:APPDATA 'XIVLauncher\dalamud.log'
-$commands = [ordered]@{
-    doctor       = @{ Command = '/sorcha doctor'; Steps = 'doctor.'; Finish = 'doctor.summary' }
-    presentation = @{ Command = '/sorcha test presentation'; Steps = 'test.presentation.'; Finish = 'test.presentation.finish' }
-    recipe       = @{ Command = '/sorcha test recipe'; Steps = 'test.recipe.'; Finish = 'test.recipe.finish' }
-    pose         = @{ Command = '/sorcha test pose'; Steps = 'test.pose.'; Finish = 'test.pose.finish' }
-    open         = @{ Command = '/sorcha test open'; Steps = 'test.open.'; Finish = 'test.open.finish' }
-    stage        = @{ Command = '/sorcha test stage'; Steps = 'test.stage.'; Finish = 'test.stage.finish' }
-    browse       = @{ Command = '/sorcha test browse'; Steps = 'test.browse.'; Finish = 'test.browse.finish' }
-    arrival      = @{ Command = '/sorcha test arrival'; Steps = 'test.arrival.'; Finish = 'test.arrival.finish' }
-    tryout       = @{ Command = '/sorcha test tryout'; Steps = 'test.tryout.'; Finish = 'test.tryout.finish' }
-    texture      = @{ Command = '/sorcha test texture'; Steps = 'test.texture.'; Finish = 'test.texture.finish' }
-    dawntrail    = @{ Command = '/sorcha test dawntrail'; Steps = 'test.dawntrail.'; Finish = 'test.dawntrail.finish' }
-    # Needs an installed ear mod for the character's race and gender, so it runs only by name.
-    ears         = @{ Command = '/sorcha test ears'; Steps = 'test.ears.'; Finish = 'test.ears.finish' }
-    outfit       = @{ Command = '/sorcha test outfit'; Steps = 'test.outfit.'; Finish = 'test.outfit.finish' }
-    # Downloads a real tattoo's texture from XIV Mod Archive through Sorcha's browser, so it runs only by name.
-    tattoo       = @{ Command = '/sorcha test tattoo'; Steps = 'test.tattoo.'; Finish = 'test.tattoo.finish'; MinimumTimeout = 300 }
-    # Loads XIV Mod Archive mod pages and downloads a real mod through Sorcha's browser, so it runs only by name.
-    xma          = @{ Command = '/sorcha test xma'; Steps = 'test.xma.'; Finish = 'test.xma.finish'; MinimumTimeout = 300 }
-    # Reads an XIV Mod Archive mod page and the pages it links to through Sorcha's browser, so it runs only by name.
-    required     = @{ Command = '/sorcha test required'; Steps = 'test.required.'; Finish = 'test.required.finish'; MinimumTimeout = 240 }
-    # Reads an XIV Mod Archive mod page and builds a real mod's package from Heliosphere, so it runs only by name.
-    heliosphere  = @{ Command = '/sorcha test heliosphere'; Steps = 'test.heliosphere.'; Finish = 'test.heliosphere.finish'; MinimumTimeout = 300 }
-    # Reads an XIV Mod Archive mod page and downloads a real mod's files from Mega, so it runs only by name.
-    mega         = @{ Command = '/sorcha test mega'; Steps = 'test.mega.'; Finish = 'test.mega.finish'; MinimumTimeout = 300 }
-    # Reads an XIV Mod Archive mod page and downloads a real mod's file from Google Drive, so it runs only by name.
-    drive        = @{ Command = '/sorcha test drive'; Steps = 'test.drive.'; Finish = 'test.drive.finish'; MinimumTimeout = 300 }
-    patreon      = @{ Command = '/sorcha test patreon'; Steps = 'test.patreon.'; Finish = 'test.patreon.finish'; MinimumTimeout = 300 }
-    # Reads up to 80 XIV Mod Archive mod pages, slowly, to count where mods are hosted, so it runs only by name.
-    hosts        = @{ Command = '/sorcha test hosts'; Steps = 'test.hosts.'; Finish = 'test.hosts.finish'; MinimumTimeout = 600 }
-    # Writes the files Penumbra serves the character to player-files.txt in Sorcha's config folder; a diagnostic, not a check.
-    files        = @{ Command = '/sorcha test files'; Steps = 'test.files.'; Finish = 'test.files.finish' }
-    # Reads what a partner clone could copy from the player's target; a survey, not a check.
-    clone        = @{ Command = '/sorcha test clone'; Steps = 'test.clone.'; Finish = 'test.clone.finish' }
-    # Reads the head height CharacterHeight measures for the player and nearby players; a survey, not a check.
-    height       = @{ Command = '/sorcha test height'; Steps = 'test.height.'; Finish = 'test.height.finish' }
-    # Checks that Proteus offers its refit IPC and lists each installed body mod's chest sizes; changes nothing.
-    fit          = @{ Command = '/sorcha test fit'; Steps = 'test.fit.'; Finish = 'test.fit.finish' }
-    # Needs Happy Crimmas Sweaters and [Yawn] Cropped Turtleneck, so it runs only by name.
-    recolor      = @{ Command = '/sorcha test recolor'; Steps = 'test.recolor.'; Finish = 'test.recolor.finish' }
-    # Waves first, which nearby players see, so it runs only by name: the studio must not loop the character's last emote.
-    emote        = @{ Before = '/wave'; BeforeSeconds = 4; Command = '/sorcha test emote'; Steps = 'test.emote.'; Finish = 'test.emote.finish' }
-    # Switches mount and minion, trying a local replacement when available. No web requests.
-    companions   = @{ Command = '/sorcha test companions'; Steps = 'test.companions.'; Finish = 'test.companions.finish' }
-    # Installs a generated emote mod (a swap between two of the game's dances) through Penumbra and deletes it again.
-    animation    = @{ Command = '/sorcha test animation'; Steps = 'test.animation.'; Finish = 'test.animation.finish' }
-    # The same for an idle mod (standing pose 1 swapped for pose 2), which Penumbra ties to no emote.
-    idle         = @{ Command = '/sorcha test idle'; Steps = 'test.idle.'; Finish = 'test.idle.finish' }
-    # Downloads XIV Mod Archive's Waltz Dance for Couples through Sorcha's browser and adds a partner, so it runs only by name.
-    pair         = @{ Command = '/sorcha test pair'; Steps = 'test.pair.'; Finish = 'test.pair.finish'; MinimumTimeout = 300 }
-    # The same with Making out (XMA 90691), its partner on the mod's other option; it traces under test.pair too.
-    parts        = @{ Command = '/sorcha test parts'; Steps = 'test.pair.'; Finish = 'test.pair.finish'; MinimumTimeout = 300 }
-    # Generated dance and pose, then a shared package after exit. Traces under test.pair too.
-    duet         = @{ Command = '/sorcha test duet'; Steps = 'test.pair.'; Finish = 'test.pair.finish' }
-    # Downloads a couple pose from XIV Mod Archive through Sorcha's browser and adds a partner, so it runs only by name.
-    couple       = @{ Command = '/sorcha test couple'; Steps = 'test.couple.'; Finish = 'test.couple.finish'; MinimumTimeout = 300 }
-    # Holds each bust size and height for a few seconds so a recording shows it; the female preset reaches the real character's state.
-    bust         = @{ Command = '/sorcha test bust'; Steps = 'test.bust.'; Finish = 'test.bust.finish' }
-    demo         = @{ Command = '/sorcha test demo'; Steps = 'test.demo.'; Finish = 'test.demo.finish' }
-    wear         = @{ Command = '/sorcha test wear'; Steps = 'test.wear.'; Finish = 'test.wear.finish'; Observe = 'Pushing character data'; ObserveLabel = 'Lightless pushed character data' }
-    # Wears a copy of the worn look on the real character for about a minute, so it runs only by name.
-    edit         = @{ Command = '/sorcha test edit'; Steps = 'test.edit.'; Finish = 'test.edit.finish' }
-    # Needs a saved look worn and wears it again by name (/sorcha wear), so it runs only by name.
-    command      = @{ Command = '/sorcha test command'; Steps = 'test.command.'; Finish = 'test.command.finish' }
-    # Wears every saved look on the real character and previews 20 installed clothing mods on each, so it runs only by name.
-    clothes      = @{ Command = '/sorcha test clothes'; Steps = 'test.clothes.'; Finish = 'test.clothes.finish'; MinimumTimeout = 600 }
-    clothes2     = @{ Command = '/sorcha test clothes 2'; Steps = 'test.clothes.'; Finish = 'test.clothes.finish'; MinimumTimeout = 600 }
-    # Redraws the real character, which sync pairs see, so these run only by name.
-    share        = @{ Command = '/sorcha test share'; Steps = 'test.share.'; Finish = 'test.share.finish' }
-    shareon      = @{ Command = '/sorcha share on'; Steps = 'share.'; Finish = 'share.on' }
-    shareoff     = @{ Command = '/sorcha share off'; Steps = 'share.'; Finish = 'share.off' }
-    sharecheck   = @{ Command = '/sorcha share check'; Steps = 'share.'; Finish = 'share.check' }
-    toggle       = @{ Command = '/sorcha'; Steps = 'session.'; Finish = @('session.open', 'session.close') }
-    audit        = @{ Command = '/sorcha audit'; Steps = 'audit.'; Finish = 'audit.report' }
-}
-if ($ModId) {
-    if ($Test -notin 'pair', 'couple', 'required') {
-        throw '-ModId works only with -Test pair, couple or required.'
+# ValidateSet is the command allow-list. Ordinary tests use their name for both the command and the
+# trace. The explicit all suite below excludes tests that need special fixtures, downloads or a visible action.
+function Get-SorchaTestSpec([string]$Name) {
+    switch ($Name) {
+        'doctor'      { return @{ Command = '/sorcha doctor'; Steps = 'doctor.'; Finish = 'doctor.summary' } }
+        'shareon'     { return @{ Command = '/sorcha share on'; Steps = 'share.'; Finish = 'share.on' } }
+        'shareoff'    { return @{ Command = '/sorcha share off'; Steps = 'share.'; Finish = 'share.off' } }
+        'sharecheck'  { return @{ Command = '/sorcha share check'; Steps = 'share.'; Finish = 'share.check' } }
+        'toggle'      { return @{ Command = '/sorcha'; Steps = 'session.'; Finish = @('session.open', 'session.close') } }
+        'audit'       { return @{ Command = '/sorcha audit'; Steps = 'audit.'; Finish = 'audit.report' } }
     }
-    $commands[$Test].Command = "/sorcha test $Test $ModId"
-}
-if ($Options) {
-    if ($Test -ne 'couple' -or -not $ModId) {
-        throw '-Options works only with -Test couple and -ModId.'
+
+    $command = if ($Name -eq 'clothes2') { 'clothes 2' } else { $Name }
+    $trace = switch ($Name) {
+        'clothes2' { 'clothes' }
+        'parts'    { 'pair' }
+        'duet'     { 'pair' }
+        default    { $Name }
     }
-    $commands[$Test].Command += " $Options"
+    $spec = @{ Command = "/sorcha test $command"; Steps = "test.$trace."; Finish = "test.$trace.finish" }
+    if ($Name -in 'tattoo', 'xma', 'heliosphere', 'mega', 'drive', 'patreon', 'pair', 'parts', 'couple') {
+        $spec.MinimumTimeout = 300
+    }
+    elseif ($Name -in 'hosts', 'clothes', 'clothes2') {
+        $spec.MinimumTimeout = 600
+    }
+    elseif ($Name -eq 'required') {
+        $spec.MinimumTimeout = 240
+    }
+    elseif ($Name -eq 'fit') {
+        $spec.MinimumTimeout = 720
+    }
+    elseif ($Name -eq 'emote') {
+        # Nearby players see the wave. The studio must not loop it.
+        $spec.Before = '/wave'
+        $spec.BeforeSeconds = 4
+    }
+    elseif ($Name -eq 'wear') {
+        $spec.Observe = 'Pushing character data'
+        $spec.ObserveLabel = 'Lightless pushed character data'
+    }
+    return $spec
+}
+
+if ($ModId -and $Test -notin 'pair', 'couple', 'required') {
+    throw '-ModId works only with -Test pair, couple or required.'
+}
+if ($Options -and $Test -ne 'fit' -and -not ($Test -eq 'couple' -and $ModId)) {
+    throw '-Options works only with -Test couple and -ModId, or with -Test fit.'
 }
 $all = @('doctor', 'presentation', 'recipe', 'pose', 'open', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'dawntrail', 'outfit')
 $traceLine = [regex]'\[Sorcha\] \[Trace \d+\] (?<step>.+?) (?<outcome>PASS|FAIL): (?<detail>.*)$'
@@ -252,7 +221,9 @@ function Send-Command($spec) {
 
 $selected = if ($Test -eq 'all') { $all } else { @($Test) }
 foreach ($name in $selected) {
-    $spec = $commands[$name]
+    $spec = Get-SorchaTestSpec ($name.ToLowerInvariant())
+    if ($ModId) { $spec.Command += " $ModId" }
+    if ($Options) { $spec.Command += " $Options" }
     $timeout = [Math]::Max($TimeoutSeconds, [int]$spec.MinimumTimeout)
     $offset = Get-LogLength
     Send-Command $spec
@@ -272,11 +243,14 @@ foreach ($name in $selected) {
         }
         $outcome = $match.Groups['outcome'].Value
         # Console output, not Write-Output: this block's return value must stay a single boolean.
-        [Console]::WriteLine("[$name] $outcome $($match.Groups['step'].Value): $($match.Groups['detail'].Value)")
+        $final = $spec.Finish -contains $match.Groups['step'].Value
+        if (-not $Summary -or $final -or $outcome -eq 'FAIL') {
+            [Console]::WriteLine("[$name] $outcome $($match.Groups['step'].Value): $($match.Groups['detail'].Value)")
+        }
         if ($outcome -eq 'FAIL') {
             $script:failed = $true
         }
-        return $spec.Finish -contains $match.Groups['step'].Value
+        return $final
     }
 
     if (-not $finished) {

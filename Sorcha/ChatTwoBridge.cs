@@ -108,7 +108,7 @@ internal sealed class ChatTwoBridge
         if (commandManager.ProcessCommand(ToggleCommand))
         {
             changedVisibility = true;
-            Status = "Bringing Chat 2 into the GPose studio...";
+            Status = "Bringing Chat 2 into the GPose studio";
         }
         else
         {
@@ -125,7 +125,7 @@ internal sealed class ChatTwoBridge
         toggleAttempts = 0;
         nextVisibilityAttempt = default;
         NeedsPlayer = false;
-        Status = "Retrying Chat 2 visibility...";
+        Status = "Retrying Chat 2 visibility";
     }
 
     // Hides Chat 2 while the studio's panels are hidden for screenshots, and shows it again with them, through Chat 2's own

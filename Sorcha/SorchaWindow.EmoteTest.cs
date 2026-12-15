@@ -83,7 +83,7 @@ internal sealed partial class SorchaWindow
                 Trace("test.emote.open", true, $"The studio opened on the standing idle ({DescribeStance(brio.ReadLocalActorStance())}).");
                 preview.Redraw(actor);
                 emoteTestStep = EmoteTestStep.WaitingForRedraw;
-                emoteTestNextFrame = frame + StudioTransitionFrames;
+                emoteTestNextFrame = frame + TestPreviewFrames;
                 break;
 
             case EmoteTestStep.WaitingForRedraw:

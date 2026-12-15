@@ -23,12 +23,15 @@ namespace Sorcha;
 // left-aligned in the next. Clicking
 // a name opens that mod's part with its settings (OpenModCard, SorchaWindow.Selection.cs). While a worn look is edited
 // its mods are these rows (PenumbraPreview.ActiveLayers), and the heading names the look, with a gold dot while it has
-// unsaved changes (SorchaWindow.LookEditing.cs).
+// unsaved changes (SorchaWindow.LookEditing.cs). A body fit and its original are one row, the original's: the fit is
+// part of how the original shows (SorchaWindow.BodyFitAuto.cs), its card's switch turns it off, and the row's tooltip
+// says what it was fitted to.
 internal sealed partial class SorchaWindow
 {
     // What the panel shows of the stack, made again only when the studio's layers or Penumbra's mod list are replaced
     // (each is a new list on every change): the panel draws every frame, and Conflicts compares the layers' files.
-    // Names and MayHide are per layer, like Layers.
+    // Names, MayHide and Fitted (what a fit over the layer fits it onto, else null) are per layer, like Layers; Groups
+    // leave out the fits shown with their original.
     private sealed record CurrentStack(
         IReadOnlyList<RecipeLayer> Active,
         IReadOnlyList<ModChoice> Mods,
@@ -37,7 +40,8 @@ internal sealed partial class SorchaWindow
         (int Section, int[] Layers)[] Groups,
         string[] GroupCounts,
         string[] Names,
-        bool[] MayHide);
+        bool[] MayHide,
+        string?[] Fitted);
 
     private static readonly int BodySection = AppearanceNavigation.Locate(ModCategory.Body).Section;
     private static readonly int EmotesSection = AppearanceNavigation.Locate(ModCategory.Emotes).Section;
@@ -54,7 +58,17 @@ internal sealed partial class SorchaWindow
         var layers = active.ToArray();
         var sections = layers.Select(layer => LayerSection(layer, mods)).ToArray();
         OpenPartsGaining(layers, sections);
-        var groups = LayerGroups.Group(sections);
+        var fitOf = BodyFit.FitSources([.. layers.Select(layer => layer.ModName)]);
+        var fitted = new string?[layers.Length];
+        for (var index = 0; index < layers.Length; index++)
+        {
+            // Only a fit above its original shows; one under it waits to be replaced (ShowFit).
+            if (fitOf[index] > index && layers[index].Enabled)
+                fitted[fitOf[index]] ??= BodyFit.FittedTo(layers[index].ModName, layers[fitOf[index]].ModName);
+        }
+        (int Section, int[] Layers)[] groups = [.. LayerGroups.Group(sections)
+            .Select(group => (group.Section, Layers: group.Layers.Where(index => fitOf[index] < 0).ToArray()))
+            .Where(group => group.Layers.Length > 0)];
         return currentStack = new CurrentStack(
             active,
             mods,
@@ -63,7 +77,8 @@ internal sealed partial class SorchaWindow
             groups,
             [.. groups.Select(group => group.Layers.Length.ToString(System.Globalization.CultureInfo.InvariantCulture))],
             [.. layers.Select(LayerName)],
-            [.. layers.Select((layer, index) => !SizeBoost.IsAnyLayer(layer) && sections[index] != EmotesSection)]);
+            [.. layers.Select((layer, index) => !SizeBoost.IsAnyLayer(layer) && sections[index] != EmotesSection)],
+            fitted);
     }
 
     // A folded part opens when the stack gains a mod in it, so the mod the player just previewed shows. The first stack
@@ -107,9 +122,7 @@ internal sealed partial class SorchaWindow
         if (layers.Length == 0 && edited is null)
             return ImGui.GetCursorPosY() - spacing;
 
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.Spacing();
+        PanelDivider();
         DrawCurrentHeading(edited);
         if (layers.Length == 0)
             return ImGui.GetCursorPosY() - spacing;
@@ -250,6 +263,7 @@ internal sealed partial class SorchaWindow
                 .Select(conflict => $"Wins over {names[conflict.Loser]} on {Summarize(conflict.SharedItems)}.")
                 .Append(hidden)
                 .Append(hidden is null ? null : NeedHint(layer.ModDirectory))
+                .Append(stack.Fitted[index] is { } onto ? $"Fitted to {onto}." : null)
                 .Append(stale)
                 .OfType<string>());
             HoverLayer(stack, index, notes, shownName != names[index], start.Y, scale);

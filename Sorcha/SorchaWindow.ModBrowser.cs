@@ -20,10 +20,11 @@ internal sealed partial class SorchaWindow
     private void DrawModDetail(ModChoice selected, IReadOnlyList<ModChoice> siblings)
     {
         // The Gear rows below name the same items, so the line shows only for mods without gear, such as hair or
-        // tattoos, where it is the one place that says what the mod changes.
+        // tattoos, where it is the one place that says what the mod changes. A body mod's items are the invisible pieces
+        // it reshapes (LoadModGear), which say nothing to the player.
         if (!ReferenceEquals(gearLayers, preview.ActiveLayers) && preview.Requirements.ContainsKey(selected.Directory))
             LoadModGear(selected);
-        if (!DrawEmoteDetail(selected, siblings) && modEquipment.Count == 0)
+        if (!DrawEmoteDetail(selected, siblings) && modEquipment.Count == 0 && !IsBodyMod(selected))
             DrawAffectedItems(selected);
         DrawModGameChoice(selected);
         var equipmentChanged = DrawModEquipment(selected);
@@ -52,7 +53,7 @@ internal sealed partial class SorchaWindow
             return false;
         }
         // A recolor over a base has the base's gear (SorchaWindow.Requirements.cs).
-        if ((mod.Categories & ModCategory.Clothing) != 0 && modEquipment.Count == 0 && RequirementOf(mod).ShownBase is null)
+        if ((mod.Categories & ModCategory.Clothing) != 0 && modEquipment.Count == 0 && !IsBodyMod(mod) && RequirementOf(mod).ShownBase is null)
         {
             SetAction("Penumbra did not identify usable equipment for this mod. Its gear cannot be chosen automatically.", false);
             return false;
@@ -194,13 +195,17 @@ internal sealed partial class SorchaWindow
     }
 
     // Also puts back the gear and hairstyle the mod's preview switched (SorchaWindow.PreviewSwitches.cs).
+    // A fit of the mod leaves with it: it holds only the mod's refitted models, which draw without the mod's materials.
     private bool RemoveMod(string directory)
     {
         var status = string.Empty;
+        var layers = preview.ActiveLayers;
+        var name = layers.FirstOrDefault(layer => IsSelectedMod(layer.ModDirectory, directory))?.ModName;
+        var left = layers.Where(layer => !IsSelectedMod(layer.ModDirectory, directory)
+            && (name is null || BodyFit.FittedTo(layer.ModName, name) is null)).ToArray();
         return RunPreview(() =>
         {
-            var removed = preview.ApplyLayers(preview.ActiveLayers.Where(layer => !IsSelectedMod(layer.ModDirectory, directory)).ToArray(),
-                brio.Actor, "Mod removed from this preview.");
+            var removed = preview.ApplyLayers(left, brio.Actor, "Mod removed from this preview.");
             status = preview.Status;
             if (removed && !PutBackSwitch(directory))
             {
@@ -377,9 +382,9 @@ internal sealed partial class SorchaWindow
     {
         if (GetTexture(look.ThumbnailPath)?.GetWrapOrDefault() is { } wrap)
         {
-            ClearPictureWait();
+            var tint = DrawPictureArrival(draw, imageStart, imageSize, scale, CardPictureRounding * scale);
             var (uv0, uv1) = CoverUvs(wrap.Size, imageSize);
-            draw.AddImageRounded(wrap.Handle, imageStart, imageStart + imageSize, uv0, uv1, uint.MaxValue, CardPictureRounding * scale);
+            draw.AddImageRounded(wrap.Handle, imageStart, imageStart + imageSize, uv0, uv1, tint, CardPictureRounding * scale);
         }
         else if (look.PictureComing || PictureLoading(look.ThumbnailPath))
         {
@@ -481,8 +486,6 @@ internal sealed partial class SorchaWindow
         {
             throw new InvalidOperationException("Sorcha's hidden-layer note self-check failed.");
         }
-
-        PictureLoadingSelfCheck();
     }
 
     private static bool NearlyEqual(Vector2 left, Vector2 right)
@@ -548,15 +551,12 @@ internal sealed partial class SorchaWindow
     // (BodyMods.FittingOption). The character's gender decides, not the online gender filter the player may change.
     private void StartOnCharacterBody()
     {
-        var bodyMod = DetectBodyMod(preview.Mods, preview.ActiveLayers, OnlineCatalog.BodyFor(glamourer.Identity?.Gender));
-        if (bodyMod.Length == 0)
-            return;
         foreach (var group in modOptionGroups)
         {
             if (group.Type != Penumbra.Api.Enums.GroupType.Single)
                 continue;
             var start = selectedOptions.TryGetValue(group.Name, out var chosen) ? chosen.FirstOrDefault() : modOptionDefaults.GetValueOrDefault(group.Name)?.FirstOrDefault();
-            if (start is not null && BodyMods.FittingOption(group.Options, start, bodyMod) is { } fitting)
+            if (start is not null && BodyMods.FittingOption(group.Options, start, CharacterBodyMod) is { } fitting)
                 selectedOptions[group.Name] = new HashSet<string>([fitting], StringComparer.Ordinal);
         }
     }

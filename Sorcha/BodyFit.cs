@@ -22,7 +22,11 @@ internal static class BodyFit
 
     private static readonly Regex GearModel = new(@"^chara/equipment/e\d{4}/model/c(\d{4})e\d{4}_(top|dwn|glv|sho)\.mdl$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    // A size word right after a body's name: "Rue+ M", "RUE M WC", "Rue+ Medium"; not "Rue SML".
+    private static readonly Regex SizeAfterName = new(@"\G[+\s_-]*(xxs|xs|s|m|l|xl|xxl|small|medium|large)(?![\p{L}\p{N}])",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly string[] SlotOrder = ["_top", "_glv", "_dwn", "_sho"];
+    private static readonly Regex StampPattern = new(@"^Proteus refit (\d{1,4})\.(\d{1,4})$", RegexOptions.CultureInvariant);
 
     // loaded: the actor's loaded files (served file -> the game paths it serves), as Penumbra reads them. The gear models
     // among them served from the mod's folder, top first.
@@ -44,15 +48,24 @@ internal static class BodyFit
     }
 
     // The body mod a clothing mod was made on, as a BodyMods label, else empty: the one body mod its chosen options name (a
-    // modpack holding every body's model names them, "Rue+ M"), else the one its name names. Several bodies, or the
-    // character's own (bodyLabel), leave nothing to fit.
-    public static string SourceBody(string modName, IReadOnlyCollection<string> chosenOptions, string bodyLabel)
+    // modpack holding every body's model names them, "Rue+ M"), else the one its name names, else the one its
+    // description names ("[Pocky] Laced in Leather": "Fit for RUE M WC"). Several bodies, or the character's own
+    // (bodyLabel), leave nothing to fit, so a description that also names another body or a port says nothing.
+    public static string SourceBody(string modName, IReadOnlyCollection<string> chosenOptions, string bodyLabel, string description = "")
     {
         var named = Named(chosenOptions);
         if (named.Length == 0)
             named = Named([modName]);
+        if (named.Length == 0)
+            named = Named([description]);
         return named is [var only] && only != bodyLabel ? only : string.Empty;
     }
+
+    // The chosen options that can say which body mod a mod is on (SourceBody, From): those of groups not named for a body
+    // mod. Penumbra keeps an option chosen in every single-choice group, so a group of one body's variants ("02. Legs · YAB")
+    // still reports its first option while another body's variants are the ones drawn.
+    public static string[] DecidingOptions(IReadOnlyDictionary<string, List<string>> chosen)
+        => [.. chosen.Where(group => !BodyMods.IsBodyModName(group.Key)).SelectMany(group => group.Value)];
 
     // Whether one of the mod's options is named for the body mod (a BodyMods label): the pack then has its own version for
     // that body, which the body option picking chooses (BodyMods.FittingOption), and nothing needs fitting.
@@ -67,6 +80,62 @@ internal static class BodyFit
         return options.Length > 0 ? string.Join(", ", options) : sourceBody;
     }
 
+    // The size a mod names for the body it was made on (sourceBody, a BodyMods label), as one size word: the first found
+    // right after that body's name in texts, in order (the chosen options naming it, the mod's name, its description:
+    // "[Pocky] Laced in Leather" says "Fit for RUE M WC" there only), else null. Proteus takes it only to settle a size
+    // its reading of the model cannot tell from another (sourceHint, API 1.3); Laced in Leather sits between Rue+ Medium
+    // and Large.
+    public static string? SizeHint(string sourceBody, IEnumerable<string?> texts)
+    {
+        var body = BodyMods.All.First(candidate => candidate.Label == sourceBody);
+        foreach (var text in texts)
+        {
+            if (string.IsNullOrEmpty(text))
+                continue;
+            foreach (Match name in body.Name.Matches(text))
+            {
+                if (SizeAfterName.Match(text, name.Index + name.Length) is { Success: true } size)
+                    return size.Groups[1].Value;
+            }
+        }
+        return null;
+    }
+
+    // A mod's description from its meta.json, else empty.
+    public static string Description(string modFolder) => MetaText(modFolder, "Description");
+
+    // The version a mod's meta.json records, else empty: a fit's Stamp.
+    public static string Version(string modFolder) => MetaText(modFolder, "Version");
+
+    // A fit mod's version: the refit API of the Proteus that made it, whose minor rises with every change to the models a
+    // refit makes (docs/refit-ipc.md in the Proteus fork).
+    public static string Stamp((int Major, int Minor) api) => $"Proteus refit {api.Major}.{api.Minor}";
+
+    // Whether a fit whose version is stamp was made by an older Proteus than current, so a refit would differ. A fit made
+    // before fits were stamped has version 1.0, and counts as older.
+    public static bool MadeByOlderProteus(string stamp, (int Major, int Minor) current)
+    {
+        if (StampPattern.Match(stamp) is not { Success: true } match)
+            return true;
+        var (major, minor) = (int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture),
+            int.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture));
+        return major < current.Major || major == current.Major && minor < current.Minor;
+    }
+
+    private static string MetaText(string modFolder, string property)
+    {
+        try
+        {
+            using var meta = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(modFolder, "meta.json")));
+            return meta.RootElement.ValueKind == JsonValueKind.Object && meta.RootElement.TryGetProperty(property, out var text)
+                && text.ValueKind == JsonValueKind.String ? text.GetString() ?? string.Empty : string.Empty;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return string.Empty;
+        }
+    }
+
     // The size of the character's body mod to refit onto: the listed size whose option its settings choose, else the only
     // size listed, else null.
     public static Size? TargetSize(IReadOnlyList<Size> sizes, IReadOnlyDictionary<string, List<string>> chosen)
@@ -78,9 +147,50 @@ internal static class BodyFit
     public static string ModName(string modName, string from, string bodyLabel, IEnumerable<string> sizes)
         => $"{modName.Trim()} ({from} on {bodyLabel} {string.Join(", ", sizes.Distinct(StringComparer.Ordinal))})";
 
-    // Proteus.Refit.Start's request (docs/refit-ipc.md in the Proteus fork). The source size is left for Proteus to read
-    // off the garment's own body mesh, and the source body takes its defaults.
-    public static string Request(Garment garment, string sourceFolder, string targetFolder, string targetSize, IReadOnlyDictionary<string, List<string>> targetChosen)
+    // What a fit's name (ModName) says it fits onto, "RueXB+ Small, Gen A", when fitName names a fit of sourceName, else
+    // null. A fit is told by its name alone, so a saved look's fit is still known as one: the stack shows a fit and its
+    // source as one row, removing the source takes its fit along, and a look is not named after its fit.
+    public static string? FittedTo(string fitName, string sourceName)
+    {
+        var prefix = sourceName.Trim() + " (";
+        var name = fitName.Trim();
+        if (!name.StartsWith(prefix, StringComparison.Ordinal) || !name.EndsWith(')'))
+            return null;
+        var inner = name[prefix.Length..^1];
+        var on = inner.LastIndexOf(" on ", StringComparison.Ordinal);
+        if (on <= 0)
+            return null;
+        var onto = inner[(on + " on ".Length)..];
+        return BodyMods.Labels.Any(label => onto.StartsWith(label + " ", StringComparison.Ordinal)) ? onto : null;
+    }
+
+    // For each layer name, the index of the layer it is a fit of (FittedTo), else -1.
+    public static int[] FitSources(IReadOnlyList<string> names)
+    {
+        var sources = new int[names.Count];
+        for (var fit = 0; fit < names.Count; fit++)
+        {
+            sources[fit] = -1;
+            for (var source = 0; source < names.Count && sources[fit] < 0; source++)
+            {
+                if (source != fit && FittedTo(names[fit], names[source]) is not null)
+                    sources[fit] = source;
+            }
+        }
+        return sources;
+    }
+
+    // The legs model drawn with a top, which Proteus reads the top's hips off (Request), else null.
+    public static string? OutfitLegs(IEnumerable<Garment> garments, Garment top)
+        => top.Slot == "_top" ? garments.FirstOrDefault(garment => garment.Slot == "_dwn" && garment.Race == top.Race)?.File : null;
+
+    // Proteus.Refit.Start's request (docs/refit-ipc.md in the Proteus fork). The source sizes are left for Proteus to read
+    // off the models' own body meshes (it reads them reliably), and the source body takes its defaults. A top's skirt,
+    // belts and straps hang over the hips, so a top also names the legs size its hem moves onto (targetLegs, API 1.1),
+    // and the outfit's legs model, whose hips Proteus reads far better than the top's hem. sourceHint is the size the mod
+    // names (SizeHint), which Proteus 1.3 uses only when it cannot tell two sizes apart; an older Proteus ignores it.
+    public static string Request(Garment garment, string sourceFolder, string targetFolder, string targetSize, IReadOnlyDictionary<string, List<string>> targetChosen,
+        string? targetLegs = null, string? outfitLegs = null, string? sourceHint = null)
         => JsonSerializer.Serialize(new
         {
             garment = garment.File,
@@ -88,15 +198,18 @@ internal static class BodyFit
             race = garment.Race,
             sourceBody = sourceFolder,
             sourceSize = (string?)null,
+            sourceHint,
             sourceSelected = (object?)null,
             targetBody = targetFolder,
             targetSize,
             targetSelected = targetChosen,
+            targetLegs = garment.Slot == "_top" ? targetLegs : null,
+            outfitLegs = garment.Slot == "_top" && targetLegs is not null ? outfitLegs : null,
         });
 
     // A Penumbra modpack whose only content is the models, each at its game path, in the layout TattooBuilder.WritePack
-    // uses (meta.json and default_mod.json), written whole or not at all.
-    public static void WritePack(string packPath, string modName, string description, IReadOnlyList<(string GamePath, byte[] Model)> models)
+    // uses (meta.json and default_mod.json), written whole or not at all. stamp (Stamp) is its version.
+    public static void WritePack(string packPath, string modName, string description, string stamp, IReadOnlyList<(string GamePath, byte[] Model)> models)
     {
         if (models.Count == 0 || models.Any(model => !GearModel.IsMatch(model.GamePath) || model.Model.Length == 0)
             || models.DistinctBy(model => model.GamePath, StringComparer.OrdinalIgnoreCase).Count() != models.Count)
@@ -114,7 +227,7 @@ internal static class BodyFit
                     Name = modName,
                     Author = "Sorcha",
                     Description = description,
-                    Version = "1.0",
+                    Version = stamp,
                     Website = string.Empty,
                     ModTags = new[] { "body fit" },
                 });
@@ -167,40 +280,92 @@ internal static class BodyFit
             || garments[1].Slot != "_dwn" || !garments[0].File.EndsWith("rue_m.mdl", StringComparison.Ordinal))
             throw new InvalidOperationException("A fit must take only the gear models the actor draws from the mod's own folder, top first.");
 
+        // Nyaughty's Bloodspiller (XMA 4067) names Eve only in its options.
         if (SourceBody("[Veil] Mentally Unstable", ["Rue+ M", "Off"], "RueXB+") != "RUE+" || SourceBody("[Veil] Mentally Unstable", ["YAB M"], "YAB") != string.Empty
             || SourceBody("Hanzo Dojo - Platforms Rue", [], "RueXB+") != "RUE+" || SourceBody("[Pocky] Aviator Jacket Rue-Yab S-M-L", [], "RueXB+") != string.Empty
             || SourceBody("Plain Dress", ["Red"], "RueXB+") != string.Empty || SourceBody("Dress for YAB", ["Rue+ M"], "RueXB+") != "RUE+"
-            || SourceBody("Dress", ["Rue+ M", "YAB heels"], "RueXB+") != string.Empty)
+            || SourceBody("Dress", ["Rue+ M", "YAB heels"], "RueXB+") != string.Empty || SourceBody("Bloodspiller", ["Default Eve Chest"], "RueXB+") != "Eve"
+            || SourceBody("[Pocky] Laced in Leather", ["Dress"], "RueXB+", "Fit for RUE M WC | YAS needed!") != "RUE+"
+            || SourceBody("Dress", [], "RueXB+", "For Rue+, a YAB port on my page") != string.Empty
+            || SourceBody("Dress for YAB", [], "RueXB+", "Fit for Rue+") != "YAB" || SourceBody("Dress", [], "RueXB+", "Made for RueXB+") != string.Empty)
             throw new InvalidOperationException("A fit's source must be the one other body the chosen options, else the mod's name, name.");
+        // Mentally Unstable on Rue+ M: its YAB legs group keeps YAB WC chosen.
+        var layer = new Dictionary<string, List<string>>
+        {
+            ["01. Body"] = ["Rue+ M"],
+            ["02. Legs · Rue+"] = ["Rue+ SC"],
+            ["02. Legs · YAB"] = ["YAB WC"],
+            ["Rue+ M · SC · Corset Squish"] = ["Dress"],
+            ["11. Heels"] = ["Off"],
+        };
+        if (DecidingOptions(layer) is not ["Rue+ M", "Off"] || SourceBody("[Veil] Mentally Unstable", DecidingOptions(layer), "RueXB+") != "RUE+")
+            throw new InvalidOperationException("Only the choices of groups not named for a body mod may say which body a mod is on.");
         // Mentally Unstable's Body group: a version for YAB, none for RueXB+.
         string[] veil = ["Rue+ S", "Rue+ M", "Rue+ L", "YAB S", "YAB M", "YAB L", "Off"];
         if (!HasVersion(veil, "YAB") || HasVersion(veil, "RueXB+") || HasVersion(["Rue+ M"], "LaRue") || HasVersion([], "YAB"))
             throw new InvalidOperationException("A pack has a version for a body only when an option names that body.");
         if (From(["Rue+ M", "Off"], "RUE+") != "Rue+ M" || From(["Red"], "RUE+") != "RUE+")
             throw new InvalidOperationException("A fit's name must say which variant it was made from.");
+        if (SizeHint("RUE+", ["Rue+ M", "[Veil] Mentally Unstable"]) != "M" || SizeHint("RUE+", ["RUE+", "[Pocky] Laced in Leather", "Fit for RUE M WC | YAS needed!"]) != "M"
+            || SizeHint("RUE+", ["Dress (Rue+ Large)"]) != "Large" || SizeHint("RUE+", ["Sloppy Fiend- Rue SML", null]) is not null
+            || SizeHint("RUE+", ["RueXB+ M", "YAB M"]) is not null || SizeHint("YAB", ["Rue+ M, YAB L"]) != "L")
+            throw new InvalidOperationException("A fit's size hint must be the size word right after the source body's name.");
 
         Size[] sizes = [new("chest/small.mdl", "Chest", "Small"), new("chest/exqb.mdl", "Chest", "EXQB")];
         if (TargetSize(sizes, new Dictionary<string, List<string>> { ["Chest"] = ["EXQB"] }) != sizes[1]
             || TargetSize(sizes, new Dictionary<string, List<string>> { ["Legs"] = ["Gen A"] }) is not null
             || TargetSize(sizes[..1], new Dictionary<string, List<string>>()) != sizes[0] || TargetSize([], new Dictionary<string, List<string>>()) is not null)
             throw new InvalidOperationException("A fit must go onto the size the body mod's settings choose.");
+        if (MadeByOlderProteus(Stamp((1, 4)), (1, 4)) || MadeByOlderProteus(Stamp((1, 5)), (1, 4)) || MadeByOlderProteus(Stamp((2, 0)), (1, 4))
+            || !MadeByOlderProteus(Stamp((1, 3)), (1, 4)) || !MadeByOlderProteus(Stamp((0, 9)), (1, 4)) || !MadeByOlderProteus("1.0", (1, 4))
+            || !MadeByOlderProteus(string.Empty, (1, 4)))
+            throw new InvalidOperationException("Only a fit an older or unknown Proteus made counts as older.");
         if (ModName(" Dress ", "Rue+ M", "RueXB+", ["Small", "Gen A", "Small"]) != "Dress (Rue+ M on RueXB+ Small, Gen A)")
             throw new InvalidOperationException("A fit's name must name its variant, body and sizes once each.");
+        if (FittedTo(ModName("Dress", "Rue+ M", "RueXB+", ["Small", "Gen A"]), " Dress ") != "RueXB+ Small, Gen A"
+            || FittedTo("Dress (Red)", "Dress") is not null || FittedTo("Dress Two (Rue+ M on RueXB+ Small)", "Dress") is not null
+            || FittedTo("Dress (Rue+ M on Nobody Small)", "Dress") is not null || FittedTo("Dress", "Dress") is not null
+            || FitSources(["Dress (Rue+ M on RueXB+ Small)", "Hat", "Dress"]) is not [2, -1, -1])
+            throw new InvalidOperationException("A fit must be told by its name: its source's name, then the body it went onto.");
 
         using (var request = JsonDocument.Parse(Request(garments[0], "C:/mods/Rue+", "C:/mods/RUEXB+", "chest/small.mdl", new Dictionary<string, List<string>> { ["Chest"] = ["Small"] })))
         {
             var root = request.RootElement;
             if (root.GetProperty("slot").GetString() != "_top" || root.GetProperty("race").GetString() != "0201"
-                || root.GetProperty("sourceSize").ValueKind != JsonValueKind.Null || root.GetProperty("targetSelected").GetProperty("Chest")[0].GetString() != "Small")
+                || root.GetProperty("sourceSize").ValueKind != JsonValueKind.Null || root.GetProperty("targetSelected").GetProperty("Chest")[0].GetString() != "Small"
+                || root.GetProperty("targetLegs").ValueKind != JsonValueKind.Null || root.GetProperty("outfitLegs").ValueKind != JsonValueKind.Null
+                || root.GetProperty("sourceHint").ValueKind != JsonValueKind.Null)
                 throw new InvalidOperationException("A refit request must name the garment, its slot and race, and the chosen target size.");
+        }
+        using (var hinted = JsonDocument.Parse(Request(garments[0], "C:/mods/Rue+", "C:/mods/RUEXB+", "chest/small.mdl", new Dictionary<string, List<string>>(), sourceHint: "M")))
+        {
+            if (hinted.RootElement.GetProperty("sourceHint").GetString() != "M")
+                throw new InvalidOperationException("A refit request must carry the mod's size hint.");
+        }
+        // Mentally Unstable's dress over its garters: the dress takes the hips along, read off the garters' model.
+        if (OutfitLegs(garments, garments[0]) != garments[1].File || OutfitLegs(garments, garments[1]) is not null
+            || OutfitLegs(garments[..1], garments[0]) is not null)
+            throw new InvalidOperationException("A top's outfit legs must be the legs model drawn with it, for that race.");
+        using (var top = JsonDocument.Parse(Request(garments[0], "C:/mods/Rue+", "C:/mods/RUEXB+", "chest/small.mdl", new Dictionary<string, List<string>>(), "legs/a.mdl", garments[1].File)))
+        using (var legs = JsonDocument.Parse(Request(garments[1], "C:/mods/Rue+", "C:/mods/RUEXB+", "legs/a.mdl", new Dictionary<string, List<string>>(), "legs/a.mdl", garments[1].File)))
+        {
+            if (top.RootElement.GetProperty("targetLegs").GetString() != "legs/a.mdl" || top.RootElement.GetProperty("outfitLegs").GetString() != garments[1].File
+                || legs.RootElement.GetProperty("targetLegs").ValueKind != JsonValueKind.Null || legs.RootElement.GetProperty("outfitLegs").ValueKind != JsonValueKind.Null)
+                throw new InvalidOperationException("Only a top's request may name the legs its hem moves onto.");
         }
 
         try
         {
             var pack = Path.Combine(folder, "fit.pmp");
-            WritePack(pack, "Dress (Rue+ M on RueXB+ Small)", "d", [(garments[0].GamePath, [1, 2, 3]), (garments[1].GamePath, [4])]);
+            WritePack(pack, "Dress (Rue+ M on RueXB+ Small)", "d", Stamp((1, 4)), [(garments[0].GamePath, [1, 2, 3]), (garments[1].GamePath, [4])]);
             using (var archive = ZipFile.OpenRead(pack))
             {
+                using (var metaReader = new StreamReader(archive.GetEntry("meta.json")!.Open()))
+                using (var meta = JsonDocument.Parse(metaReader.ReadToEnd()))
+                {
+                    if (meta.RootElement.GetProperty("Version").GetString() != "Proteus refit 1.4")
+                        throw new InvalidOperationException("A fit mod must record the Proteus that made it as its version.");
+                }
                 using var reader = new StreamReader(archive.GetEntry("default_mod.json")!.Open());
                 using var manifest = JsonDocument.Parse(reader.ReadToEnd());
                 var files = manifest.RootElement.GetProperty("Files");
@@ -212,7 +377,7 @@ internal static class BodyFit
             {
                 try
                 {
-                    WritePack(Path.Combine(folder, "bad.pmp"), "Bad", "d", bad);
+                    WritePack(Path.Combine(folder, "bad.pmp"), "Bad", "d", Stamp((1, 4)), bad);
                 }
                 catch (InvalidDataException)
                 {

@@ -37,11 +37,11 @@ internal sealed partial class SorchaWindow
                 DrawUseNotice();
             else
                 DrawOnboardingStep(scale, missing);
-            // The close row sits on the card's bottom padding: a separator (1 px), two item gaps, then the button.
-            var closeRow = 1f + 2f * ImGui.GetStyle().ItemSpacing.Y + HeightOf(ButtonHeight.Row) + ImGui.GetStyle().WindowPadding.Y;
-            ImGui.SetCursorPosY(MathF.Max(ImGui.GetCursorPosY(), ImGui.GetWindowHeight() - closeRow));
-            ImGui.Separator();
-            ImGui.Spacing();
+            // The close row sits on the card's bottom padding under a divider; the cursor stands ItemSpacing below the
+            // item above, where the divider starts.
+            var closeRow = PanelDividerHeight() + HeightOf(ButtonHeight.Row) + ImGui.GetStyle().WindowPadding.Y;
+            ImGui.SetCursorPosY(MathF.Max(ImGui.GetCursorPosY(), ImGui.GetWindowHeight() - closeRow + ImGui.GetStyle().ItemSpacing.Y));
+            PanelDivider();
             if (SecondaryButton("Close Sorcha", ButtonHeight.Row))
                 Close();
         }
@@ -58,8 +58,7 @@ internal sealed partial class SorchaWindow
         ImGui.PushStyleColor(ImGuiCol.FrameBg, new Vector4(AccentGold.X, AccentGold.Y, AccentGold.Z, 0.18f));
         ImGui.ProgressBar(step / (float)steps, new Vector2(-1, 3f * scale), string.Empty);
         ImGui.PopStyleColor(2);
-        ImGui.Separator();
-        ImGui.Spacing();
+        PanelDivider();
 
         if (missing is { } needed)
         {
@@ -104,18 +103,13 @@ internal sealed partial class SorchaWindow
             ImGui.SetCursorPos(new Vector2(ImGui.GetContentRegionMax().X - iconSize, titleTop.Y + (ImGui.GetTextLineHeight() - iconSize) / 2f));
             DrawXmaAccount(scale);
             ImGui.SetCursorPos(afterTitle);
-            // A divider is the separator's pixel with one ItemSpacing on each side, here and in the inspector.
-            ImGui.Separator();
+            PanelDivider();
             for (var index = 0; index < AppearanceSections.Length; index++)
             {
                 var section = AppearanceSections[index];
                 // The mod sections, then Character with Saved looks: the two that list no mods.
                 if (section.GameOptions)
-                {
-                    ImGui.Spacing();
-                    ImGui.Separator();
-                    ImGui.Spacing();
-                }
+                    PanelDivider();
                 ImGui.PushID(index);
                 if (SectionButton(section.Icon, section.Name, "##Section", selectedSection == index, scale) && selectedSection != index)
                 {
@@ -209,9 +203,12 @@ internal sealed partial class SorchaWindow
         }
     }
 
-    // The footer row's height under the list: a divider (one ItemSpacing on each side of the separator's pixel), then one
-    // Action button.
-    private static float FooterHeight => 2f * ImGui.GetStyle().ItemSpacing.Y + 1f + HeightOf(ButtonHeight.Action);
+    // The space around the inspector's two dividers: smaller than a panel's padding, so the list keeps the height of a
+    // full page of cards on a common screen.
+    private const float InspectorDividerSpace = StudioSpacing.Gap;
+
+    // The footer row's height under the list: a divider, then one Action button.
+    private static float FooterHeight => PanelDividerHeight(InspectorDividerSpace) + HeightOf(ButtonHeight.Action);
 
     // The header, the list, then the footer row (SorchaWindow.LookEditing.cs) at the panel's bottom under a divider, in
     // one panel so no panel padding or gap separates the list from its actions.
@@ -221,10 +218,10 @@ internal sealed partial class SorchaWindow
         {
             DrawInspectorHeader(scale);
             ImGui.BeginDisabled(RecipeBusy || requestedAction is not null || closeRequested);
-            ImGui.Separator();
+            PanelDivider(InspectorDividerSpace);
             // Above the list, not inside it: a failure must be seen wherever the list is scrolled to (a mod previewed
-            // from the second row of a long page failed out of sight). Busy states show on the footer buttons
-            // ("Saving...", "Restoring..."), not here.
+            // from the second row of a long page failed out of sight). Busy states show on the footer buttons (Keep this
+            // look and Exit turn into the working mark), not here.
             if (!closeRequested && FailedActionStatus is { } failure)
             {
                 WrappedText(Warning, failure);
@@ -257,7 +254,7 @@ internal sealed partial class SorchaWindow
             optionsScroll.End();
             audit.Lap("list");
             ImGui.EndDisabled();
-            ImGui.Separator();
+            PanelDivider(InspectorDividerSpace);
             DrawFooter();
         }
         EndPanel();

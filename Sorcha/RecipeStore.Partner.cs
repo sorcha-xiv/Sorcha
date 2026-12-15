@@ -81,6 +81,14 @@ internal sealed partial class RecipeStore
         catch (InvalidDataException)
         {
         }
+        try
+        {
+            CompleteLookFiles(copy.Id, files);
+            throw new InvalidOperationException("Completing a worn look's files changed a partner look.");
+        }
+        catch (InvalidDataException)
+        {
+        }
         var newer = new LookFiles(new Dictionary<string, string> { ["chara/new.mdl"] = "chara/newer.mdl" }, "newer meta");
         ReplacePartnerLook(copy.Id, "{\"newer\":1}", newer, null);
         var replaced = new RecipeStore(root).Recipes;

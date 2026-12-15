@@ -66,7 +66,7 @@ public sealed class Plugin : IDalamudPlugin
         glamourer = new GlamourerPreview(PluginInterface, DataManager, Log);
         preview = new PenumbraPreview(PluginInterface, DataManager, Log);
         window = new SorchaWindow(PluginInterface, preview, glamourer, brio, chatTwo, ObjectTable, TextureProvider, TextureReadback, ChatGui, KeyState, DataManager, Log);
-        tests =
+        tests = PluginInterface.IsDev ?
         [
             ("presentation", window.StartPresentationTest),
             ("guided", window.StartGuidedTest),
@@ -110,7 +110,7 @@ public sealed class Plugin : IDalamudPlugin
             ("bust", window.StartBustTest),
             ("demo", window.StartDemoTest),
             ("share", window.StartShareTest),
-        ];
+        ] : [];
         PluginInterface.UiBuilder.DisableGposeUiHide = true;
         PluginInterface.UiBuilder.DisableUserUiHide = true;
 
@@ -219,6 +219,8 @@ public sealed class Plugin : IDalamudPlugin
             return () => window.StartRequiredTest(requiredModId);
         if (name.StartsWith("couple ", StringComparison.Ordinal) && CoupleTestOptions.Parse(name["couple ".Length..]) is { } coupleOptions)
             return () => window.StartCoupleTest(coupleOptions);
+        if (name.StartsWith("fit ", StringComparison.Ordinal))
+            return () => window.StartFitTest(name["fit ".Length..].Trim());
         return tests.FirstOrDefault(test => test.Name == name).Start;
     }
 

@@ -9,8 +9,8 @@ namespace Sorcha;
 // seconds and fades out, so a capture taken after it shows the scene alone.
 internal sealed partial class SorchaWindow
 {
-    private static readonly TimeSpan HiddenPanelsHint = TimeSpan.FromSeconds(2.5);
-    private static readonly TimeSpan HiddenPanelsHintFade = TimeSpan.FromSeconds(0.5);
+    private static readonly TimeSpan HiddenPanelsHintFade = TimeSpan.FromSeconds(0.2);
+    private static readonly TimeSpan HiddenPanelsHint = TimeSpan.FromSeconds(2) + HiddenPanelsHintFade;
     private const string HiddenPanelsHintText = "Press Escape to show the panels.";
 
     private bool panelsHidden;

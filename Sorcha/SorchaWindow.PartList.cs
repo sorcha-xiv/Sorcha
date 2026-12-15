@@ -178,8 +178,10 @@ internal sealed partial class SorchaWindow
         var tab = ShownPartTab;
         if (cards.Mods.Count == 0 && cards.XmaPages == 0)
         {
-            ImGui.TextDisabled(tab == PartTab.Online && online.IsLoading ? "Loading online mods..."
-                : partSearch.Trim().Length > 0 ? "Nothing matches this search."
+            if (tab == PartTab.Online && online.IsLoading)
+                WorkingText("Loading online mods");
+            else
+                ImGui.TextDisabled(partSearch.Trim().Length > 0 ? "Nothing matches this search."
                 : tab == PartTab.Installed && otherBodyTattooCount > 0 ? "No installed tattoos fit this body."
                 : tab == PartTab.Installed ? "No installed mods for this part."
                 : "No mods for this part yet.");
@@ -258,7 +260,7 @@ internal sealed partial class SorchaWindow
             DrawCardGrid(Enumerable.Range(0, XmaSearch.ListPageSize).ToArray(), scale, DrawPlaceholderCard, _ => { });
             return;
         }
-        // The placeholders' shared wait, so the next page's spinners wait SpinnerDelay again.
+        // The placeholders' shared wait, so the next page's spinners wait WorkingDelaySeconds again.
         ClearPictureWait();
         if (view.Problem.Length > 0 || view.Entries.Count == 0)
         {

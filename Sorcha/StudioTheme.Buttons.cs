@@ -28,6 +28,10 @@ internal enum ButtonHeight
 //   one row high, frameless, with a tooltip naming the action. Prefer that to a text button under the row.
 // - NavigationButton is for the sections and part tabs; SurfaceButton is a label-less frame whose content the caller
 //   draws inside FramePadding (cards, picker rows).
+// - A text button busy with its action stays, same label, size and id, disabled, and passes a Working: after the
+//   working delay its label fades out as the working mark fades in, alone for an empty working text, else before that
+//   text, and its tooltip names the wait (the working standard, StudioTheme.Working.cs). The caller's own tooltip stays
+//   off meanwhile.
 // - PictureIconButton is an IconButton over a picture (the details panel's arrows): round, on a dark backing, so it
 //   reads on any picture.
 internal static partial class StudioTheme
@@ -57,19 +61,20 @@ internal static partial class StudioTheme
     internal static float ShareWidth(float fraction)
         => (ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X) * fraction;
 
-    internal static bool PrimaryButton(string label, ButtonHeight height, float width = FillWidth)
+    // working: null while idle.
+    internal static bool PrimaryButton(string label, ButtonHeight height, float width = FillWidth, Working? working = null)
     {
         ImGui.PushStyleColor(ImGuiCol.Text, PrimaryText);
         ImGui.PushStyleColor(ImGuiCol.Button, AccentGold);
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, AccentGoldBright);
         ImGui.PushStyleColor(ImGuiCol.ButtonActive, PrimaryPressed);
-        var pressed = DrawButton(label, new Vector2(width, HeightOf(height)));
+        var pressed = DrawTextButton(label, new Vector2(width, HeightOf(height)), working);
         ImGui.PopStyleColor(4);
         return pressed;
     }
 
-    internal static bool SecondaryButton(string label, ButtonHeight height, float width = FillWidth)
-        => DrawButton(label, new Vector2(width, HeightOf(height)));
+    internal static bool SecondaryButton(string label, ButtonHeight height, float width = FillWidth, Working? working = null)
+        => DrawTextButton(label, new Vector2(width, HeightOf(height)), working);
 
     // Its background shows only on hover. The tooltip is part of the id, so two icons of one kind in a row stay apart.
     // The square is one text row high (measured before the icon font, which may differ in size), and the glyph is drawn
@@ -124,6 +129,23 @@ internal static partial class StudioTheme
     {
         var end = label.IndexOf("##", StringComparison.Ordinal);
         return end < 0 ? label : label[..end];
+    }
+
+    // A busy text button keeps its label, fading out as the working mark fades in, so its id never changes.
+    private static bool DrawTextButton(string label, Vector2 size, Working? working)
+    {
+        var waited = WorkingWait(label, working is not null);
+        if (working is null)
+            return DrawButton(label, size);
+        var alpha = WorkingAlpha(waited);
+        var text = ImGui.GetStyle().Colors[(int)ImGuiCol.Text];
+        ImGui.PushStyleColor(ImGuiCol.Text, text with { W = text.W * (1f - alpha) });
+        var pressed = DrawButton(label, size);
+        ImGui.PopStyleColor();
+        DrawWorkingLabel(working.Text, alpha);
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(working.Tooltip);
+        return pressed;
     }
 
 #pragma warning disable RS0030 // The standard's one call to ImGui.Button (BannedSymbols.txt).

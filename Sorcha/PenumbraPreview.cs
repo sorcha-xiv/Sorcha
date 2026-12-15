@@ -33,11 +33,6 @@ internal sealed record ModOptionGroup(string Name, string[] Options, GroupType T
 // PenumbraPreview.Library.cs follows mods entering and leaving Penumbra's library.
 internal sealed partial class PenumbraPreview
 {
-    private const int PreviewKey = -0x534F5243;
-    // The most layers a stack holds; ApplyLayers gives them priorities int.MaxValue down to int.MaxValue - MaxLayers + 1.
-    private const int MaxLayers = 64;
-    // How Penumbra's UI names the studio's temporary settings.
-    private const string PreviewSource = "Sorcha (studio preview)";
     // The Penumbra API generation Sorcha is built against (Penumbra.Api's breaking version).
     private const int SupportedApiBreaking = 5;
     private const string ApiUnsupported = "Sorcha requires Penumbra API version 5. Update Penumbra and refresh.";
@@ -64,9 +59,6 @@ internal sealed partial class PenumbraPreview
     private readonly GetCollection getCollection;
     private readonly SetTemporaryModSettings setCollectionModSettings;
     private readonly QueryTemporaryModSettings queryCollectionModSettings;
-    private Guid? activeCollectionId;
-    private int? activeObjectIndex;
-    private IReadOnlyList<RecipeLayer> activeLayers = [];
     private IReadOnlyList<ModChoice> mods = [];
     // Mod directory -> folder on disk, for attributing the actor's loaded files to layers. Never logged.
     private IReadOnlyDictionary<string, string> modFolders = new Dictionary<string, string>();
@@ -128,15 +120,9 @@ internal sealed partial class PenumbraPreview
     // Replaced as a whole array: the render thread reads it while thumbnails resolve in the background.
     public IReadOnlyList<ModChoice> Mods => Volatile.Read(ref mods);
 
-    public bool IsActive => activeCollectionId.HasValue;
-
     public bool IsReady { get; private set; }
 
     public string Status { get; private set; } = "Select Refresh to connect to Penumbra.";
-
-    // The studio's stack, top first: the worn look's layers until the studio changes them (PenumbraPreview.Wear.cs), so
-    // its rows, Undo, Undo every change and Keep this look all work on the look being edited. Cancel brings the worn layers back.
-    public IReadOnlyList<RecipeLayer> ActiveLayers => activeCollectionId.HasValue ? activeLayers : wornLayers;
 
     public IReadOnlyDictionary<string, int>? VisibleFiles => visibleFiles;
     public IReadOnlyDictionary<string, int>? CompanionFiles { get; private set; }
@@ -306,19 +292,6 @@ internal sealed partial class PenumbraPreview
         }
     }
 
-    public bool Preview(
-        ModChoice mod,
-        IReadOnlyDictionary<string, IReadOnlyList<string>> options,
-        IGameObject? target)
-    {
-        var layer = new RecipeLayer(
-            mod.Directory,
-            mod.Name,
-            true,
-            options.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray(), StringComparer.Ordinal));
-        return ApplyLayers(AppearancePlan.WithLayer(ActiveLayers, layer, Mods, Requirements), target, $"Previewing {mod.Name}.");
-    }
-
     public IReadOnlyList<string> MissingParts(AppearanceRecipe recipe)
     {
         var missing = new List<string>();
@@ -347,106 +320,6 @@ internal sealed partial class PenumbraPreview
         }
 
         return missing;
-    }
-
-    // redraw: false leaves the model as drawn, for a change Penumbra needs no redraw for: a size mod's RSP edits, which
-    // the game reads again when Glamourer next changes the actor in place (SorchaWindow.ApplySize). Penumbra updates its
-    // collection cache at once on the game thread, so that Glamourer change already sees the new edits.
-    public bool ApplyLayers(IReadOnlyList<RecipeLayer> layers, IGameObject? target, string? successStatus = null, bool redraw = true)
-    {
-        if (layers.Count > MaxLayers)
-        {
-            Status = $"An appearance supports up to {MaxLayers} mod layers.";
-            return false;
-        }
-        if (target is null)
-        {
-            Status = "Connect the Brio GPose actor before changing a mod.";
-            return false;
-        }
-
-        // The one place the stack's order is applied, so every preview, undo and look keeps recolors over their bases.
-        var enabled = StudioOrder(layers.Where(layer => layer.Enabled).ToArray());
-        // Worn mods the stack took off; with some, even an empty stack is applied, or Cancel would give them back.
-        var takenOff = AppearancePlan.TakenOff(enabled, wornLayers);
-        if (enabled.Length == 0 && takenOff.Length == 0)
-        {
-            if (!Cancel(redraw))
-                return false;
-            Status = successStatus ?? "Saved appearance has no active mod layers.";
-            return true;
-        }
-
-        var objectIndex = (int)target.ObjectIndex;
-        try
-        {
-            if (!HasSupportedApi())
-            {
-                Status = ApiUnsupported;
-                return false;
-            }
-            var (valid, _, collection) = getCollectionForObject.Invoke(objectIndex);
-            if (!valid || collection.Id == Guid.Empty)
-            {
-                Status = "Penumbra could not identify the Brio actor's effective collection.";
-                return false;
-            }
-
-            if (!Cancel(redraw))
-                return false;
-            activeCollectionId = collection.Id;
-            activeObjectIndex = objectIndex;
-            for (var index = 0; index < enabled.Length; index++)
-            {
-                var layer = enabled[index];
-                // The empty mod name identifies the mod by directory only; Penumbra's display-name
-                // fallback could otherwise pick a different mod.
-                var result = setTemporaryModSettings.Invoke(
-                    objectIndex,
-                    layer.ModDirectory,
-                    inherit: false,
-                    enabled: true,
-                    priority: int.MaxValue - index,
-                    layer.Options.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<string>)pair.Value, StringComparer.Ordinal),
-                    PreviewSource,
-                    PreviewKey,
-                    string.Empty);
-                if (result is not (PenumbraApiEc.Success or PenumbraApiEc.NothingChanged))
-                {
-                    var restored = Cancel();
-                    Status = restored
-                        ? $"Penumbra rejected {layer.ModName}: {result}."
-                        : $"Penumbra rejected {layer.ModName}: {result}. Restoration is not confirmed; retry Cancel.";
-                    return false;
-                }
-            }
-            // Worn layers sit on the player's collection, which the actor uses (PenumbraPreview.Wear.cs).
-            if (wornCollectionId == collection.Id)
-                foreach (var layer in takenOff)
-                {
-                    if (TurnOffWornLayer(objectIndex, layer))
-                        continue;
-                    var status = Status;
-                    Status = Cancel() ? status : $"{status} Restoration is not confirmed; retry Cancel.";
-                    return false;
-                }
-
-            activeLayers = enabled;
-            appearanceVersion++;
-            if (redraw)
-                TryRedraw(objectIndex);
-            Status = successStatus ?? $"{enabled.Length} saved mod layer(s) active.";
-            return true;
-        }
-        catch (Exception exception)
-        {
-            var restored = Cancel();
-            Status = restored
-                ? "Penumbra could not activate the saved layers; temporary settings were restored."
-                : "Penumbra could not activate the saved layers; restoration is not confirmed. Retry Cancel.";
-            log.Warning("Sorcha could not apply Penumbra recipe layers ({ErrorType}).", exception.GetType().Name);
-            return false;
-        }
     }
 
     // Scanning every package folder for its thumbnail, reshaped gear and recolor bases takes hundreds of milliseconds,
@@ -655,56 +528,4 @@ internal sealed partial class PenumbraPreview
         }
     }
 #endif
-
-    public bool Cancel() => Cancel(redraw: true);
-
-    private bool Cancel(bool redraw)
-    {
-        if (activeCollectionId is not { } collectionId)
-            return true;
-
-        try
-        {
-            var result = removeTemporaryModSettings.Invoke(collectionId, PreviewKey);
-            if (result is not (PenumbraApiEc.Success or PenumbraApiEc.NothingChanged or PenumbraApiEc.CollectionMissing))
-            {
-                Status = $"Penumbra could not restore the preview: {result}. Retry Cancel before closing.";
-                return false;
-            }
-
-            var objectIndex = activeObjectIndex;
-            activeCollectionId = null;
-            activeObjectIndex = null;
-            activeLayers = [];
-            visibleFiles = null;
-            CompanionFiles = null;
-            appearanceVersion++;
-            RestoreWornLayers(collectionId);
-            if (redraw && objectIndex.HasValue)
-                TryRedraw(objectIndex.Value);
-            Status = "Preview restored. No permanent Penumbra settings were changed.";
-            return true;
-        }
-        catch (Exception exception)
-        {
-            Status = "Penumbra could not confirm restoration. Retry Cancel before closing.";
-            log.Warning("Sorcha could not restore a Penumbra preview ({ErrorType}).", exception.GetType().Name);
-            return false;
-        }
-    }
-
-    // Emote-test support: rebuilds the actor's model the way every mod preview does.
-    public void Redraw(IGameObject target) => TryRedraw((int)target.ObjectIndex);
-
-    private void TryRedraw(int objectIndex)
-    {
-        try
-        {
-            redrawObject.Invoke(objectIndex, RedrawType.Redraw);
-        }
-        catch (Exception exception)
-        {
-            log.Warning("Sorcha changed preview state but Penumbra redraw failed ({ErrorType}).", exception.GetType().Name);
-        }
-    }
 }

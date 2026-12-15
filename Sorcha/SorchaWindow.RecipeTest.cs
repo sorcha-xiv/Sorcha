@@ -174,6 +174,13 @@ internal sealed partial class SorchaWindow
                     return;
                 }
 
+                if (!CheckRejectedReplacement(degraded.Layers[0]))
+                {
+                    FailRecipeTest("A failed replacement lost the previous preview or the worn settings.");
+                    return;
+                }
+                Trace("test.recipe.rollback", true, "Penumbra refused a partial stack, restored worn settings and recovered the preview.");
+
                 // Save to <look>: take the tattoo off, then save over the test's own look.
                 recipeTestName = reloaded.Name;
                 var fixture = FindTestMod(PresentationTestMod);
@@ -217,20 +224,13 @@ internal sealed partial class SorchaWindow
                     return;
                 }
 
-                var restored = RestoreAndStop();
-                if (!restored)
-                {
-                    FailRecipeTest("Session cleanup failed after the recipe checks.");
-                    return;
-                }
-
-                isOpen = false;
+                Close();
                 recipeTestStep = RecipeTestStep.WaitingForExit;
                 recipeTestDeadline = frame + 600;
                 break;
 
             case RecipeTestStep.WaitingForExit:
-                if (brio.IsGPosing || !IsSessionRestored)
+                if (isOpen || brio.IsGPosing || !IsSessionRestored)
                     return;
                 // Exit gives back every worn setting the studio replaced or turned off.
                 if (preview.WornLayers.Count > 0 && !preview.WornSettingsIntact())
@@ -241,6 +241,23 @@ internal sealed partial class SorchaWindow
                 FinishRecipeTest(true, "Editing the worn look, save of the studio look, reload, missing-mod refusal, saving over it, deletion, and restoration passed.");
                 break;
         }
+    }
+
+    // The first layer is valid, the second must fail. Check both cleanup boundaries: Penumbra gives back
+    // worn settings before RunPreview reinstates the previous stack.
+    private bool CheckRejectedReplacement(RecipeLayer missing)
+    {
+        var before = preview.ActiveLayers;
+        if (!preview.IsActive || before.Count == 0)
+            return false;
+        var restored = false;
+        var applied = RunPreview(() =>
+        {
+            var accepted = preview.ApplyLayers([before[0], missing], brio.Actor);
+            restored = !preview.IsActive && (preview.WornLayers.Count == 0 || preview.WornSettingsIntact());
+            return accepted;
+        }, () => "Rejected a missing layer.");
+        return !applied && restored && preview.IsActive && SameLayers(before, preview.ActiveLayers);
     }
 
     // A redraw shows the new model within about 20 frames; its files follow.

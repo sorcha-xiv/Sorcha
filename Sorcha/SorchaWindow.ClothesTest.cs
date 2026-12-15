@@ -51,9 +51,9 @@ internal sealed partial class SorchaWindow
 
     public void StartClothesTest(int batch)
     {
-        clothesTestBatch = Math.Max(1, batch);
         if (!CanStartTest("[Sorcha clothes]", "clothes"))
             return;
+        clothesTestBatch = Math.Max(1, batch);
         clothesTestLooks = [.. recipeStore.Recipes.Take(ClothesTestLooks)];
         if (clothesTestLooks.Length == 0)
         {

@@ -1,19 +1,26 @@
 <#
 .SYNOPSIS
-Releases a new Sorcha version to players: validates it in the game, packages it, and starts the Publish workflow.
+Releases a new Sorcha version to players, with Proteus (Sorcha build) rebased on upstream: validates both in the game,
+packages them, and starts the Publish workflow.
 
 .DESCRIPTION
-Run it on a clean main that holds origin/main, with the game running and logged in, and the studio closed.
+Run it on a clean main that holds origin/main, with the game running and logged in, the studio closed, and the Proteus
+fork's checkout (tools\ProteusFork.ps1) clean on its branch.
 1. Sets <Version> in Sorcha\Sorcha.csproj. It must be above the last release, since Dalamud offers only a higher
    version as an update.
-2. Runs tools\Invoke-SorchaValidation.ps1 -Live. Its Release build hot-reloads Sorcha in the game.
-3. Runs tools\New-SorchaRelease.ps1, which checks latest.zip and writes repo.json.
-4. Commits the version and repo.json on main, commits the zip as v<version>/latest.zip on the packages branch, tags
+2. Rebases the Proteus fork onto Solona's test branch and builds it, which reloads Proteus in the game
+   (Sync-ProteusFork).
+3. Runs tools\Invoke-SorchaValidation.ps1 -Live, whose Release build hot-reloads Sorcha in the game, then the fit
+   test, which calls the rebased Proteus's refit.
+4. Publishes that Proteus build on the fork's packages branch with git alone, unless an earlier run published this
+   fork commit (Publish-ProteusFork).
+5. Runs tools\New-SorchaRelease.ps1, which checks latest.zip and writes repo.json listing Sorcha and Proteus.
+6. Commits the version and repo.json on main, commits the zip as v<version>/latest.zip on the packages branch, tags
    the main commit v<version>, and pushes all three in one atomic push. The tag starts .github\workflows\publish.yml,
    which publishes the tagged tree to the public repository and creates the release as the Sorcha Publisher App.
-5. Waits until the public release serves this latest.zip and the public repo.json lists it.
-When a step before the push fails, nothing reaches GitHub and Sorcha.csproj and repo.json are put back, so the same
-command can run again once the cause is fixed.
+7. Waits until the public release serves this latest.zip and the public repo.json lists it.
+When a step before the push fails, nothing reaches Sorcha's repositories and Sorcha.csproj and repo.json are put back,
+so the same command can run again once the cause is fixed. A Proteus package from step 4 stays and is reused then.
 
 .EXAMPLE
 .\tools\Publish-Sorcha.ps1 -Version 0.0.24
@@ -33,6 +40,7 @@ $project = Join-Path $root 'Sorcha\Sorcha.csproj'
 $zip = Join-Path $root 'Sorcha\bin\x64\Release\Sorcha\latest.zip'
 # The only files a release changes on main.
 $owned = @('Sorcha/Sorcha.csproj', 'repo.json')
+. (Join-Path $PSScriptRoot 'ProteusFork.ps1')
 
 function Invoke-Git {
     $output = & git -C $root @args
@@ -66,11 +74,17 @@ if ($released -and [version]$Version -le $released) {
 $start = Invoke-Git rev-parse HEAD
 $tagged = $false
 $pushed = $false
+$proteus = $null
 try {
     $text = [IO.File]::ReadAllText($project)
     [IO.File]::WriteAllText($project, ($text -replace '<Version>[^<]*</Version>', "<Version>$Version</Version>"))
+    $proteusVersion = Sync-ProteusFork
+    Write-Output "Proteus $proteusVersion built from the rebased fork."
     & (Join-Path $PSScriptRoot 'Invoke-SorchaValidation.ps1') -Live
-    & (Join-Path $PSScriptRoot 'New-SorchaRelease.ps1') -RepoUrl $publicRepo
+    # Not in the validation's all: it needs the fork, which only a release brings up to date.
+    & (Join-Path $PSScriptRoot 'Invoke-SorchaHarness.ps1') -Test fit
+    $proteus = Publish-ProteusFork
+    & (Join-Path $PSScriptRoot 'New-SorchaRelease.ps1') -RepoUrl $publicRepo -Proteus $proteus
 
     $stray = @(Invoke-Git status --porcelain | ForEach-Object { $_.Substring(3) } | Where-Object { $owned -notcontains $_ })
     if ($stray) {
@@ -109,6 +123,9 @@ catch {
         Invoke-Git reset -q --keep $start
         Invoke-Git restore "--source=$start" -- @owned
         Write-Warning 'Nothing was pushed. Sorcha.csproj and repo.json are back as they were.'
+        if ($proteus) {
+            Write-Warning "Proteus $($proteus.Manifest.AssemblyVersion) stays published on sorcha-xiv/proteus; the next run reuses it."
+        }
     }
     throw
 }
@@ -134,7 +151,7 @@ while ($true) {
         }
         # raw.githubusercontent.com caches files for a few minutes, so the new listing can show up late.
         $listing = (Invoke-WebRequest -Uri $publicListing).Content | ConvertFrom-Json
-        if ($listing[0].DownloadLinkInstall -eq $download) {
+        if (($listing | Where-Object InternalName -eq 'Sorcha').DownloadLinkInstall -eq $download) {
             break
         }
     }

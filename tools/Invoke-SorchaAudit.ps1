@@ -11,14 +11,17 @@ report:
                tools\Invoke-SorchaHarness.ps1 and reports that test's session;
   -History     runs nothing and reports every session dalamud.old.log and dalamud.log hold, the player's own
                included (no game needed).
-The report is printed and saved under .tmp\audits. A row starting with "!" has a frame of 8 ms or more in Sorcha.
+  -Summary     prints totals and test outcomes while keeping the complete report on disk.
+The report is saved under .tmp\audits even if a live test fails. A failed run exits nonzero after reporting.
+A row starting with "!" has a frame of 8 ms or more in Sorcha.
 
 How to read it. "frame" is the game's whole frame time, whatever caused it, and "stutters" counts frames at least
 1.5 times the median (with vertical sync, a missed refresh). "update" and "draw" are Sorcha's own time on a frame;
 "parts" split it by the names Update and DrawFrame give their calls (mean per frame / largest frame, in ms), and
 "allocations" give what each part allocates per frame, which sets how often the garbage collector pauses a frame.
-"speeds" are waits that span frames: open and its stages (GPose entered, actor connected, fade-in done), preview (the
-blocking part of a change to the actor) and close. "slowest" lists the frames with the most time in Sorcha and
+"speeds" measures open through the end of its fade (open.reveal starts when the actor connects), close through HUD
+restoration (close.to-reveal ends when the game starts showing), and preview operations. Each preview.<method>
+breaks down the preview total by caller. Older logs have only the total. "slowest" lists the frames with the most time in Sorcha and
 "longest" the longest frames whatever caused them, each with the last action or trace step before it.
 Tests drive the studio from Update, so a test's clicks are under the "tests" part; a player's clicks are under the
 panel that drew the button. Tests never search XIV Mod Archive, so the Online list's cost shows only in the player's
@@ -29,13 +32,14 @@ web interface.
 .EXAMPLE
 .\tools\Invoke-SorchaAudit.ps1
 .\tools\Invoke-SorchaAudit.ps1 -Test browse, tryout
-.\tools\Invoke-SorchaAudit.ps1 -History
+.\tools\Invoke-SorchaAudit.ps1 -History -Summary
 #>
 #Requires -Version 7.0
 param(
     [ValidateSet('open', 'browse', 'presentation', 'pose', 'stage', 'recipe', 'arrival', 'tryout', 'texture', 'dawntrail', 'outfit', 'emote', 'companions', 'animation', 'idle', 'duet', 'bust', 'demo')]
     [string[]]$Test = @('open', 'browse', 'presentation', 'pose', 'stage', 'arrival', 'tryout', 'outfit'),
     [switch]$History,
+    [switch]$Summary,
     # How long the closed studio is measured before the tests; 0 skips it.
     [ValidateRange(0, 120)]
     [int]$IdleSeconds = 10
@@ -238,6 +242,7 @@ function Format-Totals([object[]]$Lines, [object[]]$Windows) {
     }
 }
 
+$failedTests = [System.Collections.Generic.List[string]]::new()
 $report = [System.Collections.Generic.List[string]]::new()
 function Add-Report([object[]]$Text) {
     foreach ($line in $Text) {
@@ -257,7 +262,6 @@ if ($History) {
         Add-Report 'No session of a build with the frame audit yet; only slow steps, hitches and redraws are listed.'
     }
     Add-Report @(Format-Windows $windows)
-    Add-Report @(Format-Totals $lines $windows)
 }
 else {
     if (-not (Get-Process -Name ffxiv_dx11 -ErrorAction SilentlyContinue)) {
@@ -272,10 +276,10 @@ else {
     Add-Report ('Sorcha audit, {0}' -f (Get-Date).ToString('yyyy-MM-dd HH:mm', $invariant))
     if ($IdleSeconds -gt 0) {
         # The first report ends whatever came before; the second holds only the wait between them.
-        & $harness -Test audit | Out-Host
+        & $harness -Test audit -Summary:$Summary | Out-Host
         $offset = Get-LogLength
         Start-Sleep -Seconds $IdleSeconds
-        & $harness -Test audit | Out-Host
+        & $harness -Test audit -Summary:$Summary | Out-Host
         Add-Report ''
         Add-Report '== closed studio'
         Add-Report @(Format-Windows @(Get-Windows @(Read-SorchaLines $logPath $offset) | Where-Object Name -eq 'closed' | Select-Object -Last 1) -Details)
@@ -284,10 +288,11 @@ else {
         $offset = Get-LogLength
         $outcome = 'passed'
         try {
-            & $harness -Test $name | Out-Host
+            & $harness -Test $name -Summary:$Summary | Out-Host
         }
         catch {
             # A failed test still ran frames worth reading.
+            $failedTests.Add($name)
             $outcome = "FAILED: $($_.Exception.Message)"
         }
         # The session's summary is logged on the first frame after it ends, which may follow the test's last trace.
@@ -296,6 +301,10 @@ else {
             Start-Sleep -Milliseconds 500
             $lines = @(Read-SorchaLines $logPath $offset)
             $windows = @(Get-Windows $lines | Where-Object Name -eq 'studio')
+            # A refusal or timeout before Open produces no studio summary.
+            if ($outcome -ne 'passed' -and -not ($lines.Text -match 'session\.open PASS')) {
+                break
+            }
         } until ($windows.Count -gt 0 -or [datetime]::UtcNow -ge $deadline)
         Add-Report ''
         Add-Report "== $name ($outcome)"
@@ -305,12 +314,24 @@ else {
     $lines = @(Read-SorchaLines $logPath $runOffset)
     Add-Report ''
     Add-Report '== totals'
-    Add-Report @(Format-Totals $lines @(Get-Windows $lines))
+    $windows = @(Get-Windows $lines)
 }
+$totals = @(Format-Totals $lines $windows)
+Add-Report $totals
 
 $folder = Join-Path $root '.tmp\audits'
 $null = New-Item -ItemType Directory -Path $folder -Force
 $file = Join-Path $folder ((Get-Date -Format 'yyyyMMdd-HHmmss') + '.txt')
 $report | Set-Content -LiteralPath $file
-$report
+if ($Summary -and $windows.Count -gt 0) {
+    $report[0]
+    $report | Where-Object { $_.StartsWith('== ') }
+    $totals
+}
+else {
+    $report
+}
 "Saved to $file"
+if ($failedTests.Count -gt 0) {
+    throw "Sorcha audit failed for $($failedTests -join ', ')."
+}

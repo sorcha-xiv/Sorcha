@@ -8,9 +8,10 @@ namespace Sorcha;
 //   highlights and gap around a separator (StudioTheme.Menus.cs).
 // - Inset: the theme's ItemSpacing (also the gap between cards), and an edge inset: a row's icon column from its edge
 //   (StudioTheme.IconColumns), controls drawn over a picture.
-// - Gap: between panels (StudioLayout), and the padding of a floating preview.
-// - Panel: every studio panel's padding (StudioTheme.BeginPanel); a scroll area's scrollbar sits in its right side
-//   (StableScroll).
+// - Gap: between panels (StudioLayout), the padding of a floating preview, and the space around the inspector's dividers
+//   (SorchaWindow.Panels.cs), which leave its list more height.
+// - Panel: every studio panel's padding (StudioTheme.BeginPanel), and the space above and below a divider between its
+//   bands (StudioTheme.PanelDivider); a scroll area's scrollbar sits in its right side (StableScroll).
 // Text inside a framed control keeps the theme's FramePadding (the button standard, StudioTheme.Buttons.cs). Strokes and
 // corner rounding are not spacing and keep their own values.
 internal static class StudioSpacing

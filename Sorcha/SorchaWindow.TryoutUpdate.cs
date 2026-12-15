@@ -53,7 +53,7 @@ internal sealed partial class SorchaWindow
             return false;
         tryout = current;
         SelectMod(mod);
-        SetAction($"Checking {entry.Title}...", true);
+        SetAction($"Checking {entry.Title}", true);
         Trace("tryout.recheck", true, $"Mod {entry.Mod.Key}: checking an earlier tryout for the Dawntrail update.");
         return true;
     }
@@ -67,7 +67,7 @@ internal sealed partial class SorchaWindow
             if (Volatile.Read(ref current.Updating) && !current.UpdatingShown)
             {
                 current.UpdatingShown = true;
-                SetTryoutAction(current, $"Updating {current.Entry.Title} for Dawntrail...", true);
+                SetTryoutAction(current, $"Updating {current.Entry.Title} for Dawntrail", true);
             }
             return;
         }
@@ -110,7 +110,7 @@ internal sealed partial class SorchaWindow
         current.Updated = true;
         current.Stage = TryoutStage.Installing;
         current.StageStarted = Stopwatch.GetTimestamp();
-        SetTryoutAction(current, $"Installing {current.Entry.Title}'s update...", true);
+        SetTryoutAction(current, $"Installing {current.Entry.Title}'s update", true);
     }
 
     // Ends the tryout with the mod as Penumbra installed it, and why it was not updated when that matters to the player.

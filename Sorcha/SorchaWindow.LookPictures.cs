@@ -10,10 +10,10 @@ namespace Sorcha;
 
 // Saved looks' pictures (LookPicture): the game's frame without Sorcha's panels (Dalamud captures it before ImGui
 // draws), cropped around the character, shrunk and written as recipes\<id>.jpg. Three moments take one:
-// - Keep this look, once the actor has settled with its outfit shown after the click (AdvanceKeepLook): the studio
-//   closes once the look is worn, so the frame is taken before the save and written once it has named the look
+// - Keep this look, once the actor has settled after the click (AdvanceKeepLook) with its outfit shown: the wear
+//   redraws the actor, so the frame is taken before the save and written once it has named the look
 //   (keptLookCapture).
-// - On Saved looks, for the worn look without a picture (looks kept before pictures existed, too soon after a change
+// - On Saved looks, for the worn look without a picture (looks kept before pictures existed, before the actor settled
 //   or on a part that hid the outfit), once the worn look has been drawn (LookPictureDelayFrames after a Wear there)
 //   and only while no studio preview sits on top of it.
 // - A partner look (a copied character, never worn on the player) without a picture, once the studio's partner wears it

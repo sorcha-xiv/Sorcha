@@ -190,7 +190,7 @@ internal sealed partial class BrioPreview
                 return false;
             }
 
-            Status = "Starting GPose...";
+            Status = "Starting GPose";
             return true;
         }
         catch (Exception exception)
@@ -210,6 +210,7 @@ internal sealed partial class BrioPreview
         repairStreak = 0;
         repairStreakLogged = false;
         LookAtDisables = 0;
+        EndKeptGaze();
         speedBeforeCatchUp = null;
         catchUpHeld = false;
         actorPosed = false;
@@ -274,6 +275,7 @@ internal sealed partial class BrioPreview
                 return false;
             }
             KeepsPlayerPose = keepGposeOnExit && getActorSpeed.Invoke(actor) == 0f;
+            CaptureKeptGaze(actor);
             // In a GPose Sorcha opened, the actor goes away on Exit, so only the player's own GPose needs it back.
             originalStance = keepGposeOnExit && !KeepsPlayerPose ? ReadStance(actor) : null;
             if (!KeepsPlayerPose && (
@@ -509,6 +511,7 @@ internal sealed partial class BrioPreview
                 ((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)target.Address)->Rotation = originalFacing;
             if (originalStance is { } stance && Exists(target))
                 RestoreStance(target, stance);
+            HoldKeptGaze(target);
 
             actor = null;
             DropActorPlacement();
@@ -546,7 +549,7 @@ internal sealed partial class BrioPreview
             }
 
             uiModule->ExitGPose();
-            Status = "Leaving GPose...";
+            Status = "Leaving GPose";
             return true;
         }
         catch (Exception exception)
@@ -586,56 +589,6 @@ internal sealed partial class BrioPreview
         {
             return false;
         }
-    }
-
-    // The game's look-at IK turns the head and eyes toward something on top of the pose. The game can switch it on
-    // about half a second into a GPose (all three groups, a head turn of up to 0.125 here); a redraw replaces the
-    // model and drops it, and re-enabling it on the new model does not stick. So the first mod preview in a frozen
-    // pose can move the head, as any Penumbra or Glamourer redraw does. The pose test switches it off up front so it
-    // measures the pose Brio holds. Returns how many look-at groups were on, or null without a single actor model.
-    public int? DisableLocalLookAt() => LocalLookAtGroups(disable: true);
-
-    // How many look-at groups are on for the local actor's model; null without a single actor model.
-    public int? CountLocalLookAt() => LocalLookAtGroups(disable: false);
-
-    // The studio shows the actor from every side, so its head must follow its body. With look-at on, the head stays
-    // aimed at one point in the world (where the camera stood when the game switched it on) while a right drag turns
-    // the body or a left drag moves the camera around it. Called every studio frame, since the game switches look-at
-    // on by itself; it normally does so before the studio fades in.
-    // A frozen player pose is left exactly as the player sees it.
-    public void KeepLookingAhead()
-    {
-        if (KeepsPlayerPose || actor is not { } target || !IsGPosing)
-            return;
-        if (LookAtGroups(target, disable: true) is > 0 and var groups)
-        {
-            LookAtDisables += groups;
-            log.Information("[Gaze] Look-at switched off on {Groups} group(s) so the head follows the body.", groups);
-        }
-    }
-
-    // Look-at groups KeepLookingAhead switched off this session.
-    public int LookAtDisables { get; private set; }
-
-    private int? LocalLookAtGroups(bool disable)
-        => IsGPosing && FindLocalActors() is [var target] ? LookAtGroups(target, disable) : null;
-
-    private static unsafe int? LookAtGroups(IGameObject target, bool disable)
-    {
-        var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)target.Address;
-        var model = native == null ? null : (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase*)native->DrawObject;
-        if (model == null)
-            return null;
-        var enabled = 0;
-        for (var group = 0; group < (int)model->GetLookAtGroupCount(); group++)
-        {
-            if (!model->IsLookAtEnabled(group))
-                continue;
-            enabled++;
-            if (disable)
-                model->DisableLookAt(group);
-        }
-        return enabled;
     }
 
     // Lets a frozen actor animate again at normal speed, as Brio's own play button does. Its bone edits stay.

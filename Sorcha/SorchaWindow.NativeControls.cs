@@ -259,12 +259,14 @@ internal sealed partial class SorchaWindow
         var status = string.Empty;
         return RunPreview(() =>
         {
-            if (control.Field == "Hairstyle")
+            if (control.Field == "Hairstyle" && preview.ActiveLayers is { Count: > 0 } layers)
             {
                 var hairMods = preview.Mods
                     .Where(mod => (mod.Categories & ModCategory.Hair) != 0 && !string.Equals(mod.Directory, keep?.Directory, StringComparison.OrdinalIgnoreCase))
                     .Select(mod => mod.Directory).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                if (!preview.ApplyLayers(preview.ActiveLayers.Where(layer => !hairMods.Contains(layer.ModDirectory)).ToArray(), brio.Actor))
+                // Reapplying the same stack would cancel every layer and redraw the actor for a native-only change.
+                var remaining = layers.Where(layer => !hairMods.Contains(layer.ModDirectory)).ToArray();
+                if (remaining.Length != layers.Count && !preview.ApplyLayers(remaining, brio.Actor))
                 {
                     status = preview.Status;
                     return false;

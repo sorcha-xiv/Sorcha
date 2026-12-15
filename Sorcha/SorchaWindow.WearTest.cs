@@ -1,8 +1,10 @@
 namespace Sorcha;
 
-// /sorcha test wear: Keep this look end to end. It opens the studio, previews the tattoo fixture and a chest piece the
-// character does not wear, and presses Keep this look, which must save the look, wear it on the real character and stay
-// in the studio with nothing left to save. It then exits and checks that the character still wears the chest piece and
+// /sorcha test wear: Keep this look end to end. It opens the studio, previews a tattoo that fits the character's body
+// (FittingTestTattoo, the tattoo fixture when it fits, since the test needs its files to load) and a chest piece the
+// character does not wear, and presses Keep this look, which must save the look with the files of the outfit as shown, wear
+// it on the real character and stay in the studio with nothing left to save. Going to a part that shows the outfit the
+// other way must then add the look's other half of files (AdvanceLookFiles). It then exits and checks that the character still wears the chest piece and
 // the look's worn settings once the studio has closed (the studio's actor shares the character's Glamourer state, so
 // Exit's cleanup can put the old outfit back) and that the
 // tattoo's files load on the character, holds it so sync plugins can send it (tools\Invoke-SorchaHarness.ps1 reports
@@ -16,6 +18,7 @@ internal sealed partial class SorchaWindow
         Idle,
         WaitingForKeepStudio,
         WaitingForKept,
+        WaitingForKeptFiles,
         WaitingForKeptExit,
         WaitingForWorn,
         Holding,
@@ -49,13 +52,7 @@ internal sealed partial class SorchaWindow
         }
 
         preview.Refresh();
-        if (FindTestMod(PresentationTestMod) is not { } tattoo)
-        {
-            FinishWearTest(false, "The tattoo fixture is unavailable.");
-            return;
-        }
-
-        wearTestLayer = new RecipeLayer(tattoo.Directory, tattoo.Name, true, []);
+        wearTestLayer = null;
         wearTestRecipeId = null;
         wearTestKnownRecipes = recipeStore.Recipes.Select(recipe => recipe.Id).ToHashSet(StringComparer.Ordinal);
         Trace("test.wear.start", true, "Opening the studio to keep a tattoo look.");
@@ -84,8 +81,13 @@ internal sealed partial class SorchaWindow
             case WearTestStep.WaitingForKeepStudio:
                 if (!brio.IsActive || studioSettledFrame == 0 || frame < studioSettledFrame)
                     return;
-                if (preview.Mods.FirstOrDefault(mod => IsSelectedMod(mod.Directory, wearTestLayer!.ModDirectory)) is not { } kept
-                    || !preview.Preview(kept, new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal), brio.Actor))
+                if (FittingTestTattoo() is not { } kept)
+                {
+                    FailWearTest("No installed tattoo fits the character's body.");
+                    return;
+                }
+                wearTestLayer = new RecipeLayer(kept.Directory, kept.Name, true, []);
+                if (!preview.Preview(kept, new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal), brio.Actor))
                 {
                     FailWearTest($"The studio could not preview the tattoo: {preview.Status}");
                     return;
@@ -113,8 +115,6 @@ internal sealed partial class SorchaWindow
                     FailWearTest($"Keep this look did not wear the look: {actionStatus}");
                     return;
                 }
-                if (keepCoverFrame != 0)
-                    return;
                 wearTestRecipeId = wear.WornRecipeId;
                 var keptRecipe = recipeStore.Recipes.FirstOrDefault(recipe => recipe.Id == wearTestRecipeId);
                 if (keptRecipe is null || !keptRecipe.Layers.Any(layer => IsSelectedMod(layer.ModDirectory, wearTestLayer!.ModDirectory)))
@@ -127,7 +127,33 @@ internal sealed partial class SorchaWindow
                     FailWearTest("Keep this look did not stay in the studio editing the kept look with nothing to save.");
                     return;
                 }
-                Trace("test.wear.kept", true, "Keep this look saved the look, wore it and stayed in the studio with nothing to save.");
+                var keptBare = glamourer.IsBare;
+                if (keptRecipe.Partner is not { } keptFiles || keptFiles.WithBody != keptBare || keptFiles.WithGear == keptBare)
+                {
+                    FailWearTest("Keep this look did not record the files of the outfit as shown.");
+                    return;
+                }
+                Trace("test.wear.kept", true, "Keep this look saved the look with the outfit's files as shown, wore it and stayed in the studio with nothing to save.");
+                if (!glamourer.CanBare)
+                {
+                    Trace("test.wear.files", true, "Skipped: Glamourer cannot hide the outfit, so the look's other half cannot be recorded.");
+                    Close();
+                    wearTestStep = WearTestStep.WaitingForKeptExit;
+                    break;
+                }
+                if (!SelectOutfitPart(!keptBare))
+                {
+                    FailWearTest("No part shows the outfit the other way; flip a part's shirt icon back.");
+                    return;
+                }
+                wearTestStep = WearTestStep.WaitingForKeptFiles;
+                break;
+
+            case WearTestStep.WaitingForKeptFiles:
+                if (RecipeBusy || recipeStore.Recipes.FirstOrDefault(recipe => recipe.Id == wearTestRecipeId) is not { } filled
+                    || PartnerLook.LacksBody(filled) || PartnerLook.LacksGear(filled))
+                    return;
+                Trace("test.wear.files", true, $"Shown the other way, the kept look gained its other half: {filled.Partner!.Files.Count} files for the partner.");
                 Close();
                 wearTestStep = WearTestStep.WaitingForKeptExit;
                 break;
@@ -151,7 +177,7 @@ internal sealed partial class SorchaWindow
                     FailWearTest("The worn tattoo's files did not load on the character.");
                     return;
                 }
-                Trace("test.wear.worn", true, $"The tattoo shows {files} files on the character; holding it so sync plugins can send it.");
+                Trace("test.wear.worn", true, $"The tattoo {wearTestLayer!.ModName} shows {files} files on the character; holding it so sync plugins can send it.");
                 wearTestStep = WearTestStep.Holding;
                 wearTestNextFrame = frame + WearTestHoldFrames;
                 break;
@@ -209,9 +235,25 @@ internal sealed partial class SorchaWindow
                     FinishWearTest(false, $"After taking off, {(remaining is [var left] ? left.ToString() : "unknown")} tattoo files remained and the record was {(recordCleared ? "cleared" : "kept")}.");
                     return;
                 }
-                FinishWearTest(true, "Keep this look wore the tattoo and a chest piece on the character and stayed in the studio, the chest piece stayed on after Exit, the tattoo's files loaded, the studio gave its worn setting back, then it was taken off with nothing left behind.");
+                FinishWearTest(true, "Keep this look wore the tattoo and a chest piece on the character and stayed in the studio, the look gained its other half of files, the chest piece stayed on after Exit, the tattoo's files loaded, the studio gave its worn setting back, then it was taken off with nothing left behind.");
                 break;
         }
+    }
+
+    // Goes to the first part whose outfit shows the given way, as its navigation button does; false when the player's
+    // shirt icons leave none, with the selection unchanged.
+    private bool SelectOutfitPart(bool bare)
+    {
+        var (section, category) = (selectedSection, selectedCategory);
+        for (selectedSection = 0; selectedSection < AppearanceNavigation.AppearanceSections.Length; selectedSection++)
+            for (selectedCategory = 0; selectedCategory < AppearanceNavigation.AppearanceSections[selectedSection].Children.Length; selectedCategory++)
+                if (WantsBareBody == bare)
+                {
+                    SelectCategory();
+                    return true;
+                }
+        (selectedSection, selectedCategory) = (section, category);
+        return false;
     }
 
     private void FailWearTest(string detail)

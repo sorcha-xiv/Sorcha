@@ -28,14 +28,8 @@ internal sealed partial class PenumbraPreview
             }
             if (layer.Enabled)
             {
-                var result = setTemporaryModSettings.Invoke(objectIndex, layer.ModDirectory, inherit: false, enabled: true, priority: int.MaxValue - MaxLayers,
-                    layer.Options.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<string>)pair.Value, StringComparer.Ordinal),
-                    PreviewSource, PreviewKey, string.Empty);
-                if (result is not (PenumbraApiEc.Success or PenumbraApiEc.NothingChanged))
-                {
-                    Status = $"Penumbra rejected {layer.ModName}: {result}.";
+                if (!SetPreviewLayer(objectIndex, layer, int.MaxValue - MaxLayers))
                     return false;
-                }
             }
             // A worn mod stays on through the player's collection unless the preview turns it off.
             else if (wornCollectionId == collectionId && wornLayers.Any(worn => SameMod(worn, layer)))

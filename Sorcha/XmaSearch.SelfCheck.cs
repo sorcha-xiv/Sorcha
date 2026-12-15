@@ -182,6 +182,7 @@ internal sealed partial class XmaSearch
             || ReadDetails("[]") is not { Description.Length: 0, Tags.Length: 0, Pictures.Length: 0, Similar.Length: 0 })
             throw new InvalidOperationException("An XMA mod page's details must keep its text, distinct tags, own pictures in order and similar mods.");
         LinkedSelfCheck();
+        BodyPackageSelfCheck();
         if (!ReadState("""{ "Skipped": { "6581": 5, "../x": 1 } }""").SequenceEqual([new KeyValuePair<string, long>("6581", 5)])
             || ReadState("""{ "7": 9 }""")["7"] != 9)
             throw new InvalidOperationException("XMA's state must read both of its layouts and keep only plain ids.");

@@ -55,9 +55,11 @@ internal sealed partial class PenumbraPreview
         ModChoice recolor,
         IReadOnlyDictionary<string, IReadOnlyList<string>> options,
         ModChoice baseMod,
-        IGameObject? target)
+        IGameObject? target,
+        IReadOnlySet<string>? replacing = null)
     {
-        var stack = ActiveLayers;
+        // replacing: layers that leave the stack in the same change, such as an earlier fit of the base (ShowFit).
+        IReadOnlyList<RecipeLayer> stack = replacing is null ? ActiveLayers : [.. ActiveLayers.Where(layer => !replacing.Contains(layer.ModDirectory))];
         var baseLayer = stack.FirstOrDefault(layer => layer.ModDirectory.Equals(baseMod.Directory, StringComparison.OrdinalIgnoreCase))
             ?? new RecipeLayer(baseMod.Directory, baseMod.Name, true, []);
         var top = new RecipeLayer(recolor.Directory, recolor.Name, true,

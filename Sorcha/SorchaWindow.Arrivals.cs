@@ -11,6 +11,7 @@ internal sealed partial class SorchaWindow
     {
         AdvanceTryout();
         AdvanceBodyFit();
+        AdvanceBodyFitSource();
         AdvanceArrivals();
         AdvanceSharedDownload();
         AdvanceSharedDressing();

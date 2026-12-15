@@ -72,7 +72,9 @@ internal sealed class RecipeWear
     // (PenumbraPreview.SharedCollectionRefusal); the studio shows one button for it.
     public PenumbraPreview.CollectionRefusal? SharedCollectionRefusal { get; private set; }
 
-    public bool Wear(AppearanceRecipe recipe)
+    // shownOnActor: the studio's GPose actor already shows this look (Keep this look), so its mods need no redraw now
+    // (PenumbraPreview.Wear).
+    public bool Wear(AppearanceRecipe recipe, bool shownOnActor = false)
     {
         SharedCollectionRefusal = null;
         // A copied character saved for the studio's partner, often a friend's: never put on the player.
@@ -123,7 +125,7 @@ internal sealed class RecipeWear
                 Status = $"Glamourer rejected {recipe.Name}: {result}.";
                 return false;
             }
-            if (!SlowStep.Measure(log, "wear.penumbra-wear", () => preview.Wear(collection, recipe.Layers)))
+            if (!SlowStep.Measure(log, "wear.penumbra-wear", () => preview.Wear(collection, recipe.Layers, shownOnActor)))
             {
                 var status = preview.Status;
                 TakeOff();

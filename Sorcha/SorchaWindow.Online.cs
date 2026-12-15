@@ -30,7 +30,7 @@ internal sealed partial class SorchaWindow
     // clan or gender changes in the studio.
     private (int Race, int Clan, int Gender)? onlineFiltersSeededFor;
     // A BodyMods label; empty for any. It starts on the body mod the character uses and follows it when that changes
-    // (DetectBodyMod), the player's own pick staying until then.
+    // (CharacterBodyMod), the player's own pick staying until then.
     private string onlineBodyMod = string.Empty;
     private string? onlineBodyModSeededFor;
     // Whether one of the filter popup's combos was open on the last frame, so Escape closes that combo before the popup.
@@ -38,9 +38,28 @@ internal sealed partial class SorchaWindow
     // The filter icon's tooltip, made again only when a filter or the order changes.
     private (string Body, string BodyMod, string Race, string Sort, bool WithBodyMod)? onlineFiltersSummaryFor;
     private string onlineFiltersSummary = string.Empty;
-    // The body mod the character uses (a BodyMods label, empty when unknown), as the body mod filter last detected it: a
-    // bundle's version named for it is the one a click installs (BodyMods.FittingVersion) and its row says it fits.
-    private string CharacterBodyMod => onlineBodyModSeededFor ?? string.Empty;
+    // The body mod the character uses (a BodyMods label, empty when unknown): a bundle's version named for it is the one a
+    // click installs (BodyMods.FittingVersion) and its row says it fits, and Fit to my body fits onto it. It is detected
+    // here rather than by the Online tab's filter, since an installed mod's card can open without that tab ever showing,
+    // and from the actor's gender rather than the filter's, which the player may set to any.
+    private string CharacterBodyMod
+    {
+        get
+        {
+            var gender = glamourer.Identity is { } identity ? OnlineCatalog.BodyFor(identity.Gender) : string.Empty;
+            var mods = preview.Mods;
+            var layers = preview.ActiveLayers;
+            var from = ((object?)mods, (object?)layers, gender);
+            if (characterBodyMod is null || from != bodyModDetectedFrom)
+            {
+                bodyModDetectedFrom = from;
+                characterBodyMod = DetectBodyMod(mods, layers, gender);
+            }
+            return characterBodyMod;
+        }
+    }
+    // Null until detected in this session (Open clears it, as the actor changes).
+    private string? characterBodyMod;
 
     // The index of the downloaded bundle's version a click installs for the character's body mod, else -1.
     private int FittingVersion(OnlineEntry entry)
@@ -160,13 +179,7 @@ internal sealed partial class SorchaWindow
     // Sets the body mod filter to the body mod the character uses whenever that changes; true when it did.
     private bool SeedBodyMod()
     {
-        var mods = preview.Mods;
-        var layers = preview.ActiveLayers;
-        var from = ((object?)mods, (object?)layers, onlineBody);
-        if (onlineBodyModSeededFor is not null && from == bodyModDetectedFrom)
-            return false;
-        bodyModDetectedFrom = from;
-        var detected = DetectBodyMod(mods, layers, onlineBody);
+        var detected = CharacterBodyMod;
         if (detected == onlineBodyModSeededFor)
             return false;
         onlineBodyModSeededFor = detected;
@@ -504,20 +517,22 @@ internal sealed partial class SorchaWindow
     private void DrawOnlineActions(OnlineEntry entry, OnlineState state, string site, XmaSearch.Details? details)
     {
         var label =
-            state.Progress is { } progress ? $"{TryoutStageText} {progress * 100:0}%"
-            : state.Active ? "Take it off"
+            state.Active ? "Take it off"
             : state.Installed is not null ? "Preview on your character"
             : state.OpensOnSite || state.Versions || !state.CanFetch ? null
             : IsPoseCard(entry) ? HasPoses(entry) ? "Pose your character" : "Download and pose"
             : entry.Downloaded ? "Install and preview" : "Download and preview";
-        if (label is null)
+        // Beside the working mark only the share done, since the player just clicked the download; the stage is its tooltip.
+        var progress = state.Progress is { } share ? new Working(IsPoseCard(entry) ? "Downloading" : TryoutStageText, $"{share * 100:0}%") : null;
+        if (label is null && progress is null)
         {
             if (state.OpensOnSite ? PrimaryButton($"Open on {site}", ButtonHeight.Row) : SecondaryButton($"Open on {site}", ButtonHeight.Row))
                 Util.OpenLink(entry.Mod.PageUrl);
             return;
         }
         ImGui.BeginDisabled(state.Progress is not null || (IsPoseCard(entry) ? poseFetch is not null : tryout is not null && state.Installed is null));
-        if (PrimaryButton(label, ButtonHeight.Row, ImGui.GetContentRegionAvail().X - HeightOf(ButtonHeight.Row) - ImGui.GetStyle().ItemSpacing.X))
+        if (PrimaryButton(label ?? "##Progress", ButtonHeight.Row, ImGui.GetContentRegionAvail().X - HeightOf(ButtonHeight.Row) - ImGui.GetStyle().ItemSpacing.X,
+                progress))
             RunOnlineActionWithRequired(entry, state.Installed is null ? details : null);
         if (state.Installed is null)
             DrawRequiredTooltip(entry, details);
@@ -535,8 +550,13 @@ internal sealed partial class SorchaWindow
         ImGui.Spacing();
         if (view.Details is not { } details)
         {
-            WrappedText(view.Loading ? Muted : Warning, view.Loading ? "Loading its page..." : view.Problem);
-            if (!view.Loading && SecondaryButton("Try again##XmaDetails", ButtonHeight.Row, FitWidth("Try again")))
+            if (view.Loading)
+            {
+                WorkingText("Loading its page");
+                return;
+            }
+            WrappedText(Warning, view.Problem);
+            if (SecondaryButton("Try again##XmaDetails", ButtonHeight.Row, FitWidth("Try again")))
                 xmaSearch.RetryDetails(entry);
             return;
         }

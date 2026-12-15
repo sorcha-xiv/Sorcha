@@ -3,8 +3,8 @@ using Dalamud.Bindings.ImGui;
 namespace Sorcha;
 
 // A saved partner look's shared mods on its Saved looks row (SorchaWindow.SavedLooks.cs). While they download, or wait
-// for another look's, a line under its name says so (SorchaWindow.SharedProgress.cs), with a bar while they download, and
-// the name and line are centered in the row together. Most shares miss a few mods, so a
+// for another look's, a line under its name says so (SorchaWindow.SharedProgress.cs), with a bar while they download; the
+// name stays centered in the row and the line hangs below it. Most shares miss a few mods, so a
 // missing one is no warning on the row: its menu's Get missing mods lists them in its tooltip, each named with why when
 // this session tried it (SharedTarget.Missing), and gets them again while any can still be downloaded or searched. The
 // menu also takes a newer copy of the same character from the player's target (Update from), so there is no download

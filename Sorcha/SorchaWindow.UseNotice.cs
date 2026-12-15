@@ -17,9 +17,7 @@ internal sealed partial class SorchaWindow
     private void DrawUseNotice()
     {
         ImGui.TextColored(AccentGold, "BEFORE YOU START");
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.Spacing();
+        PanelDivider();
         ImGui.Text("Use Sorcha at your own risk");
         ImGui.Spacing();
         ImGui.TextWrapped("Sorcha is a free personal project, shared as is under the GNU AGPL-3.0 with no warranty of any kind. Its authors are not liable for anything that comes from using it.");

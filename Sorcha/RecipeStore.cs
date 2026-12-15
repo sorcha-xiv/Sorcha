@@ -12,9 +12,11 @@ internal sealed record RecipeLayer(
 // What Penumbra served the look's character when it was saved, for the studio's partner (PartnerLook.Saved): redirects
 // (game path -> a file on disk, or another game file for a swap) and its collection's meta. The partner cannot wear a
 // look's mods through settings (its collection is temporary, PenumbraPreview.Partner.cs), so it wears these files.
-// WithBody: the files were also recorded with the outfit hidden (PartnerLook.Merge), so a partner that hides its outfit
-// shows the look's body mod; false for looks kept before that step and for copies of a character (PartnerLook.ToSaved).
-internal sealed record LookFiles(Dictionary<string, string> Files, string Meta, bool WithBody = false);
+// Penumbra serves only what is loaded, so the files of a look's gear and of the body under it are recorded apart, with
+// the outfit shown (WithGear) and hidden (WithBody), and joined by PartnerLook.Complete. WithBody is false for looks kept
+// before that step and for copies of a character (PartnerLook.ToSaved); WithGear is false only for a look kept with its
+// outfit hidden and not shown since, and missing (true) from files kept before it existed, which were all recorded clothed.
+internal sealed record LookFiles(Dictionary<string, string> Files, string Meta, bool WithBody = false, bool WithGear = true);
 
 // The share of a partner look's character when it was copied (SharedLook) and the game paths the copy itself held, so a
 // later session can plan the share against the library again: the copy's files still win and mods installed since fill
@@ -172,6 +174,17 @@ internal sealed partial class RecipeStore
         Reload();
         Status = $"Saved {updated.Name}.";
         return updated;
+    }
+
+    // A worn look's partner files with the half recorded later added (PartnerLook.Complete): only the files change, so the
+    // look keeps its id, name, place and picture. Reading by id keeps a deleted look deleted.
+    public AppearanceRecipe CompleteLookFiles(string id, LookFiles partner)
+    {
+        var recipe = Read<AppearanceRecipe>(RecipePath(id));
+        Validate(recipe);
+        if (recipe.Id != id || recipe.PartnerOnly)
+            throw new InvalidDataException("The saved look no longer matches the worn look.");
+        return WriteRecipe(recipe with { Partner = partner });
     }
 
     // Remove from Penumbra (SorchaWindow.TryoutRemoval.cs): the deleted mod leaves every look that used it, so none is
@@ -372,8 +385,9 @@ internal sealed partial class RecipeStore
             Validate(legacy);
             if (legacy.ButtPercent != ButtSize.Default || legacy.Partner is not null || legacy.PartnerOnly)
                 throw new InvalidOperationException("A look saved before butt size must read as 100, without partner files.");
-            if (JsonSerializer.Deserialize<LookFiles>("{\"files\":{},\"meta\":\"\"}", JsonOptions) is not { WithBody: false })
-                throw new InvalidOperationException("Partner files kept before the body step must read as without the body.");
+            if (JsonSerializer.Deserialize<LookFiles>("{\"files\":{},\"meta\":\"\"}", JsonOptions) is not { WithBody: false, WithGear: true }
+                || JsonSerializer.Deserialize<LookFiles>(JsonSerializer.Serialize(files with { WithGear = false }, JsonOptions), JsonOptions) is not { WithGear: false })
+                throw new InvalidOperationException("Partner files kept before the body step must read as clothed without the body, and a bare record must stay bare.");
 
             reloaded.CheckPartnerLooks(temporaryRoot, recipe.Id, files);
             CheckDraft(temporaryRoot);
@@ -425,6 +439,13 @@ internal sealed partial class RecipeStore
                 || !edited.GlamourerState.Contains("Edited", StringComparison.Ordinal) || File.Exists(reloaded.PicturePath(recipe.Id))
                 || !new RecipeStore(temporaryRoot).Recipes.Select(look => look.Id).SequenceEqual(order))
                 throw new InvalidOperationException("Saving over a look changed its identity or kept its old content.");
+
+            // Completing a look's partner files changes only them: its name, picture and place stay.
+            File.WriteAllBytes(reloaded.PicturePath(recipe.Id), [1]);
+            if (reloaded.CompleteLookFiles(recipe.Id, files) is not { Name: "Aa Renamed", ButtPercent: 60, Partner.WithBody: true } completed
+                || !completed.GlamourerState.Contains("Edited", StringComparison.Ordinal) || !File.Exists(reloaded.PicturePath(recipe.Id))
+                || !new RecipeStore(temporaryRoot).Recipes.Select(look => look.Id).SequenceEqual(order))
+                throw new InvalidOperationException("Completing a look's partner files changed more than its files.");
 
             // Removing a mod takes it out of every look that used it and leaves the rest of each look and its picture.
             File.WriteAllBytes(reloaded.PicturePath(recipe.Id), [1]);

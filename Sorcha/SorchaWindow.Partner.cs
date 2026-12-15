@@ -202,7 +202,9 @@ internal sealed partial class SorchaWindow
         if (saved is { Missing: > 0 } partial)
             SetAction($"{partial.Missing} of {partial.Look.Name}'s files are gone from disk; the partner wears the game's own there.", false);
         else if (savedRecipe is not null && PartnerLook.LacksBody(savedRecipe))
-            SetAction($"{savedRecipe.Name} was kept without the body under its outfit, so the partner shows the game's own there. Edit it and save it again.", false);
+            SetAction($"{savedRecipe.Name} has no files yet for the body under its outfit, so the partner shows the game's own there. Wear it, then open Body.", false);
+        else if (savedRecipe is not null && PartnerLook.LacksGear(savedRecipe))
+            SetAction($"{savedRecipe.Name} has no files yet for its outfit, so the partner wears the game's own. Wear it, then open Saved looks.", false);
         return partner;
     }
 

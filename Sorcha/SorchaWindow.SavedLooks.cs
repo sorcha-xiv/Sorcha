@@ -198,7 +198,8 @@ internal sealed partial class SorchaWindow
 
     // The picture, grip and name: one invisible button the player drags to move the row. Returns whether it is held.
     // lineTop: the top of the row's line (its buttons') within the row, where the warning icon is centered. The name is
-    // centered in the row, and with a partner look's download line under it, the two are centered together.
+    // always centered in the row, level with its buttons; a partner look's download line hangs below it in the row's
+    // lower part, so the name never moves when the line comes, goes or gains its bar.
     private bool DrawLookHandle(AppearanceRecipe recipe, Vector2 size, Vector2 picture, float lineTop, bool active, string[] problems)
     {
         var scale = ImGuiHelpers.GlobalScale;
@@ -216,7 +217,7 @@ internal sealed partial class SorchaWindow
         var font = ImGui.GetFontSize();
         var line = recipe.PartnerOnly ? SharedRowLine(recipe) : null;
         var lineGap = StudioSpacing.Tight * scale;
-        var y = start.Y + (size.Y - font - (line is null ? 0f : lineGap + SharedLineHeight(line))) / 2f;
+        var y = start.Y + (size.Y - font) / 2f;
         ImGui.PushFont(UiBuilder.IconFont);
         draw.AddText(new Vector2(start.X + picture.X + inset, y), ImGui.GetColorU32(Muted), IconText(FontAwesomeIcon.GripVertical));
         ImGui.PopFont();
@@ -230,8 +231,9 @@ internal sealed partial class SorchaWindow
         var name = FitText(recipe.Name, right - textX);
         var color = problems.Length > 0 ? ImGui.GetColorU32(Warning) : active ? ImGui.GetColorU32(Success) : ImGui.GetColorU32(ImGuiCol.Text);
         draw.AddText(new Vector2(textX, y), color, name);
+        // The line's mark hangs in the grip's column, so its text starts under the name.
         if (line is not null)
-            DrawSharedLine(draw, line, new Vector2(textX, y + font + lineGap), right - textX);
+            DrawSharedLine(draw, line, new Vector2(textX - WorkingMarkWidth, y + font + lineGap), right - textX + WorkingMarkWidth);
 
         if (hovered && draggedLookId is null)
         {
@@ -333,7 +335,8 @@ internal sealed partial class SorchaWindow
             StartLookRename(recipe);
         if (command is not null)
             DrawLookCommandItem(command);
-        // An own look kept before looks recorded their files cannot dress the partner; saving it again adds them.
+        // An own look kept before looks recorded their files cannot dress the partner; wearing it in the studio adds them
+        // (AdvanceLookFiles).
         if (!recipe.PartnerOnly && recipe.Partner is not null)
         {
             if (ImGui.MenuItem(UseForPartnerLabel, IsPartnerPick(recipe)))

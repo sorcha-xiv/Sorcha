@@ -15,9 +15,6 @@ namespace Sorcha;
 // around items packed by the list's RowGap.
 internal static partial class StudioTheme
 {
-    // One pixel at every scale, like ImGui's own separators.
-    private const float MenuLine = 1f;
-
     // The menu's popup, closed by Escape (CloseOnEscape). Draw its items only when this returns true, then call
     // EndMenuPopup.
     internal static bool BeginMenuPopup(string id)
@@ -62,10 +59,10 @@ internal static partial class StudioTheme
         var top = cursor.Y - half.Y + gap;
         var left = cursor.X - half.X;
         var right = cursor.X + ImGui.GetContentRegionAvail().X + spacing.X - half.X;
-        ImGui.GetWindowDrawList().AddRectFilled(new Vector2(left, top), new Vector2(right, top + MenuLine), ImGui.GetColorU32(ImGuiCol.Separator));
+        ImGui.GetWindowDrawList().AddRectFilled(new Vector2(left, top), new Vector2(right, top + DividerLine), ImGui.GetColorU32(ImGuiCol.Separator));
         // The next item's highlight starts a gap below the line.
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, spacing with { Y = 0f });
-        ImGui.Dummy(new Vector2(1f, 2f * gap + MenuLine));
+        ImGui.Dummy(new Vector2(1f, 2f * gap + DividerLine));
         ImGui.PopStyleVar();
     }
 }

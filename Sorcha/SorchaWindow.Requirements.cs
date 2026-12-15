@@ -102,10 +102,12 @@ internal sealed partial class SorchaWindow
             return;
         }
         WrappedText(Warning, NeedOnHeliosphereNote);
-        if (tryout is { Over: { } waiting } && waiting.Equals(mod.Directory, StringComparison.OrdinalIgnoreCase))
-            WrappedText(Muted, $"{TryoutStageText} it...");
-        else if (SecondaryButton("Install it from Heliosphere", ButtonHeight.Row))
+        // While it installs the button stays, working and disabled with the mark alone, so nothing under it moves.
+        var installing = tryout is { Over: { } waiting } && waiting.Equals(mod.Directory, StringComparison.OrdinalIgnoreCase);
+        ImGui.BeginDisabled(installing);
+        if (SecondaryButton("Install it from Heliosphere", ButtonHeight.Row, working: installing ? new Working($"{TryoutStageText} it") : null))
             StartTryout(xmaSearch.OriginalEntry(original), null, mod.Directory);
+        ImGui.EndDisabled();
     }
 
     // The base's gear goes on, since the recolor's own items (Penumbra's guess from its texture paths) can be another
@@ -139,14 +141,20 @@ internal sealed partial class SorchaWindow
     private void LoadModGear(ModChoice mod)
     {
         var gearOf = AppearancePlan.GearSource(mod, RequirementOf(mod).ShownBase);
-        modEquipment = mod.Companions.Length == 0 ? PreviewableGear(gearOf) : [];
+        // A body mod has no Gear rows: its items are the smallclothes and Emperor's New pieces it reshapes, and putting
+        // them on would take the look's clothing off, leaving nothing of the clothes to fit after a switch to another
+        // body. The Body part already shows the bare body, and every other part shows the body under the outfit.
+        modEquipment = mod.Companions.Length == 0 && !IsBodyMod(mod) ? PreviewableGear(gearOf) : [];
         selectedEquipment = AppearancePlan.ChooseEquipment(modEquipment, glamourer.IsSelected, keptGear.GetValueOrDefault(mod.Directory));
         gearLayers = preview.ActiveLayers;
     }
 
+    private static bool IsBodyMod(ModChoice mod) => (mod.Categories & ModCategory.Body) != 0;
+
     // The items a mod's preview can put on (AppearancePlan.PreviewableEquipment), from Penumbra's list and the mod's files.
     private NativeItem[] PreviewableGear(ModChoice mod)
-        => AppearancePlan.PreviewableEquipment(glamourer.EquipmentFor(mod), preview.ReshapedBy(mod), preview.MaterialsOf(mod), glamourer.MaterialSet);
+        => mod.EquipmentItemIds.Length == 0 ? []
+            : AppearancePlan.PreviewableEquipment(glamourer.EquipmentFor(mod), preview.ReshapedBy(mod), preview.MaterialsOf(mod), glamourer.MaterialSet);
 
     // Recolors and their bases are found by the refresh's background pass, so a base installed and previewed in one click
     // (a tryout from the recolor's linked mods) goes on top before Sorcha knows it is a base. Once they are published,

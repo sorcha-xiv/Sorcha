@@ -21,7 +21,7 @@ internal sealed partial class SorchaWindow
             var all = glamourer.AllGlasses;
             BeginChoiceSearch(all.Count);
             if (all.Count == 0)
-                ImGui.TextDisabled("Loading the game's glasses...");
+                WorkingText("Loading the game's glasses");
             var spacing = ImGui.GetStyle().ItemSpacing.X;
             var cell = (ImGui.GetContentRegionAvail().X - (GameItemColumns - 1) * spacing) / GameItemColumns;
             var worn = glamourer.GlassesWorn;

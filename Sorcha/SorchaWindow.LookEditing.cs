@@ -22,7 +22,11 @@ internal sealed partial class SorchaWindow
     private string? newLookName;
     private bool newLookNameFocus;
 
-    private bool FooterBusy => RecipeBusy || requestedAction is not null || closeRequested || !CanEdit;
+    private static readonly Working Saving = new("Saving");
+    private static readonly Working SavingAfterFit = new("Saving once the fit is done");
+    private static readonly Working Restoring = new("Restoring your session");
+
+    private bool FooterBusy => RecipeBusy || keepAfterFit is not null || requestedAction is not null || closeRequested || !CanEdit;
 
     // The saved look the studio edits: the worn one, while it is in Saved looks.
     private AppearanceRecipe? EditedLook
@@ -98,13 +102,11 @@ internal sealed partial class SorchaWindow
 
     // One row, so the footer takes one button's height (FooterHeight): Undo and Undo every change, Keep this look, Save as
     // new look while a look is edited, then Exit. While a look is edited the main button saves over it; Save as new look
-    // also works without a change, which copies the look, and so does Save to <look> for a look a partner wears without
-    // its body (PartnerLook.LacksBody), which records it.
+    // also works without a change, which copies the look.
     private void DrawFooterActions()
     {
         var edited = EditedLook;
         var changed = HasLookToKeep;
-        var refresh = !changed && edited is not null && PartnerLook.LacksBody(edited);
         var busy = FooterBusy;
         var rowTop = ImGui.GetCursorPosY();
         // The icons are one Row high, centered on the row's Action buttons. SameLine puts the next item at the line's
@@ -126,7 +128,7 @@ internal sealed partial class SorchaWindow
         ImGui.SameLine();
         ImGui.SetCursorPosY(rowTop);
         var spacing = ImGui.GetStyle().ItemSpacing.X;
-        var keepWidth = ImGui.GetContentRegionAvail().X - FitWidth("Exit", "Restoring...") - spacing;
+        var keepWidth = ImGui.GetContentRegionAvail().X - FitWidth("Exit") - spacing;
         var newLabel = "Save as new look";
         if (edited is not null)
         {
@@ -135,11 +137,12 @@ internal sealed partial class SorchaWindow
                 newLabel = "Save as new";
             keepWidth -= FitWidth(newLabel) + spacing;
         }
-        var canKeep = !busy && (changed || refresh);
+        var canKeep = !busy && changed;
         ImGui.BeginDisabled(!canKeep);
-        var keepLabel = RecipeBusy ? "Saving..."
-            : FitText(edited is not null ? $"Save to {edited.Name}" : "Keep this look", keepWidth - 2f * ImGui.GetStyle().FramePadding.X);
-        if (PrimaryButton($"{keepLabel}###Keep", ButtonHeight.Action, keepWidth) || canKeep && SaveShortcutPressed())
+        var keepLabel = FitText(edited is not null ? $"Save to {edited.Name}" : "Keep this look", keepWidth - 2f * ImGui.GetStyle().FramePadding.X);
+        // Saving shows the working mark alone, the player having just clicked it; its tooltip says whether it waits for a fit.
+        var keepWorking = keepAfterFit is not null ? SavingAfterFit : KeepRunning ? Saving : null;
+        if (PrimaryButton($"{keepLabel}###Keep", ButtonHeight.Action, keepWidth, keepWorking) || canKeep && SaveShortcutPressed())
         {
             if (edited is null)
                 AskLookName();
@@ -147,10 +150,8 @@ internal sealed partial class SorchaWindow
                 QueueKeepLook(edited);
         }
         ImGui.EndDisabled();
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip(changed ? "Save and wear (Ctrl+S)"
-                : refresh ? "Save again so its partner shows your body mod"
-                : edited is null ? "Preview a change first" : "Change something first");
+        if (keepWorking is null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(changed ? "Save and wear (Ctrl+S)" : edited is null ? "Preview a change first" : "Change something first");
         if (edited is not null)
         {
             ImGui.SameLine();
@@ -165,7 +166,7 @@ internal sealed partial class SorchaWindow
         ImGui.SameLine();
         ImGui.SetCursorPosY(rowTop);
         ImGui.BeginDisabled(closeRequested);
-        if (SecondaryButton(closeRequested ? "Restoring..." : "Exit", ButtonHeight.Action))
+        if (SecondaryButton("Exit", ButtonHeight.Action, working: closeRequested ? Restoring : null))
             RequestExit();
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered())
@@ -258,7 +259,11 @@ internal sealed partial class SorchaWindow
             SaveNamedLook();
     }
 
-    // Only on the press itself, so holding the keys saves once.
-    private static bool SaveShortcutPressed()
-        => ImGui.GetIO().KeyCtrl && ImGui.IsKeyPressed(ImGuiKey.S, false);
+    // Only on the press itself, so holding the keys saves once. ImGui sees the key only while a text field has the
+    // keyboard; elsewhere it comes from the game's key buffer (StudioKeys), which also keeps it from GPose.
+    private bool SaveShortcutPressed()
+    {
+        var io = ImGui.GetIO();
+        return io.WantTextInput ? io.KeyCtrl && ImGui.IsKeyPressed(ImGuiKey.S, false) : keys.SavePressed;
+    }
 }

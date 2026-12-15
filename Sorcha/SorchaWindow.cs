@@ -1,5 +1,4 @@
 using Dalamud.Bindings.ImGui;
-using Dalamud.Game.ClientState.Keys;
 using Dalamud.Interface.Utility;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
@@ -23,25 +22,14 @@ internal sealed partial class SorchaWindow
 
     // selectedSection for the Saved looks page, which has no categories.
     private const int LooksSection = -1;
-    private const ulong StudioTransitionFrames = 30;
-    // Exit fades the studio to black first, so the camera and actor restore out of sight, then fades back in.
-    private const ulong CloseFadeFrames = 15;
     private const ulong ConnectionRetryFrames = 180;
     // Brio exposes the GPose actor a few frames after GPose starts; a failed lookup is cheap, so retry quickly.
     private const ulong ActorRetryFrames = 10;
-    // Black frames between preparing the actor and starting the fade-in. Recordings (tools\Record-Sorcha.ps1)
-    // show the reset actor blending from the reset pose into idle for about 50 frames. The hold hides the blend, and
-    // BrioPreview.HurryIntoIdle runs it fast enough to finish within it.
-    private const ulong ActorSettleFrames = 20;
-    // Exit's black hold for an actor redrawn by cleanup (see IsActorReadyForReveal).
-    private const ulong RedrawRevealFrames = 15;
-    private const ulong RevealWaitLimitFrames = 60;
     // Penumbra redraws the actor a few frames after a change and its models and textures stream in after that;
     // measuring which files are on screen sooner would undercount the newest layer.
     private const ulong VisibleFilesSettleFrames = 60;
     private const ulong VisibleFilesDrawnLimitFrames = 900;
     private const int CardsPerPage = 12;
-    private static readonly TimeSpan StartupFeedbackDelay = TimeSpan.FromSeconds(2);
 
     private readonly IDalamudPluginInterface pluginInterface;
     private readonly IObjectTable objectTable;
@@ -58,7 +46,7 @@ internal sealed partial class SorchaWindow
     private readonly ITextureReadbackProvider textureReadback;
     private readonly DrawablePictures drawablePictures;
     private readonly IChatGui chatGui;
-    private readonly IKeyState keyState;
+    private readonly StudioKeys keys;
     private readonly IDataManager dataManager;
     private readonly IPluginLog log;
     private readonly EmoteMotions emotes;
@@ -78,10 +66,6 @@ internal sealed partial class SorchaWindow
     private string actionStatus = string.Empty;
     private bool actionFailed;
     private bool closeRequested;
-    // Escape seen in the game's key buffer since the last drawn frame (Update), and whether it was down at the last
-    // Update; DrawFrame hands it to StudioTheme.EscapePressed for one frame.
-    private bool escapeQueued;
-    private bool escapeWasDown;
     private readonly Dictionary<string, HashSet<string>> selectedOptions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string[]> recipeProblems = new(StringComparer.Ordinal);
     private string? deleteRecipeId;
@@ -108,20 +92,6 @@ internal sealed partial class SorchaWindow
     private bool waitingForGpose;
     // Why the game refused GPose at the last request; empty once it accepts. The loading screen shows it.
     private string gposeRefusal = string.Empty;
-    // Start of the current black transition (opening or closing); status text appears only if it runs long.
-    private DateTime transitionStartedAt;
-    private ulong studioSettledFrame;
-    // The session's last frame was fully black, so closing fades out instead of cutting to the game.
-    private bool drewBlackOverlay;
-    // Zero until the exit fade starts; the fade spans StudioTransitionFrames after that.
-    private ulong exitFadeEndFrame;
-    // Cleanup waits for this frame, when the closing fade to black is complete.
-    private ulong closeFadeEndFrame;
-    // Exit's reveal wait for a redrawn actor (RedrawRevealFrames): when it started, whether the model was seen
-    // hidden, and when it was shown again; zero or false until known.
-    private ulong revealWaitStart;
-    private bool revealSawRedraw;
-    private ulong revealModelShown;
     private int traceSequence;
     private StudioView drawnView;
     private int visibleFilesVersion = -1;
@@ -143,6 +113,7 @@ internal sealed partial class SorchaWindow
     {
         audit = new FrameAudit(line => log.Information("{Line}", line));
         this.pluginInterface = pluginInterface;
+        testSteps = pluginInterface.IsDev ? CreateTestSteps() : [];
         this.objectTable = objectTable;
         this.preview = preview;
         this.glamourer = glamourer;
@@ -177,7 +148,7 @@ internal sealed partial class SorchaWindow
         this.textureReadback = textureReadback;
         drawablePictures = new DrawablePictures(log);
         this.chatGui = chatGui;
-        this.keyState = keyState;
+        keys = new StudioKeys(keyState);
         this.dataManager = dataManager;
         this.log = log;
         emotes = new EmoteMotions(dataManager, log);
@@ -192,6 +163,7 @@ internal sealed partial class SorchaWindow
         SetAction(string.Empty, true);
         onlineFiltersSeededFor = null;
         onlineBodyModSeededFor = null;
+        characterBodyMod = null;
         partTab = PartTab.Online;
         onlineSort = string.Empty;
         brio.BeginSession();
@@ -199,6 +171,7 @@ internal sealed partial class SorchaWindow
         selectedSection = 0;
         selectedCategory = 0;
         ResetModSelection();
+        ResetBodyFit();
         ResetEmotes();
         ResetPoses();
         CopyTargetLook();
@@ -213,6 +186,8 @@ internal sealed partial class SorchaWindow
         newLookName = null;
         lookPictureDue = null;
         lookPicturesTaken.Clear();
+        lookBodyChecked.Clear();
+        lookGearChecked.Clear();
         DropPendingKeep();
         staleTattoos.Clear();
         FoldAllParts();
@@ -224,10 +199,9 @@ internal sealed partial class SorchaWindow
         chatTwoDeclined = false;
         transitionStartedAt = DateTime.UtcNow;
         studioSettledFrame = 0;
-        drewBlackOverlay = false;
+        blackOpacity = 0f;
+        statusOpacity = 0f;
         exitFadeEndFrame = 0;
-        keepCoverFrame = 0;
-        keepCoverLiftFrame = 0;
         revealWaitStart = 0;
         pluginsChanged = true;
         Trace("session.open", true, "Opening the appearance session.");
@@ -238,6 +212,7 @@ internal sealed partial class SorchaWindow
         if (tryout?.Finish is null)
             CancelTryout();
         CancelBodyFit();
+        StopBodyFitSource();
         CancelPoseFetch();
         // A keep still waiting for the actor to settle is dropped: nothing was saved yet.
         DropPendingKeep();
@@ -245,10 +220,10 @@ internal sealed partial class SorchaWindow
         {
             transitionStartedAt = DateTime.UtcNow;
             // Only a visible studio needs the fade; onboarding and the black loading screen close at once.
-            closeFadeEndFrame = pluginInterface.UiBuilder.FrameCount + (isOpen && brio.IsActive && brio.IsGPosing ? CloseFadeFrames : 0);
+            closeFadeEndFrame = pluginInterface.UiBuilder.FrameCount + (isOpen && brio.IsActive && brio.IsGPosing ? FramesToBlack(blackOpacity) : 0);
         }
         closeRequested = true;
-        SetAction("Restoring the session...", true);
+        SetAction("Restoring the session", true);
     }
 
     private void CompleteClose()
@@ -279,11 +254,13 @@ internal sealed partial class SorchaWindow
         if (!brio.GposeRestored)
             return;
         // GPose is back as the player had it: reveal the scene while the HUD check below finishes.
-        if (exitFadeEndFrame == 0 && drewBlackOverlay)
+        if (exitFadeEndFrame == 0 && blackOpacity >= 1f)
         {
             if (!IsActorReadyForReveal())
                 return;
-            exitFadeEndFrame = pluginInterface.UiBuilder.FrameCount + StudioTransitionFrames;
+            if (closeStarted != 0)
+                audit.SpeedSince("close.to-reveal", closeStarted);
+            exitFadeEndFrame = pluginInterface.UiBuilder.FrameCount + RevealFrames;
         }
         if (!IsSessionRestored)
             return;
@@ -384,6 +361,7 @@ internal sealed partial class SorchaWindow
         lookShare.Update(wear.NativeChanges, isOpen || closeRequested);
         audit.Lap("share");
         brio.CompleteGposeExit();
+        brio.KeepPlayerGaze();
         brio.DespawnLeavingPartners();
         if (!RecipeBusy && requestedAction is { } action)
         {
@@ -396,23 +374,11 @@ internal sealed partial class SorchaWindow
             CompleteClose();
         audit.Lap("close");
         brio.AdvanceChildDraw();
-        // An idle test step still compiles on its first call: calling them all froze the first frame after a load.
-        if (IsTestRunning)
-            AdvanceTests();
+        AdvanceTests();
         audit.Lap("tests");
 
-        // Escape belongs to the studio while it is open. Dalamud hands ImGui ordinary keys only while a text field has
-        // the keyboard, so the studio reads Escape here, from the game's key buffer, and DrawFrame acts on it. The key is
-        // also taken out of that buffer: the game reads it in the tick right after this Update, and in GPose answers
-        // Escape with its exit prompt over the studio. Clearing a key is the only change Dalamud allows to it; only a
-        // key down that was not down at the last Update counts, so a key the game keeps reporting as held counts once.
-        var escapeDown = isOpen && keyState[VirtualKey.ESCAPE];
-        if (escapeDown)
-        {
-            keyState[VirtualKey.ESCAPE] = false;
-            escapeQueued |= !escapeWasDown;
-        }
-        escapeWasDown = escapeDown;
+        // Escape, Ctrl+S and Ctrl+Z belong to the studio while it is open (StudioKeys); DrawFrame acts on them.
+        keys.Read(isOpen);
 
         if (!isOpen || closeRequested)
         {
@@ -448,7 +414,7 @@ internal sealed partial class SorchaWindow
         }
         audit.Lap("connect");
         // The black hold before the fade-in is over: the actor's blend into idle has run fast enough to finish.
-        if (studioSettledFrame != 0 && pluginInterface.UiBuilder.FrameCount + StudioTransitionFrames >= studioSettledFrame)
+        if (studioSettledFrame != 0 && pluginInterface.UiBuilder.FrameCount + RevealFrames >= studioSettledFrame)
             brio.EndHurryIntoIdle();
         brio.KeepModelTransform();
         AdvanceCompanion();
@@ -462,7 +428,7 @@ internal sealed partial class SorchaWindow
         AdvanceBareBody();
         audit.Lap("outfit");
         AdvanceKeepLook();
-        AdvanceKeepCover();
+        AdvanceLookFiles();
         audit.Lap("keep-look");
         AdvanceDraft();
         audit.Lap("draft");
@@ -510,15 +476,17 @@ internal sealed partial class SorchaWindow
     // Each audit.Lap names the drawing since the one before it.
     private void DrawFrame()
     {
-        EscapePressed = escapeQueued;
-        escapeQueued = false;
+        keys.TakeFrame();
+        EscapePressed = keys.EscapePressed;
         stageCenterX = null;
         if (!isOpen)
         {
             NoteView(StudioView.Closed);
             // Finish fading the restored scene in instead of cutting straight from black.
-            if (ExitFadeOpacity is { } exitOpacity)
+            if (ExitFadeOpacity is { } exitOpacity && exitOpacity > 0f)
                 DrawBlackTransition(ImGui.GetMainViewport(), exitOpacity);
+            else
+                exitFadeEndFrame = 0;
             return;
         }
 
@@ -561,7 +529,8 @@ internal sealed partial class SorchaWindow
                 Trace("view.onboarding", true, NeedsUseNotice ? "The use notice is not accepted." : missing is not null ? "A required plugin is missing."
                     : $"Chat 2 needs the player (visible {chatTwoVisible}, HUD check {chatTwoHudCheck.Outcome}): {chatTwo.Status}");
             NoteView(StudioView.Onboarding);
-            drewBlackOverlay = false;
+            blackOpacity = 0f;
+            statusOpacity = 0f;
             PushTheme(scale);
             DrawOnboarding(viewport.WorkPos, viewport.WorkSize, scale, missing);
             PopTheme();
@@ -571,7 +540,6 @@ internal sealed partial class SorchaWindow
         if (!brio.IsGPosing || !brio.IsActive)
         {
             NoteView(StudioView.Loading);
-            drewBlackOverlay = true;
             DrawBlackTransition(
                 viewport,
                 ExitFadeOpacity ?? 1f,
@@ -603,12 +571,9 @@ internal sealed partial class SorchaWindow
         PopTheme();
 
         var frame = pluginInterface.UiBuilder.FrameCount;
-        var opacity = Math.Max(KeepCoverOpacity, closeRequested
-            ? 1f - (closeFadeEndFrame > frame ? closeFadeEndFrame - frame : 0) / (float)CloseFadeFrames
-            : (studioSettledFrame > frame ? studioSettledFrame - frame : 0) / (float)StudioTransitionFrames);
-        DrawBlackTransition(viewport, opacity);
-        // A fully black closing frame lets CompleteClose fade the restored scene back in.
-        drewBlackOverlay = opacity >= 1f;
+        DrawBlackTransition(viewport, closeRequested
+            ? 1f - FadeLeft(frame, closeFadeEndFrame, CloseFadeFrames)
+            : FadeLeft(frame, studioSettledFrame, RevealFrames));
     }
 
     private bool CanEdit => !RecipeBusy && requestedAction is null && !closeRequested && brio.IsActive && glamourer.IsReady && preview.IsReady;
@@ -627,7 +592,7 @@ internal sealed partial class SorchaWindow
 
     // Every change the player makes to the actor: rolls back to the state before it on failure, and on success keeps
     // that state as the change's undo step (SorchaWindow.Undo.cs).
-    private bool RunPreview(Func<bool> operation, Func<string> status)
+    private bool RunPreview(Func<bool> operation, Func<string> status, [System.Runtime.CompilerServices.CallerMemberName] string action = "")
     {
         var joinUndo = joinUndoStep;
         joinUndoStep = false;
@@ -643,10 +608,13 @@ internal sealed partial class SorchaWindow
         var previousCompanion = brio.ShownCompanion;
         try
         {
-            audit.Mark("preview");
+            var name = $"preview.{action}";
+            audit.Mark(name);
             var started = System.Diagnostics.Stopwatch.GetTimestamp();
             var applied = operation();
-            audit.SpeedSince("preview", started);
+            var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            audit.Speed("preview", elapsed);
+            audit.Speed(name, elapsed);
             if (applied)
             {
                 preview.InvalidateVisibleFiles();
@@ -775,8 +743,7 @@ internal sealed partial class SorchaWindow
         // The actor can reconnect while Saved looks is open; it has no category to frame.
         if (selectedSection != LooksSection)
             SelectCategory(levelCamera: true);
-        // Opacity is (studioSettledFrame - frame) / StudioTransitionFrames, clamped: black through the hold, then the fade.
-        studioSettledFrame = pluginInterface.UiBuilder.FrameCount + ActorSettleFrames + StudioTransitionFrames;
+        studioSettledFrame = pluginInterface.UiBuilder.FrameCount + ActorSettleFrames + RevealFrames;
     }
 
     private bool IsSessionRestored

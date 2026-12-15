@@ -31,11 +31,8 @@ internal sealed partial class SorchaWindow
     private string OutfitPart
         => selectedSection == LooksSection ? LooksOutfitPart : OutfitParts[selectedSection][selectedCategory];
 
-    // A keep waiting to save shows the outfit, then hides it, so the files of the look's gear and of the body under it are
-    // both loaded when they are recorded (QueueKeepLook).
     private bool WantsBareBody
-        => pendingKeep is { } keep ? keep.Clothed is not null
-            : (selectedSection != LooksSection && CurrentCategory.ShowsBareBody) != settings.IsOutfitFlipped(OutfitPart);
+        => (selectedSection != LooksSection && CurrentCategory.ShowsBareBody) != settings.IsOutfitFlipped(OutfitPart);
 
     private void ResetBareBody()
     {

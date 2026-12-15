@@ -26,8 +26,8 @@ internal sealed partial class SorchaWindow
             XmaSignIn.NsfwOff => (FontAwesomeIcon.UserCheck, Warning, "NSFW Content is off in your XIV Mod Archive Dashboard"),
             XmaSignIn.Expired => (FontAwesomeIcon.UserTimes, Warning, "XIV Mod Archive sign-in ended"),
             XmaSignIn.CheckFailed => (FontAwesomeIcon.UserTimes, Warning, "Could not check your XIV Mod Archive sign-in"),
-            XmaSignIn.SigningIn => (FontAwesomeIcon.UserClock, Muted, "Signing in to XIV Mod Archive..."),
-            XmaSignIn.Checking => (FontAwesomeIcon.UserClock, Muted, "Checking your XIV Mod Archive sign-in..."),
+            XmaSignIn.SigningIn => (FontAwesomeIcon.UserClock, Muted, "Signing in to XIV Mod Archive"),
+            XmaSignIn.Checking => (FontAwesomeIcon.UserClock, Muted, "Checking your XIV Mod Archive sign-in"),
             _ => (FontAwesomeIcon.User, Muted, "Sign in to XIV Mod Archive for NSFW mods"),
         };
         var open = false;

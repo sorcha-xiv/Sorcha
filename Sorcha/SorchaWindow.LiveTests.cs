@@ -5,6 +5,8 @@ internal sealed partial class SorchaWindow
 {
     private const ulong PresentationTestTimeoutFrames = 1800;
     private const ulong LongTestTimeoutFrames = 3600;
+    // Live probes leave the model time to redraw independently of the studio's fades.
+    private const ulong TestPreviewFrames = 30;
 
     private const string PresentationTestMod = "Black Battel 2.0";
     private static readonly (string Name, string Role, ModCategory Expected)[] TestFixtures =
@@ -77,73 +79,54 @@ internal sealed partial class SorchaWindow
         }
     }
 
-    // Update steps the tests only while this holds, so a test missing here never advances.
-    private bool IsTestRunning =>
-        presentationTestStep != PresentationTestStep.Idle ||
-        guidedTestStep != GuidedTestStep.Idle ||
-        recipeTestStep != RecipeTestStep.Idle ||
-        poseTestStep != PoseTestStep.Idle ||
-        openTestStep != OpenTestStep.Idle ||
-        stageTestStep != StageTestStep.Idle ||
-        wearTestStep != WearTestStep.Idle ||
-        editTestStep != EditTestStep.Idle ||
-        browseTestStep != BrowseTestStep.Idle ||
-        arrivalTestStep != ArrivalTestStep.Idle ||
-        tryoutTestStep != TryoutTestStep.Idle ||
-        xmaTestStep != XmaTestStep.Idle ||
-        requiredTestStep != RequiredTestStep.Idle ||
-        heliosphereTestStep != HeliosphereTestStep.Idle ||
-        megaTestStep != MegaTestStep.Idle ||
-        driveTestStep != DriveTestStep.Idle ||
-        patreonTestStep != PatreonTestStep.Idle ||
-        hostSurvey is not null ||
-        recolorTestStep != RecolorTestStep.Idle ||
-        clothesTestStep != ClothesTestStep.Idle ||
-        emoteTestStep != EmoteTestStep.Idle ||
-        companionTest != CompanionTestStep.Idle ||
-        animationTestStep != AnimationTestStep.Idle ||
-        pairTestStep != PairTestStep.Idle ||
-        coupleTestStep != CoupleTestStep.Idle ||
-        bustTestStep != BustTestStep.Idle ||
-        demoTestStep != DemoTestStep.Idle ||
-        earsTestStep != EarsTestStep.Idle ||
-        outfitTestStep != OutfitTestStep.Idle ||
-        shareTestStep != ShareTestStep.Idle ||
-        commandTestStep != CommandTestStep.Idle;
+    // The same predicate gates the step and suppresses drafts and online searches during tests.
+    // Bind once in dev builds. Calling idle steps would compile them on the first game frame.
+    private sealed record LiveStep(Func<bool> Running, Action Advance);
+    private readonly LiveStep[] testSteps;
+
+    private LiveStep[] CreateTestSteps() =>
+    [
+        new(() => presentationTestStep != PresentationTestStep.Idle, AdvancePresentationTest),
+        new(() => guidedTestStep != GuidedTestStep.Idle, AdvanceGuidedTest),
+        new(() => recipeTestStep != RecipeTestStep.Idle, AdvanceRecipeTest),
+        new(() => poseTestStep != PoseTestStep.Idle, AdvancePoseTest),
+        new(() => openTestStep != OpenTestStep.Idle, AdvanceOpenTest),
+        new(() => stageTestStep != StageTestStep.Idle, AdvanceStageTest),
+        new(() => wearTestStep != WearTestStep.Idle, AdvanceWearTest),
+        new(() => editTestStep != EditTestStep.Idle, AdvanceEditTest),
+        new(() => browseTestStep != BrowseTestStep.Idle, AdvanceBrowseTest),
+        new(() => arrivalTestStep != ArrivalTestStep.Idle, AdvanceArrivalTest),
+        new(() => tryoutTestStep != TryoutTestStep.Idle, AdvanceTryoutTest),
+        new(() => xmaTestStep != XmaTestStep.Idle, AdvanceXmaTest),
+        new(() => requiredTestStep != RequiredTestStep.Idle, AdvanceRequiredTest),
+        new(() => heliosphereTestStep != HeliosphereTestStep.Idle, AdvanceHeliosphereTest),
+        new(() => megaTestStep != MegaTestStep.Idle, AdvanceMegaTest),
+        new(() => driveTestStep != DriveTestStep.Idle, AdvanceDriveTest),
+        new(() => patreonTestStep != PatreonTestStep.Idle, AdvancePatreonTest),
+        new(() => hostSurvey is not null, AdvanceHostSurveyTest),
+        new(() => recolorTestStep != RecolorTestStep.Idle, AdvanceRecolorTest),
+        new(() => clothesTestStep != ClothesTestStep.Idle, AdvanceClothesTest),
+        new(() => emoteTestStep != EmoteTestStep.Idle, AdvanceEmoteTest),
+        new(() => companionTest != CompanionTestStep.Idle, AdvanceCompanionsTest),
+        new(() => animationTestStep != AnimationTestStep.Idle, AdvanceAnimationTest),
+        new(() => pairTestStep != PairTestStep.Idle, AdvancePairTest),
+        new(() => coupleTestStep != CoupleTestStep.Idle, AdvanceCoupleTest),
+        new(() => bustTestStep != BustTestStep.Idle, AdvanceBustTest),
+        new(() => demoTestStep != DemoTestStep.Idle, AdvanceDemoTest),
+        new(() => earsTestStep != EarsTestStep.Idle, AdvanceEarsTest),
+        new(() => outfitTestStep != OutfitTestStep.Idle, AdvanceOutfitTest),
+        new(() => shareTestStep != ShareTestStep.Idle, AdvanceShareTest),
+        new(() => commandTestStep != CommandTestStep.Idle, AdvanceCommandTest),
+        new(() => fitTestStep != FitTestStep.Idle, AdvanceFitTest),
+    ];
+
+    private bool IsTestRunning => Array.Exists(testSteps, static step => step.Running());
 
     private void AdvanceTests()
     {
-        AdvancePresentationTest();
-        AdvanceGuidedTest();
-        AdvanceRecipeTest();
-        AdvancePoseTest();
-        AdvanceOpenTest();
-        AdvanceStageTest();
-        AdvanceWearTest();
-        AdvanceEditTest();
-        AdvanceBrowseTest();
-        AdvanceArrivalTest();
-        AdvanceTryoutTest();
-        AdvanceXmaTest();
-        AdvanceRequiredTest();
-        AdvanceHeliosphereTest();
-        AdvanceMegaTest();
-        AdvanceDriveTest();
-        AdvancePatreonTest();
-        AdvanceHostSurveyTest();
-        AdvanceRecolorTest();
-        AdvanceClothesTest();
-        AdvanceEmoteTest();
-        AdvanceCompanionsTest();
-        AdvanceAnimationTest();
-        AdvancePairTest();
-        AdvanceCoupleTest();
-        AdvanceBustTest();
-        AdvanceDemoTest();
-        AdvanceEarsTest();
-        AdvanceOutfitTest();
-        AdvanceShareTest();
-        AdvanceCommandTest();
+        foreach (var step in testSteps)
+            if (step.Running())
+                step.Advance();
     }
 
     // The studio layers a test previewed, top first: a worn look's mods are studio layers too (PenumbraPreview.ActiveLayers).
@@ -180,4 +163,20 @@ internal sealed partial class SorchaWindow
         => preview.Mods.FirstOrDefault(mod =>
             (mod.Name.Contains(name, StringComparison.OrdinalIgnoreCase) || mod.Directory.Contains(name, StringComparison.OrdinalIgnoreCase)) &&
             (name != "The Body SE" || !mod.Name.Contains("The Body SE-", StringComparison.OrdinalIgnoreCase)));
+
+    // A tattoo whose textures the studio actor loads now (FitsBody, the Installed list's rule), the tattoo fixture first.
+    // The fixture only replaces male bodies' bare-torso textures in The Body SE, and the player's body mod or a worn look
+    // can change race and body so that the fixture never loads (the pose and wear tests). A worn look's own mods are left
+    // out: the tests count only their own layers.
+    private ModChoice? FittingTestTattoo()
+    {
+        if (brio.Actor is not { } actor)
+            return null;
+        var loaded = preview.LoadedGamePaths(actor);
+        return preview.Mods
+            .Where(mod => (mod.Categories & ModCategory.Tattoos) != 0
+                && !preview.WornLayers.Any(worn => IsSelectedMod(worn.ModDirectory, mod.Directory)))
+            .OrderByDescending(mod => mod.Name.Contains(PresentationTestMod, StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(mod => FitsBody(mod, loaded) == true);
+    }
 }

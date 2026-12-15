@@ -7,7 +7,8 @@ namespace Sorcha;
 
 // A shared download's progress, one line drawn the same in both places it shows: under the look's name on its Saved
 // looks row (SorchaWindow.PartnerLookRows.cs), and under the look in Partner options, even when the previous studio's
-// copy is still downloading. Its text counts the mods, with a bar under it; its tooltip names the stage and the mod.
+// copy is still downloading. The working mark, then text counting the mods, with a bar under both; its tooltip names
+// the stage and the mod.
 internal sealed partial class SorchaWindow
 {
     // The bar's empty part, under its AccentGold fill.
@@ -38,17 +39,23 @@ internal sealed partial class SorchaWindow
     private static float SharedLineHeight(SharedLine line)
         => ImGui.GetFontSize() + (line.Fraction is null ? 0f : (StudioSpacing.Hairline + StudioSpacing.Inset) * ImGuiHelpers.GlobalScale);
 
-    // Draws line from its top-left start, width wide; the text is cut to fit.
+    // Draws line from its top-left start, width wide; the text is cut to fit after the mark. The line, bar included,
+    // waits and fades in like a WorkingText line, so a queue of mods already installed does not flash it. Each caller
+    // draws it under an ID of its own (the Saved looks row, or Partner options' one line).
     private static void DrawSharedLine(ImDrawListPtr draw, SharedLine line, Vector2 start, float width)
     {
-        draw.AddText(start, ImGui.GetColorU32(Muted), FitText(line.Text, width));
+        var alpha = WorkingAlpha(WorkingLineWait());
+        var mark = WorkingMarkWidth;
+        var textStart = start with { X = start.X + mark };
+        draw.AddText(textStart, ImGui.GetColorU32(Muted with { W = Muted.W * alpha }), FitText(line.Text, MathF.Max(0f, width - mark)));
+        DrawMarkBefore(textStart, alpha: alpha);
         if (line.Fraction is not { } fraction)
             return;
         var scale = ImGuiHelpers.GlobalScale;
         var barTop = start.Y + ImGui.GetFontSize() + StudioSpacing.Hairline * scale;
         var barBottom = barTop + StudioSpacing.Inset * scale;
-        draw.AddRectFilled(new Vector2(start.X, barTop), new Vector2(start.X + width, barBottom), ImGui.GetColorU32(SharedBarBack));
-        draw.AddRectFilled(new Vector2(start.X, barTop), new Vector2(start.X + width * fraction, barBottom), ImGui.GetColorU32(AccentGold));
+        draw.AddRectFilled(new Vector2(start.X, barTop), new Vector2(start.X + width, barBottom), ImGui.GetColorU32(SharedBarBack with { W = SharedBarBack.W * alpha }));
+        draw.AddRectFilled(new Vector2(start.X, barTop), new Vector2(start.X + width * fraction, barBottom), ImGui.GetColorU32(AccentGold with { W = AccentGold.W * alpha }));
     }
 
     // Partner options' copy of the line, under the look's picker.

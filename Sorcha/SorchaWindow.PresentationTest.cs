@@ -14,6 +14,7 @@ internal sealed partial class SorchaWindow
         WaitingAfterIdentityPreview,
         WaitingAfterEquipmentPreview,
         WaitingAfterHairPreview,
+        WaitingAfterHairPick,
         WaitingAfterHairReplacement,
         WaitingAfterGearPreview,
         WaitingAfterRotation,
@@ -31,16 +32,12 @@ internal sealed partial class SorchaWindow
     private int presentationExpectedEyebrows;
     private int presentationExpectedRace;
     private int presentationExpectedGender;
-    private int presentationExpectedHairstyle;
-    // The actor's hairstyle before the hair mods, which taking the last one off must bring back.
-    private int? presentationOwnHairstyle;
     // The clothing mod of the gear take-off check and the actor's pieces in its slots before its preview.
     private ModChoice? presentationGearMod;
     private SlotGear[] presentationGearBefore = [];
     private NativeItem? presentationTestItem;
-    // Bust sizes within the creator's range (Glamourer) and past it (the bust size mod, SizeBoost), each held for a
-    // transition so a recording (tools\Record-Sorcha.ps1 -Test presentation) shows it; checked only when the identity
-    // probe made the actor female.
+    // The female identity probe holds each native and boosted size for TestPreviewFrames so each change
+    // shows up in a recording.
     private static readonly int[] PresentationBustSizes = [90, 200, SizeBoost.Bust.Maximum];
     private int presentationBustStep;
 
@@ -147,7 +144,7 @@ internal sealed partial class SorchaWindow
                 presentationExpectedEyebrows = eyebrowChoice.Value;
                 Trace("test.presentation.native", true, "Temporary native height and eyebrow previews applied through Glamourer.");
                 presentationTestStep = PresentationTestStep.WaitingAfterNativePreview;
-                presentationTestNextFrame = frame + StudioTransitionFrames;
+                presentationTestNextFrame = frame + TestPreviewFrames;
                 break;
 
             case PresentationTestStep.WaitingAfterNativePreview:
@@ -254,7 +251,7 @@ internal sealed partial class SorchaWindow
                 presentationExpectedGender = genderChoice.Value;
                 Trace("test.presentation.identity", true, "Valid alternate Gender and Race presets applied through Glamourer.");
                 presentationTestStep = PresentationTestStep.WaitingAfterIdentityPreview;
-                presentationTestNextFrame = frame + StudioTransitionFrames;
+                presentationTestNextFrame = frame + TestPreviewFrames;
                 break;
 
             case PresentationTestStep.WaitingAfterIdentityPreview:
@@ -293,7 +290,7 @@ internal sealed partial class SorchaWindow
                         return;
                     }
                     presentationBustStep++;
-                    presentationTestNextFrame = frame + StudioTransitionFrames;
+                    presentationTestNextFrame = frame + TestPreviewFrames;
                     return;
                 }
                 Trace("test.presentation.bust", true, presentationBustStep > 0
@@ -399,7 +396,7 @@ internal sealed partial class SorchaWindow
                 }
                 Trace("test.presentation.nothing.ring", true, $"Nothing emptied the Left ring slot after {ring.Name}.");
                 presentationTestStep = PresentationTestStep.WaitingAfterEquipmentPreview;
-                presentationTestNextFrame = frame + StudioTransitionFrames;
+                presentationTestNextFrame = frame + TestPreviewFrames;
                 break;
 
             case PresentationTestStep.WaitingAfterEquipmentPreview:
@@ -412,81 +409,22 @@ internal sealed partial class SorchaWindow
                     return;
                 }
 
-                if (!preview.Refresh())
-                {
-                    FailPresentationTest("Penumbra catalog refresh failed before the hair probe.");
-                    return;
-                }
-
-                var hairMod = FindTestMod("Jae Cut for Male Au Ra");
-                if (hairMod is null || RequiredHairstyle(hairMod) is not { } requiredHairstyle)
-                {
-                    FailPresentationTest("The installed hair fixture did not expose one required hairstyle.");
-                    return;
-                }
-
-                presentationOwnHairstyle = glamourer.Hairstyle;
-                if (!PreviewMod(hairMod))
-                {
-                    FailPresentationTest("Penumbra or Glamourer rejected the required-hairstyle mod preview.");
-                    return;
-                }
-
-                presentationExpectedHairstyle = requiredHairstyle;
-                Trace("test.presentation.hair", true, "Hair fixture and its required native hairstyle applied together.");
-                presentationTestStep = PresentationTestStep.WaitingAfterHairPreview;
-                presentationTestNextFrame = frame + 180;
+                StartHairProbe(frame);
                 break;
 
             case PresentationTestStep.WaitingAfterHairPreview:
-                if (frame < presentationTestNextFrame)
-                    return;
+                if (frame >= presentationTestNextFrame)
+                    PickHairWithMod(frame);
+                break;
 
-                if (glamourer.ActorValue("Hairstyle") != presentationExpectedHairstyle)
-                {
-                    FailPresentationTest("The live actor did not report the hairstyle required by the hair mod.");
-                    return;
-                }
-
-                var replacementHair = FindTestMod("Amaha New Bones - Au Ra Male [184]");
-                if (replacementHair is null || RequiredHairstyle(replacementHair) != 184 || !ToggleMod(replacementHair))
-                {
-                    FailPresentationTest("Amaha's hair target was ambiguous or its preview failed.");
-                    return;
-                }
-                presentationExpectedHairstyle = 184;
-                presentationTestStep = PresentationTestStep.WaitingAfterHairReplacement;
-                presentationTestNextFrame = frame + 180;
+            case PresentationTestStep.WaitingAfterHairPick:
+                if (frame >= presentationTestNextFrame)
+                    ReplaceTestHair(frame);
                 break;
 
             case PresentationTestStep.WaitingAfterHairReplacement:
-                if (frame < presentationTestNextFrame)
+                if (frame < presentationTestNextFrame || !FinishHairProbe())
                     return;
-                var activeHair = FindTestMod("Amaha New Bones - Au Ra Male [184]");
-                if (activeHair is null || glamourer.ActorValue("Hairstyle") != presentationExpectedHairstyle
-                    || TestPreviewedLayers() is not [var shownHair] || !IsSelectedMod(shownHair.ModDirectory, activeHair.Directory)
-                    || !ToggleMod(activeHair) || TestPreviewedLayers().Length != 0)
-                {
-                    FailPresentationTest("Hair replacement, the required native hairstyle, or card toggle-off failed.");
-                    return;
-                }
-                Trace("test.presentation.hair-replacement", true, "Amaha replaced the prior hair layer, selected its native hairstyle, and toggled off through the card action.");
-                // Taking a mod off puts back the hairstyle it switched (SorchaWindow.PreviewSwitches.cs), past the Jae
-                // Cut layer Amaha replaced.
-                if (glamourer.ActorValue("Hairstyle") is not { } afterTakeOff || afterTakeOff != presentationOwnHairstyle)
-                {
-                    FailPresentationTest($"Taking Amaha off left hairstyle {glamourer.ActorValue("Hairstyle")} instead of the actor's own {presentationOwnHairstyle}.");
-                    return;
-                }
-                Trace("test.presentation.hair-takeoff", true, $"Taking Amaha off put back the actor's own hairstyle {afterTakeOff}.");
-
-                if (!preview.Cancel() || !glamourer.Cancel())
-                {
-                    FailPresentationTest("Hair preview rollback failed.");
-                    return;
-                }
-
-                Trace("test.presentation.hair-rollback", true, "Hair fixture and native hairstyle restored.");
 
                 // Taking a clothing mod off puts back the actor's own piece.
                 presentationGearMod = FirstGearSwitchingMod();
@@ -503,7 +441,7 @@ internal sealed partial class SorchaWindow
                 }
                 Trace("test.presentation.gear", true, $"{presentationGearMod.Name} put on {string.Join(", ", selectedEquipment.Values.Select(item => item.Name))}.");
                 presentationTestStep = PresentationTestStep.WaitingAfterGearPreview;
-                presentationTestNextFrame = frame + StudioTransitionFrames;
+                presentationTestNextFrame = frame + TestPreviewFrames;
                 break;
 
             case PresentationTestStep.WaitingAfterGearPreview:
@@ -536,7 +474,7 @@ internal sealed partial class SorchaWindow
 
                 Trace("test.presentation.rotate", true, "Local actor rotated through Brio.");
                 presentationTestStep = PresentationTestStep.WaitingAfterRotation;
-                presentationTestNextFrame = frame + StudioTransitionFrames;
+                presentationTestNextFrame = frame + TestPreviewFrames;
                 break;
 
             case PresentationTestStep.WaitingAfterRotation:
@@ -583,7 +521,7 @@ internal sealed partial class SorchaWindow
 
                 Trace("test.presentation.preview", true, "Temporary tattoo fixture and one option group applied.");
                 presentationTestStep = PresentationTestStep.WaitingAfterPreview;
-                presentationTestNextFrame = frame + StudioTransitionFrames;
+                presentationTestNextFrame = frame + TestPreviewFrames;
                 break;
 
             case PresentationTestStep.WaitingAfterPreview:
@@ -602,30 +540,20 @@ internal sealed partial class SorchaWindow
                     return;
                 }
 
-                if (!preview.Cancel())
-                {
-                    FailPresentationTest("Penumbra rollback failed.");
-                    return;
-                }
-
-                Trace("test.presentation.rollback", true, "Temporary tattoo fixture restored.");
-                var restored = RestoreAndStop();
-                if (!restored)
-                {
-                    FailPresentationTest("Session cleanup failed.");
-                    return;
-                }
-
-                isOpen = false;
+                // The tattoo redraw needs the same wait before GPose exit as a player's preview.
+                Close();
                 presentationTestStep = PresentationTestStep.WaitingForExit;
                 presentationTestDeadline = frame + 600;
                 break;
 
             case PresentationTestStep.WaitingForExit:
-                if (brio.IsGPosing || !IsSessionRestored)
+                if (isOpen || brio.IsGPosing || !IsSessionRestored)
                     return;
 
-                FinishPresentationTest(true, "All presentation and restoration checks passed.");
+                Trace("test.presentation.rollback", true, "Temporary tattoo fixture restored.");
+                FinishPresentationTest(presentationHairKept, presentationHairKept
+                    ? "All presentation and restoration checks passed."
+                    : "The hair picker reapplied unchanged layers. The session was restored.");
                 break;
         }
     }

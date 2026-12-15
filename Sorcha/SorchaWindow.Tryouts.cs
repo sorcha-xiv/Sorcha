@@ -172,9 +172,9 @@ internal sealed partial class SorchaWindow
             ClearSelectedMod();
         // A card whose file is not known yet may turn out to come from Heliosphere, Mega, Google Drive or Patreon, so it names
         // no site.
-        SetTryoutAction(current, entry.Downloaded ? $"Checking {entry.Title}..."
-            : entry.Mod.File.IsPending ? $"Downloading {entry.Title}..."
-            : $"Downloading {entry.Title} from {entry.Mod.FileSite}...", true);
+        SetTryoutAction(current, entry.Downloaded ? $"Checking {entry.Title}"
+            : entry.Mod.File.IsPending ? $"Downloading {entry.Title}"
+            : $"Downloading {entry.Title} from {entry.Mod.FileSite}", true);
         Trace("tryout.start", true, entry.Downloaded
             ? $"Mod {entry.Mod.Key}: checking a {entry.Package.Kind} package of {OnlineCatalog.Size(entry.Mod.File.Bytes)}."
             : $"Mod {entry.Mod.Key}: downloading its package from {entry.Mod.FileSite}.");
@@ -211,7 +211,7 @@ internal sealed partial class SorchaWindow
                 if (Volatile.Read(ref current.Building) && !current.BuildingShown)
                 {
                     current.BuildingShown = true;
-                    SetAction($"Building {current.Entry.Title} for your character's skin...", true);
+                    SetAction($"Building {current.Entry.Title} for your character's skin", true);
                 }
                 return;
             }
@@ -246,7 +246,7 @@ internal sealed partial class SorchaWindow
             }
             current.Stage = TryoutStage.Installing;
             current.StageStarted = Stopwatch.GetTimestamp();
-            SetTryoutAction(current, $"Installing {current.Entry.Title}...", true);
+            SetTryoutAction(current, $"Installing {current.Entry.Title}", true);
             Trace("tryout.install", true, $"Mod {current.Entry.Mod.Key}: Penumbra queued {OnlineCatalog.Size(package.Bytes)} after {Stopwatch.GetElapsedTime(current.Started).TotalMilliseconds:F0} ms of checks.");
             return;
         }

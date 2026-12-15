@@ -41,6 +41,17 @@ if (Get-Process -Name ffxiv_dx11 -ErrorAction SilentlyContinue) {
 }
 
 Invoke-Step 'Formatting' { dotnet format $solution --verify-no-changes --no-restore }
+# The working standard (StudioTheme.Working.cs): a wait shows the working mark, never a label ending in "...". A word or
+# an interpolation right before the dots marks such a label; FitText's cut appends a bare "..." and is not caught.
+Write-Output '== Working labels'
+$dotted = Get-ChildItem -LiteralPath (Join-Path $root 'Sorcha') -Filter *.cs -Recurse |
+    Where-Object { $_.FullName -notmatch '\\(bin|obj)\\' } |
+    Select-String -Pattern '[\w}]\.\.\."' |
+    Where-Object { -not $_.Line.TrimStart().StartsWith('//') }
+if ($dotted) {
+    $dotted | ForEach-Object { Write-Output "$($_.Path):$($_.LineNumber): $($_.Line.Trim())" }
+    throw 'A label ends in "...". Show the working mark instead (StudioTheme.Working.cs).'
+}
 Invoke-Step 'Offline checks' { & (Join-Path $PSScriptRoot 'Invoke-SorchaOfflineChecks.ps1') }
 $logOffset = (Get-Item -LiteralPath (Join-Path $env:APPDATA 'XIVLauncher\dalamud.log')).Length
 $dll = Join-Path $root 'Sorcha\bin\x64\Release\Sorcha.dll'

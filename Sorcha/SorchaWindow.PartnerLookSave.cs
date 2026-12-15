@@ -85,11 +85,17 @@ internal sealed partial class SorchaWindow
         pendingRecipeSave = Task.Run(() => recipeStore.RefreshPartnerLook(id, look.Files));
     }
 
+    // The button stays, with the working mark, until its save is done and the look's row replaces it; other saved-look
+    // work only disables it.
     private void DrawSaveTargetLook()
     {
         if (targetLook is not { } target || studioTarget.SavedLookId is not null || PartnerLookNamed(target.Name) is not null)
             return;
-        if (SecondaryButton($"Save {target.Name} as a partner look", ButtonHeight.Row) && QueuePartnerLookSave(target, studioTarget.ToSaved(), TargetLookSaved))
+        ImGui.BeginDisabled(RecipeBusy);
+        var clicked = SecondaryButton($"Save {target.Name} as a partner look", ButtonHeight.Row,
+            working: RecipeSaveRuns(nameof(TargetLookSaved)) ? Saving : null);
+        ImGui.EndDisabled();
+        if (clicked && QueuePartnerLookSave(target, studioTarget.ToSaved(), TargetLookSaved))
             RequestSharedMods();
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(studioTarget.HasShare ? "For couple emotes and poses, with their mods" : "For couple emotes and poses");

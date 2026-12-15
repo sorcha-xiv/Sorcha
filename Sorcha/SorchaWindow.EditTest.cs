@@ -3,7 +3,8 @@ namespace Sorcha;
 // /sorcha test edit: editing a saved look the way the player does (SorchaWindow.LookEditing.cs), on a copy of the worn
 // look so the player's own look is never saved over. With a look worn it opens the studio, which must edit that look
 // with nothing to save, and presses Save as new look, which asks for a name, then saves a copy under the name it offers,
-// wears it and stays open, editing the copy with nothing to save. On the copy,
+// wears it and stays open, editing the copy with nothing to save; the actor already showed the copy, so its model must
+// never be hidden by a redraw until it has settled (PenumbraPreview.playerRedrawOwed). On the copy,
 // Exit after taking a mod off must ask first and Keep editing must keep the studio open; Undo, a height change of one and
 // Save to <copy> must save over the copy in place, wear it and stay open on it. Taking the mod off again must save the unsaved look to disk
 // for the copy, and after an undo its Restore must bring the change back (SorchaWindow.Draft.cs). Exit with Discard must
@@ -45,6 +46,8 @@ internal sealed partial class SorchaWindow
     // The copy as Save to left it, which Discard must not change.
     private AppearanceRecipe? editTestSaved;
     private string? editTestState;
+    // Whether the actor's model was hidden (a redraw) between Save as new look and the actor settling.
+    private bool editTestKeepHid;
     // The worn mod with the most files on the actor, which the edits take off.
     private RecipeLayer? editTestLayer;
     private HashSet<string> editTestKnownRecipes = [];
@@ -131,10 +134,12 @@ internal sealed partial class SorchaWindow
                     FailEditTest($"Save as new look did not start: {actionStatus}");
                     return;
                 }
+                editTestKeepHid = false;
                 GoToEditStep(EditTestStep.WaitingForCopy, 0);
                 break;
 
             case EditTestStep.WaitingForCopy:
+                editTestKeepHid |= brio.IsLocalActorModelShown() == false;
                 if (RecipeBusy)
                     return;
                 if (actionFailed)
@@ -142,8 +147,6 @@ internal sealed partial class SorchaWindow
                     FailEditTest($"Save as new look did not wear the copy: {actionStatus}");
                     return;
                 }
-                if (keepCoverFrame != 0)
-                    return;
                 if (!isOpen || closeRequested)
                 {
                     FailEditTest("Save as new look closed the studio.");
@@ -167,13 +170,20 @@ internal sealed partial class SorchaWindow
                 break;
 
             case EditTestStep.WaitingForCopyStudio:
-                if (!EditTestStudioReady(frame))
+                editTestKeepHid |= brio.IsLocalActorModelShown() == false;
+                if (!EditTestStudioReady(frame) || !ActorSettled)
                     return;
                 if (EditedLook?.Id != editTestCopyId || HasLookToKeep)
                 {
                     FailEditTest("The studio did not edit the worn copy with nothing to save.");
                     return;
                 }
+                if (editTestKeepHid)
+                {
+                    FailEditTest("Save as new look redrew the actor, which already showed the copy.");
+                    return;
+                }
+                Trace("test.edit.no-redraw", true, "Save as new look wore the copy without redrawing the actor.");
                 var worn = preview.WornLayers;
                 var counts = preview.FilesOn(brio.Actor, worn);
                 var most = counts is null ? -1 : Array.IndexOf(counts, counts.Max());
@@ -245,8 +255,6 @@ internal sealed partial class SorchaWindow
                     FailEditTest($"Save to the copy did not wear it: {actionStatus}");
                     return;
                 }
-                if (keepCoverFrame != 0)
-                    return;
                 if (!isOpen || closeRequested)
                 {
                     FailEditTest("Save to the copy closed the studio.");
@@ -343,10 +351,19 @@ internal sealed partial class SorchaWindow
                     FailEditTest("Exit with Discard kept the unsaved look.");
                     return;
                 }
-                if (!SameLook(EditTestRecipe(editTestCopyId), editTestSaved) || wear.WornRecipeId != editTestCopyId
-                    || !preview.WornSettingsIntact() || preview.FilesOnPlayer([editTestLayer!]) is not [> 0])
+                if (!SameLook(EditTestRecipe(editTestCopyId), editTestSaved) || wear.WornRecipeId != editTestCopyId)
                 {
-                    FailEditTest("Exit with Discard changed the saved copy or took its mod off the character.");
+                    FailEditTest("Exit with Discard changed the saved copy or stopped wearing it.");
+                    return;
+                }
+                if (!preview.WornSettingsIntact())
+                {
+                    FailEditTest("Exit with Discard did not give the copy's worn settings back.");
+                    return;
+                }
+                if (preview.FilesOnPlayer([editTestLayer!]) is not [> 0])
+                {
+                    FailEditTest("After Exit with Discard the character loads none of the copy's mod files.");
                     return;
                 }
                 Trace("test.edit.discard", true, "Exit with Discard closed the studio, deleted the unsaved look, left the copy as saved and kept the mod on the character.");

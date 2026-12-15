@@ -407,22 +407,6 @@ internal sealed partial class SorchaWindow
     private static string DescribeStance(ActorStance? stance)
         => stance is null ? "unreadable" : $"mode {stance.Mode}, override {stance.BaseOverride}, timeline {stance.Timeline}, standing pose {stance.StandingPose}, emote {stance.Emote}";
 
-    // A tattoo whose textures the posed actor loads now (FitsBody, the Installed list's rule), the tattoo fixture first.
-    // The fixture only replaces male bodies' bare-torso textures in The Body SE, and a worn look can change race and body
-    // so that no installed tattoo fits. A worn look's own mods are left out: TestPreviewedLayers counts only the test's
-    // layers.
-    private ModChoice? FittingTestTattoo()
-    {
-        if (brio.Actor is not { } actor)
-            return null;
-        var loaded = preview.LoadedGamePaths(actor);
-        return preview.Mods
-            .Where(mod => (mod.Categories & ModCategory.Tattoos) != 0
-                && !preview.WornLayers.Any(worn => IsSelectedMod(worn.ModDirectory, mod.Directory)))
-            .OrderByDescending(mod => mod.Name.Contains(PresentationTestMod, StringComparison.OrdinalIgnoreCase))
-            .FirstOrDefault(mod => FitsBody(mod, loaded) == true);
-    }
-
     private void FailPoseTest(string detail)
     {
         var cleaned = RestoreAndStop();

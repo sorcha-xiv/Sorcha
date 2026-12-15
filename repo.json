@@ -3,7 +3,7 @@
     "Author": "Sorcha",
     "Name": "Sorcha",
     "InternalName": "Sorcha",
-    "AssemblyVersion": "0.1.0.0",
+    "AssemblyVersion": "0.1.1.0",
     "Punchline": "Try appearance mods on your character, then keep the look you like.",
     "Description": "Pick a body part and browse XIV Mod Archive's mods, your installed Penumbra mods and the game's own options for it. One click downloads a mod and previews it on your character in GPose, and Exit puts everything back. Keep this look saves it and wears it on your character. Needs Penumbra, Glamourer and Brio; keeps Chat 2 usable in the studio when it is installed.",
     "Tags": [
@@ -19,11 +19,44 @@
     "DalamudApiLevel": 15,
     "RepoUrl": "https://github.com/sorcha-xiv/Sorcha",
     "IconUrl": "https://github.com/sorcha-xiv/Sorcha/raw/main/Sorcha/images/icon.png",
-    "DownloadLinkInstall": "https://github.com/sorcha-xiv/Sorcha/releases/download/v0.1.0/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/sorcha-xiv/Sorcha/releases/download/v0.1.0/latest.zip",
+    "DownloadLinkInstall": "https://github.com/sorcha-xiv/Sorcha/releases/download/v0.1.1/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/sorcha-xiv/Sorcha/releases/download/v0.1.1/latest.zip",
     "IsHide": false,
     "IsTestingExclusive": false,
     "AcceptsFeedback": false,
-    "LastUpdate": 1797291939
+    "LastUpdate": 1797349562
+  },
+  {
+    "Author": "Solona",
+    "Name": "Proteus (Sorcha build)",
+    "InternalName": "Proteus",
+    "AssemblyVersion": "2612.2179.0.0",
+    "Punchline": "Overlays, off-slot gear and model editing for Penumbra mods",
+    "Description": "Sorcha's build of Proteus by Solona, with the body refit behind Sorcha's Fit to my body. It replaces Proteus, so uninstall Proteus first if you have it. Covered by the Proteus Licence 2.0, including Part 1, section B: https://github.com/sorcha-xiv/proteus/blob/sorcha-v2612.2179.0.0/LICENSE\n\n• Lets you use overlays — skin-tight gear, tattoos, scales and the like — as a regular Penumbra mod you can toggle on and off, recolour, bind to Glamourer designs and collections, and more.\n\n• Overlays render two ways. Painted into your skin, except now your overlays are dyeable. Or as a second skin, which lets you use sphere maps, metalness and animated glow that skin materials can't do.\n\n• Reshape any mod's models. Paint on your character to pull clothing clear of your body, push it in, smooth it, stretch it across a hollow, or paint where the wind sways it. Hair works too. Edits save into the mod and can be undone.\n\n• Add on/off switches to any part of any mod.\n\n• Make modded hair fit under hats, and undo it any time.\n\n• Import regular old mods and equip them without using a gear slot.\n\n• Save a mod's look as a preset you can wear, share and swap.\n\n• Imports Penumbra .pmp, Onion .omp and Atramentum Luminis .ttmp2 glow tattoos, with no shader mod needed.\n\n• Cloth overlays can enable skindenting with one click.\n\nType /proteus to manage your Proteus mods.",
+    "Tags": [
+      "texture",
+      "overlay",
+      "compositor",
+      "penumbra",
+      "glamourer",
+      "skin",
+      "gear",
+      "glamour",
+      "color",
+      "mod",
+      "model",
+      "hair",
+      "hat"
+    ],
+    "ApplicableVersion": "any",
+    "DalamudApiLevel": 15,
+    "RepoUrl": "https://github.com/sorcha-xiv/proteus",
+    "IconUrl": "https://github.com/sorcha-xiv/proteus/raw/sorcha-v2612.2179.0.0/Proteus/images/icon.png",
+    "DownloadLinkInstall": "https://raw.githubusercontent.com/sorcha-xiv/proteus/packages/v2612.2179.0.0/latest.zip",
+    "DownloadLinkUpdate": "https://raw.githubusercontent.com/sorcha-xiv/proteus/packages/v2612.2179.0.0/latest.zip",
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "AcceptsFeedback": false,
+    "LastUpdate": 1797349562
   }
 ]

@@ -105,7 +105,7 @@ internal sealed partial class SorchaWindow
                 (selectedSection, selectedCategory) = AppearanceNavigation.Locate(ModCategory.Hair);
                 SelectCategory();
                 companionTest = CompanionTestStep.Restored;
-                companionTestAfter = frame + StudioTransitionFrames;
+                companionTestAfter = frame + TestPreviewFrames;
                 break;
             case CompanionTestStep.Restored:
                 if (!CompanionTestRestored())
@@ -157,7 +157,7 @@ internal sealed partial class SorchaWindow
             return;
         }
         companionTest = step;
-        companionTestAfter = pluginInterface.UiBuilder.FrameCount + StudioTransitionFrames;
+        companionTestAfter = pluginInterface.UiBuilder.FrameCount + TestPreviewFrames;
     }
 
     private void FinishCompanionsTest(bool passed, string detail)

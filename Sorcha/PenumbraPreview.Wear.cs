@@ -20,6 +20,11 @@ internal sealed partial class PenumbraPreview
     private static readonly TimeSpan WornSettingsCheckInterval = TimeSpan.FromSeconds(2);
 
     private Guid? wornCollectionId;
+    // A wear the studio's actor already showed (Keep this look) skipped the player's redraw: in GPose Penumbra redraws the
+    // GPose actor in the player's place, which would blink a look that does not change. Cancel redraws the player once
+    // the studio's preview is redrawn anyway (at the latest Exit, behind its black screen); without a preview the worn
+    // settings were the actor's already, so the player shows them too.
+    private bool playerRedrawOwed;
     private DateTime nextWornSettingsCheck;
     private IReadOnlyList<RecipeLayer> wornLayers = [];
     // The requirements the worn layers were last ordered by (KeepWornRecolorsOverBases).
@@ -67,10 +72,11 @@ internal sealed partial class PenumbraPreview
         }
     }
 
-    // Wears the layers on the collection and redraws the player. When Penumbra already holds exactly these worn
-    // settings (Sorcha was reloaded, the game was not), nothing is touched, so a reload never flickers the character.
+    // Wears the layers on the collection and redraws the player, or owes that redraw when the studio's actor already shows
+    // them (shownOnActor, playerRedrawOwed). When Penumbra already holds exactly these worn settings (Sorcha was reloaded,
+    // the game was not), nothing is touched, so a reload never flickers the character.
     // No base ranks above a recolor of it, whatever order the look was saved in (AppearancePlan.RecolorsOverBases).
-    public bool Wear(Guid collectionId, IReadOnlyList<RecipeLayer> layers)
+    public bool Wear(Guid collectionId, IReadOnlyList<RecipeLayer> layers, bool shownOnActor = false)
     {
         wornOrderedBy = Requirements;
         var enabled = AppearancePlan.RecolorsOverBases(layers.Where(layer => layer.Enabled).ToArray(), wornOrderedBy);
@@ -106,7 +112,10 @@ internal sealed partial class PenumbraPreview
                     return false;
                 }
             }
-            TryRedraw(PlayerObjectIndex);
+            if (shownOnActor)
+                playerRedrawOwed = true;
+            else
+                RedrawPlayer();
             return true;
         }
         catch (Exception exception)
@@ -176,8 +185,14 @@ internal sealed partial class PenumbraPreview
         if (!TakeOffWornLayers())
             return false;
         if (hadLayers)
-            TryRedraw(PlayerObjectIndex);
+            RedrawPlayer();
         return true;
+    }
+
+    private void RedrawPlayer()
+    {
+        playerRedrawOwed = false;
+        TryRedraw(PlayerObjectIndex);
     }
 
     // A worn mod Sorcha deleted from Penumbra (SorchaWindow.RemoveTryout): its settings went with it, so the worn stack

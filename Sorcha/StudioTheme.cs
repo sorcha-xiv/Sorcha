@@ -110,6 +110,32 @@ internal static partial class StudioTheme
         ImGui.PopStyleVar();
     }
 
+    // One pixel at every scale, like ImGui's own separators.
+    private const float DividerLine = 1f;
+
+    // The divider's height, from the bottom of the item above to the top of the item below, for PanelDivider's space.
+    internal static float PanelDividerHeight(float space = StudioSpacing.Panel) => 2f * space * ImGuiHelpers.GlobalScale + DividerLine;
+
+    // The line between a panel's bands (header, list, footer, the navigation's groups): exactly as wide as the content,
+    // with the panel's padding above and below it, so every band keeps the same space on all four sides. ImGui's
+    // Separator would reach half the padding past the content and keep only ItemSpacing around it. Called on a new line,
+    // which ImGui starts ItemSpacing below the item above. space: the room above and below the line, a smaller step where
+    // a band needs the height (the inspector's list).
+    internal static void PanelDivider(float space = StudioSpacing.Panel)
+    {
+        var gap = space * ImGuiHelpers.GlobalScale;
+        var spacing = ImGui.GetStyle().ItemSpacing;
+        var cursor = ImGui.GetCursorScreenPos();
+        var top = MathF.Floor(cursor.Y - spacing.Y + gap);
+        ImGui.GetWindowDrawList().AddRectFilled(new Vector2(cursor.X, top),
+            new Vector2(cursor.X + ImGui.GetContentRegionAvail().X, top + DividerLine), ImGui.GetColorU32(ImGuiCol.Separator));
+        ImGui.SetCursorPosY(ImGui.GetCursorPosY() - spacing.Y);
+        // No ItemSpacing after the space, so the next item starts one padding below the line.
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, spacing with { Y = 0f });
+        ImGui.Dummy(new Vector2(1f, PanelDividerHeight(space)));
+        ImGui.PopStyleVar();
+    }
+
     // The grid of a row that starts with an icon (the navigation's sections, Current appearance's headers and rows), from
     // the row's left edge: an inset, a column for the icon, another inset, then the name. Every such row uses it, so
     // icons and names line up from one panel row to the next.
@@ -157,8 +183,8 @@ internal static partial class StudioTheme
     }
 
     // Whether Escape was pressed for the frame being drawn. Dalamud hands ImGui ordinary keys only while a text field
-    // has the keyboard, so ImGui.IsKeyPressed never sees Escape anywhere else: SorchaWindow.Update reads it from the
-    // game's key buffer and DrawFrame sets this for one frame.
+    // has the keyboard, so ImGui.IsKeyPressed never sees Escape anywhere else: StudioKeys reads it from the game's key
+    // buffer and DrawFrame sets this for one frame.
     internal static bool EscapePressed { get; set; }
 
     // Inside an open combo or popup: Escape closes it. ImGui only does that itself with keyboard navigation on, which

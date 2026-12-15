@@ -18,6 +18,10 @@ Kirby theme trumpet by unga bunga emotes.
 - Optional: [Chat 2](https://github.com/Infiziert90/ChatTwo) keeps your chat usable while the studio hides the HUD
   (turn off its "Hide when game UI is hidden" setting), and [Customize+](https://github.com/Aether-Tools/CustomizePlus)
   adds a butt size slider.
+- Optional: Proteus (Sorcha build), listed in the same repository as Sorcha, refits clothing made for another body mod
+  to yours when you preview it. It replaces [Proteus](https://github.com/solona-m/proteus), so uninstall Proteus first
+  if you have it. It is covered by the [Proteus Licence 2.0](https://github.com/sorcha-xiv/proteus/blob/sorcha/refit-ipc/LICENSE),
+  including Part 1, section B.
 - The XIV Mod Archive tab needs Microsoft's Edge WebView2 Runtime, included in Windows 10 and 11.
 
 ## Install
