@@ -56,7 +56,7 @@ internal sealed partial class SorchaWindow
         try
         {
             var viewport = ImGui.GetMainViewport();
-            var centerX = (screenX ?? stageCenterX ?? viewport.Pos.X + viewport.Size.X / 2f) - viewport.Pos.X;
+            var centerX = (screenX ?? stageCenter?.X ?? viewport.Pos.X + viewport.Size.X / 2f) - viewport.Pos.X;
             var (uv0, uv1) = LookPicture.Crop(viewport.Size, centerX);
             return textureProvider.CreateFromImGuiViewportAsync(
                 new ImGuiViewportTextureArgs { ViewportId = viewport.ID, TakeBeforeImGuiRender = true, Uv0 = uv0, Uv1 = uv1 },

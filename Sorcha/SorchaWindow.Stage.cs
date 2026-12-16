@@ -7,7 +7,8 @@ namespace Sorcha;
 // The stage is the game view behind the panels. FFXIV's own GPose camera orbits on either mouse button, so an
 // invisible window covering the viewport sits behind every panel and takes the mouse there instead: Dalamud keeps
 // input from the game while ImGui has the mouse, and Sorcha turns it into a camera orbit (left drag), an actor
-// turn (right drag) or a zoom (wheel). StageInput holds the mapping; BrioPreview applies it.
+// turn (right drag), a move of the character on screen (middle drag) or a zoom (wheel). StageInput holds the
+// mapping; BrioPreview applies it.
 internal sealed partial class SorchaWindow
 {
     // NoBringToFrontOnFocus keeps a click on the stage from raising it. It does not keep the stage at the back: ImGui
@@ -23,22 +24,24 @@ internal sealed partial class SorchaWindow
 
     private const string StageWindowName = "Sorcha Stage##Sorcha";
 
-    // The screen x where the character should stand, from the studio's last drawn frame; null while it is not drawn.
-    private float? stageCenterX;
+    // Where the framed character should stand on screen, from the studio's last drawn frame; null while it is not drawn.
+    private Vector2? stageCenter;
 
-    // The middle of the stage's free space: between the left column (navigation over Chat 2) and the panels on the
-    // right, which include a card's details panel while it shows, or the middle of the screen while the panels are
-    // hidden. A hover preview takes the same column only briefly, so it does not move the character.
-    private float StageCenter(StudioLayout layout, ImGuiViewportPtr viewport)
-        => panelsHidden ? viewport.WorkPos.X + viewport.WorkSize.X / 2f
-            : (layout.Navigation.End.X + (ShownDetails() is not null ? layout.Details.Position.X : layout.Inspector.Position.X)) / 2f;
+    // Across, the middle of the stage's free space: between the left column (navigation over Chat 2) and the panels on
+    // the right, which include a card's details panel while it shows, or the middle of the screen while the panels are
+    // hidden. A hover preview takes the same column only briefly, so it does not move the character. Down, the middle
+    // of the screen, since the panels run its full height.
+    private Vector2 StageCenter(StudioLayout layout, ImGuiViewportPtr viewport)
+        => new(panelsHidden ? viewport.WorkPos.X + viewport.WorkSize.X / 2f
+                : (layout.Navigation.End.X + (ShownDetails() is not null ? layout.Details.Position.X : layout.Inspector.Position.X)) / 2f,
+            viewport.WorkPos.Y + viewport.WorkSize.Y / 2f);
 
-    // Called from Update: the camera's pan follows the free space's middle (BrioPreview.FollowStageCenter). Closing
-    // leaves the pan where it is, since RestoreCamera gives the player's own back.
+    // Called from Update: the camera's pan aims at the stage's middle (BrioPreview.FollowStage). Closing leaves the pan
+    // where it is, since RestoreCamera gives the player's own back.
     private void FollowStageCenter()
     {
-        if (stageCenterX is { } wanted && !closeRequested)
-            brio.FollowStageCenter(wanted);
+        if (stageCenter is { } wanted && !closeRequested)
+            brio.FollowStage(wanted);
     }
 
     private void DrawStage(ImGuiViewportPtr viewport)
@@ -49,7 +52,8 @@ internal sealed partial class SorchaWindow
         if (ImGui.Begin(StageWindowName, StageFlags))
         {
             ImGuiP.BringWindowToDisplayBack(ImGuiP.GetCurrentWindow());
-            ImGui.InvisibleButton("##Stage", viewport.WorkSize, ImGuiButtonFlags.MouseButtonLeft | ImGuiButtonFlags.MouseButtonRight);
+            ImGui.InvisibleButton("##Stage", viewport.WorkSize,
+                ImGuiButtonFlags.MouseButtonLeft | ImGuiButtonFlags.MouseButtonRight | ImGuiButtonFlags.MouseButtonMiddle);
             var io = ImGui.GetIO();
             if (!brio.IsActive || closeRequested)
             {
@@ -58,7 +62,7 @@ internal sealed partial class SorchaWindow
             else if (ImGui.IsItemActive())
             {
                 if (io.MouseDelta != Vector2.Zero)
-                    ApplyStageDrag(ImGui.IsMouseDown(ImGuiMouseButton.Right), io.MouseDelta, viewport.WorkSize.X);
+                    ApplyStageDrag(io.MouseDelta, viewport.WorkSize);
             }
             else if (ImGui.IsItemHovered() && io.MouseWheel != 0f)
             {
@@ -69,11 +73,13 @@ internal sealed partial class SorchaWindow
         ImGui.PopStyleVar(2);
     }
 
-    private void ApplyStageDrag(bool turnActor, Vector2 pixels, float viewportWidth)
+    private void ApplyStageDrag(Vector2 pixels, Vector2 viewportSize)
     {
-        if (!turnActor)
-            brio.OrbitCamera(pixels, viewportWidth);
-        else if (!brio.Rotate(StageInput.ActorTurn(pixels.X, viewportWidth)))
+        if (ImGui.IsMouseDown(ImGuiMouseButton.Middle))
+            brio.MoveAim(pixels, viewportSize);
+        else if (!ImGui.IsMouseDown(ImGuiMouseButton.Right))
+            brio.OrbitCamera(pixels, viewportSize.X);
+        else if (!brio.Rotate(StageInput.ActorTurn(pixels.X, viewportSize.X)))
             SetAction(brio.Status, false);
     }
 }

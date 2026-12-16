@@ -7,14 +7,16 @@ namespace Sorcha;
 // /sorcha test stage: drives the stage with mouse input and checks what moved in the game. The input is queued
 // into ImGui the way Dalamud queues real mouse messages, so it goes through the stage window itself (hover, capture,
 // buttons) and works while the game is in the background. A right drag must turn the actor and leave the camera
-// alone, a left drag must orbit the camera in the documented direction and leave the actor alone, and the wheel must
-// zoom; the actor's look-at must be off throughout, so its head follows its body. Before the gestures, ImGui's window
-// order must put the stage below every panel, or every click on the panels would land on the stage. It does not
-// prove that the game ignores the real mouse over the stage; only a real drag shows that. After the gestures, the
-// full-body framing runs from a face close-up (as Head then Clothes) with the camera orbited to several angles from
-// below to its highest, and the feet must land near CameraFit.FeetScreenFraction at each, or as near as the closest
-// zoom allows. Last, the character must stand in the middle of the free space between the panels, with a card's
-// details panel shut and open, from level and from above (BrioPreview.FollowStageCenter).
+// alone, a left drag must orbit the camera in the documented direction and leave the actor alone, the wheel must
+// zoom and a middle drag must move the character with the cursor; the actor's look-at must be off throughout, so its
+// head follows its body. Before the gestures, ImGui's window order must put the stage below every panel, or every
+// click on the panels would land on the stage. It does not prove that the game ignores the real mouse over the stage;
+// only a real drag shows that. After the gestures, the face close-up and then the full body are framed (as Head then
+// Clothes) with the camera orbited to several angles from below to its highest, and each framing must stand whole in
+// the middle of the stage, at its share of the screen height where the camera is near level (CameraFit). Then the
+// wheel must bring the camera to the studio's closest zoom with the face still drawn and centered. Last, the
+// character must stand in the middle of the free space between the panels, with a card's details panel shut and
+// open, from level and from above (BrioPreview.FollowStage).
 internal sealed partial class SorchaWindow
 {
     private enum StageTestStep
@@ -24,6 +26,7 @@ internal sealed partial class SorchaWindow
         Gesturing,
         Settling,
         Framing,
+        CloseUp,
         Panning,
         WaitingForClose,
     }
@@ -33,10 +36,12 @@ internal sealed partial class SorchaWindow
         Turn,
         Orbit,
         Zoom,
+        Aim,
     }
 
-    // What a gesture may change: the actor's facing, the camera, and Brio transform repairs (a redraw's symptom).
-    private readonly record struct StageReading(float ActorYaw, CameraReading Camera, int Repairs);
+    // What a gesture may change: the actor's facing, the camera, Brio transform repairs (a redraw's symptom) and where
+    // the framed character stands on screen.
+    private readonly record struct StageReading(float ActorYaw, CameraReading Camera, int Repairs, Vector2? Framed);
 
     private const int StageTestDragSteps = 8;
     // Longer than a zoom glide, and enough for the game to move the camera after its angles change.
@@ -48,15 +53,24 @@ internal sealed partial class SorchaWindow
     private static readonly string[] StagePanelNames =
         ["Sorcha Categories##Sorcha", "Sorcha Inspector##Sorcha"];
     private const float StageTestAngleTolerance = 0.01f;
-    // The camera elevations (above the horizon, seen from the look-at point) at which the full body is framed; a right
-    // angle is past the pitch limit, so StageInput.Orbit stops the camera there. Below about -0.25 a full-body zoom
-    // would put the camera under the floor, which stops it: at the lowest pitch, zoom 6.3 leaves it 1.83 m from the
-    // look-at point with the feet behind it, so no zoom frames them from there.
+    // The camera elevations (above the horizon, seen from the look-at point) at which the face and the full body are
+    // framed; a right angle is past the pitch limit, so StageInput.Orbit stops the camera there. Below about -0.25 a
+    // full-body zoom would put the camera under the floor, which stops it.
     private static readonly (string Name, float Elevation)[] StageTestFrameAngles =
         [("below", -0.25f), ("level", 0f), ("above", 0.75f), ("high above", 1.1f), ("the highest angle", MathF.PI / 2f)];
-    // Where the feet may land after a full-body framing; the default angle lands them at 86 to 94 %.
-    private const float StageTestFeetLowest = 0.80f;
-    private const float StageTestFeetHighest = 0.98f;
+    // Up to this elevation either way a span is seen nearly upright, so it must fill its share of the screen height
+    // within StageTestShareTolerance; from higher it looks shorter, and only its place is checked.
+    private const float StageTestUprightElevation = 0.3f;
+    private const float StageTestShareTolerance = 0.08f;
+    // How far from the stage's middle a framing may stand, as a share of the screen height (the width has
+    // StageTestPanTolerance).
+    private const float StageTestAimTolerance = 0.03f;
+    // Frames for the pan to finish aiming after a glide (it takes a share of the way each frame).
+    private const ulong StageTestAimFrames = 40;
+    // More wheel notches than the face close-up needs to reach the closest zoom.
+    private const int StageTestCloseUpNotches = 20;
+    // At least the length of a wheel notch's glide (BrioPreview.CameraGlideFrames).
+    private const ulong CameraGlideFramesForTest = 20;
     // Where the character is checked: the camera's elevation and whether a card's details panel shows.
     private static readonly (string Name, float Elevation, bool Details)[] StageTestPanSteps =
         [("level, nothing open", 0f, false), ("level, details open", 0f, true), ("above, details open", 0.75f, true), ("above, details closed", 0.75f, false)];
@@ -66,6 +80,7 @@ internal sealed partial class SorchaWindow
     private const ulong StageTestPanSettleFrames = 60;
     private static readonly Vector2 StageTestTurnDrag = new(160f, 0f);
     private static readonly Vector2 StageTestOrbitDrag = new(-96f, 40f);
+    private static readonly Vector2 StageTestAimDrag = new(120f, 80f);
     private static readonly Vector2 NoPointer = new(-float.MaxValue, -float.MaxValue);
 
     private StageTestStep stageTestStep;
@@ -83,6 +98,9 @@ internal sealed partial class SorchaWindow
     private int stageTestFrameAngle;
     private string stageTestFramings = string.Empty;
     private string stageTestFramingFailures = string.Empty;
+    private string stageTestCloseUp = string.Empty;
+    private int stageTestCloseUpNotch;
+    private BrioPreview.FramedSpan? stageTestCloseUpLast;
     private int stageTestPanStep;
     private string stageTestPans = string.Empty;
 
@@ -105,9 +123,12 @@ internal sealed partial class SorchaWindow
         var frame = pluginInterface.UiBuilder.FrameCount;
         if (frame > stageTestDeadline)
         {
-            FailStageTest(stageTestStep == StageTestStep.Gesturing
-                ? $"Timed out waiting for the real mouse to rest before the {stageTestGesture} gesture."
-                : $"Timed out at {stageTestStep}.");
+            FailStageTest(stageTestStep switch
+            {
+                StageTestStep.Gesturing => $"Timed out waiting for the real mouse to rest before the {stageTestGesture} gesture.",
+                StageTestStep.CloseUp => $"Timed out at CloseUp ({stageTestCloseUp}).",
+                _ => $"Timed out at {stageTestStep}.",
+            });
             return;
         }
 
@@ -143,8 +164,10 @@ internal sealed partial class SorchaWindow
                     FailStageTest(problem);
                     return;
                 }
-                if (stageTestGesture == StageGesture.Zoom)
+                if (stageTestGesture == StageGesture.Aim)
                 {
+                    // The player's way back to the part's own framing, which also clears the middle-drag aim.
+                    ResetView();
                     stageTestFrameAngle = 0;
                     stageTestFramings = stageTestFramingFailures = string.Empty;
                     BeginStageFraming(frame);
@@ -159,6 +182,10 @@ internal sealed partial class SorchaWindow
                 AdvanceStageFraming(frame);
                 break;
 
+            case StageTestStep.CloseUp:
+                AdvanceStageCloseUp(frame);
+                break;
+
             case StageTestStep.Panning:
                 AdvanceStagePan(frame);
                 break;
@@ -166,7 +193,7 @@ internal sealed partial class SorchaWindow
             case StageTestStep.WaitingForClose:
                 if (isOpen || ExitFadeOpacity > 0f)
                     return;
-                FinishStageTest(true, $"Right drag turned the actor, left drag orbited the camera, the wheel zoomed, full-body framing fit from {stageTestFramings}, the character stood in the free space ({stageTestPans}), and the session closed.");
+                FinishStageTest(true, $"Right drag turned the actor, left drag orbited the camera, the wheel zoomed, middle drag moved the aim, the framings stood centered from {stageTestFramings}, the wheel brought the camera to the face ({stageTestCloseUp}), the character stood in the free space ({stageTestPans}), and the session closed.");
                 break;
         }
     }
@@ -189,15 +216,23 @@ internal sealed partial class SorchaWindow
         stageTestStep = StageTestStep.Framing;
     }
 
-    // Phase 0: the camera has settled at the angle, so frame the face, as Head does. Phase 1: from that close-up, frame
-    // the full body, as a click on Clothes does; the close-up is where the feet's distance from the camera differs most
-    // from the look-at point's. Phase 2: the glide is over; measure two frames later, once the final zoom has been
-    // drawn (the view matrices are the last rendered frame's).
+    // Phase 0: the camera has settled at the angle, so frame the face, as Head does; phase 2 measures it. Phase 2 then
+    // frames the full body from that close-up, as a click on Clothes does, and phase 4 measures it. Phases 1 and 3 wait
+    // for the pan to finish aiming once the glide is over (the view matrices are the last rendered frame's).
     private void AdvanceStageFraming(ulong frame)
     {
         if (frame < stageTestNextFrame || brio.IsCameraGliding)
             return;
-        if (stageTestPhase is 0 or 1)
+        if (stageTestPhase is 1 or 3)
+        {
+            stageTestPhase++;
+            stageTestNextFrame = frame + StageTestAimFrames;
+            return;
+        }
+        var (name, _) = StageTestFrameAngles[stageTestFrameAngle];
+        if (stageTestPhase is 2 or 4)
+            NoteStageFraming(stageTestPhase == 2 ? CameraFrame.Face : CameraFrame.FullBody, name);
+        if (stageTestPhase is 0 or 2)
         {
             var target = stageTestPhase == 0 ? CameraFrame.Face : CameraFrame.FullBody;
             if (!brio.Frame(target))
@@ -206,27 +241,10 @@ internal sealed partial class SorchaWindow
                 return;
             }
             stageTestPhase++;
-            stageTestNextFrame = frame + (stageTestPhase == 1 ? 2ul : 1ul);
-            return;
-        }
-        if (stageTestPhase == 2)
-        {
-            stageTestPhase = 3;
             stageTestNextFrame = frame + 2;
             return;
         }
         // Every angle is framed before the verdict, so one run shows the whole range.
-        var (name, _) = StageTestFrameAngles[stageTestFrameAngle];
-        var feet = brio.FeetOnScreen();
-        var camera = brio.ReadCamera();
-        // Seen from high above, the feet stay near the middle of the screen even at the closest zoom; that is the best
-        // framing there is, so it passes.
-        var closest = camera is { } reading && reading.Distance <= reading.MinimumDistance + 0.01f;
-        var result = $"{name} (elevation {camera?.Elevation ?? float.NaN:0.00}, zoom {camera?.Distance ?? float.NaN:0.00}{(closest ? " (closest)" : string.Empty)}, feet at {feet?.ToString("P0") ?? "no measurable place"})";
-        if (feet is { } landed && landed <= StageTestFeetHighest && (landed >= StageTestFeetLowest || closest))
-            stageTestFramings += $"{(stageTestFramings.Length > 0 ? ", " : string.Empty)}{result}";
-        else
-            stageTestFramingFailures += $"{(stageTestFramingFailures.Length > 0 ? ", " : string.Empty)}{result}";
         if (++stageTestFrameAngle < StageTestFrameAngles.Length)
         {
             BeginStageFraming(frame);
@@ -234,10 +252,96 @@ internal sealed partial class SorchaWindow
         }
         if (stageTestFramingFailures.Length > 0)
         {
-            FailStageTest($"Full-body framing missed {StageTestFeetLowest:P0} to {StageTestFeetHighest:P0} of the screen height for the feet from {stageTestFramingFailures}; it fit from {(stageTestFramings.Length > 0 ? stageTestFramings : "no angle")}.");
+            FailStageTest($"A framing missed the stage's middle or its size from {stageTestFramingFailures}; it held from {(stageTestFramings.Length > 0 ? stageTestFramings : "no angle")}.");
             return;
         }
-        Trace("test.stage.framing", true, $"Full-body framing fit from {stageTestFramings}.");
+        Trace("test.stage.framing", true, $"The face and the full body stood centered from {stageTestFramings}.");
+        // Leveled, as reset view does on a face part: the last angle looks straight down on the head.
+        if (!brio.Frame(CameraFrame.Face, level: true))
+        {
+            FailStageTest($"The close-up did not start: {brio.Status}");
+            return;
+        }
+        stageTestCloseUp = string.Empty;
+        stageTestCloseUpNotch = 0;
+        stageTestCloseUpLast = null;
+        // Each notch takes a glide and the pan's aim, about a second.
+        stageTestDeadline = frame + (ulong)StageTestCloseUpNotches * (CameraGlideFramesForTest + StageTestAimFrames + 10);
+        stageTestPhase = 0;
+        stageTestNextFrame = frame + 2;
+        stageTestStep = StageTestStep.CloseUp;
+    }
+
+    // Measures the finished framing: whole on screen, in the stage's middle, and at its share of the screen height when
+    // the camera is near level; adds it to the passes or the failures.
+    private void NoteStageFraming(CameraFrame target, string angle)
+    {
+        var camera = brio.ReadCamera();
+        var (placed, place) = DescribeStageFraming(whole: true);
+        var share = target == CameraFrame.Face ? CameraFit.FaceScreenShare : CameraFit.FullBodyScreenShare;
+        var upright = camera is { } reading && MathF.Abs(reading.Elevation) <= StageTestUprightElevation;
+        var sized = brio.FramedOnScreen() is { } span && (!upright || MathF.Abs(span.Bottom - span.Top - share) <= StageTestShareTolerance);
+        var result = $"{target} {angle} (elevation {camera?.Elevation ?? float.NaN:0.00}, zoom {camera?.Distance ?? float.NaN:0.00}, {place})";
+        if (placed && sized)
+            stageTestFramings += $"{(stageTestFramings.Length > 0 ? ", " : string.Empty)}{result}";
+        else
+            stageTestFramingFailures += $"{(stageTestFramingFailures.Length > 0 ? ", " : string.Empty)}{result}";
+    }
+
+    // Whether the framed span stands in the stage's middle (and whole on screen, when whole), and a description of
+    // where it stands.
+    private (bool Placed, string Description) DescribeStageFraming(bool whole)
+    {
+        var viewport = ImGui.GetMainViewport();
+        if (brio.FramedOnScreen() is not { } span || stageCenter is not { } wanted || !(viewport.Size.X > 0f) || !(viewport.Size.Y > 0f))
+            return (false, "no measurable place");
+        var across = (span.Middle.X - wanted.X) / viewport.Size.X;
+        var down = (span.Middle.Y - wanted.Y) / viewport.Size.Y;
+        var placed = MathF.Abs(across) <= StageTestPanTolerance && MathF.Abs(down) <= StageTestAimTolerance
+            && (!whole || (span.Top >= 0f && span.Bottom <= 1f));
+        return (placed, $"{span.Bottom - span.Top:P0} of the height from {span.Top:P0} to {span.Bottom:P0}, off the middle by {across:P0} across and {down:P0} down");
+    }
+
+    // From the face close-up, one wheel notch in at a time until the studio's closest zoom. Phase 0: the notch's glide
+    // is over; wait for the pan to aim. Phase 1: each notch must bring the camera nearer the face and show it larger,
+    // drawn and centered, and the closest zoom must be below the game's GPose limit.
+    private void AdvanceStageCloseUp(ulong frame)
+    {
+        if (frame < stageTestNextFrame || brio.IsCameraGliding)
+            return;
+        if (stageTestPhase == 0)
+        {
+            stageTestPhase = 1;
+            stageTestNextFrame = frame + StageTestAimFrames;
+            return;
+        }
+        var camera = brio.ReadCamera();
+        var face = brio.FramedOnScreen();
+        // Near the closest zoom the face fills more than the screen, so only its middle is checked.
+        var (placed, place) = DescribeStageFraming(whole: false);
+        var shown = brio.IsLocalActorModelShown() == true;
+        stageTestCloseUp += $"{(stageTestCloseUp.Length > 0 ? "; " : string.Empty)}zoom {camera?.Distance ?? float.NaN:0.00}, pan {camera?.Pan.Y ?? float.NaN:0.00} pitch {camera?.Pitch ?? float.NaN:0.00}, face {face?.Distance ?? float.NaN:0.00} m away, {place}";
+        var nearer = stageTestCloseUpLast is not { } last
+            || (face is { } now && now.Distance < last.Distance - 0.005f && now.Bottom - now.Top > last.Bottom - last.Top);
+        if (camera is not { } reading || face is not { } measured || !shown || !placed || !nearer || ++stageTestCloseUpNotch > StageTestCloseUpNotches)
+        {
+            FailStageTest($"Each wheel notch must bring the camera nearer the face, drawn and centered ({stageTestCloseUp}{(shown ? string.Empty : ", model hidden")}).");
+            return;
+        }
+        stageTestCloseUpLast = measured;
+        if (reading.Distance > reading.MinimumDistance + 0.01f)
+        {
+            brio.ZoomCamera(1f);
+            stageTestPhase = 0;
+            stageTestNextFrame = frame + 2;
+            return;
+        }
+        if (reading.MinimumDistance >= 1f)
+        {
+            FailStageTest($"The closest zoom stayed at the game's GPose limit ({stageTestCloseUp}).");
+            return;
+        }
+        Trace("test.stage.closeup", true, $"The wheel brought the camera to the face: {stageTestCloseUp}.");
         stageTestPanStep = 0;
         stageTestPans = string.Empty;
         BeginStagePanStep(frame);
@@ -280,7 +384,7 @@ internal sealed partial class SorchaWindow
             return;
         var (name, _, details) = StageTestPanSteps[stageTestPanStep];
         var viewport = ImGui.GetMainViewport();
-        if (stageCenterX is not { } wanted || brio.CharacterScreenX() is not { } landed || !(viewport.Size.X > 0f))
+        if (stageCenter?.X is not { } wanted || (brio.FramedOnScreen()?.Middle.X ?? brio.CharacterScreenX()) is not { } landed || !(viewport.Size.X > 0f))
         {
             FailStageTest($"The character's place on screen could not be measured ({name}).");
             return;
@@ -322,7 +426,12 @@ internal sealed partial class SorchaWindow
     private void AdvanceStageGesture(ulong frame)
     {
         var io = ImGui.GetIO();
-        var button = stageTestGesture == StageGesture.Turn ? ImGuiMouseButton.Right : ImGuiMouseButton.Left;
+        var button = stageTestGesture switch
+        {
+            StageGesture.Turn => ImGuiMouseButton.Right,
+            StageGesture.Aim => ImGuiMouseButton.Middle,
+            _ => ImGuiMouseButton.Left,
+        };
         // The real mouse may move during the test. HoldInjectedPointer keeps it out while the game is in the
         // background; with the game focused, a real move over it reaches ImGui, the gesture no longer measures
         // anything, and it is released and started again once the cursor has rested.
@@ -370,13 +479,18 @@ internal sealed partial class SorchaWindow
 
         if (stageTestGesture == StageGesture.Zoom)
         {
-            // Wheel back: the opening category frames the face at the closest zoom, so only zooming out can show.
+            // Wheel back, which the opening face close-up can always take.
             io.AddMouseWheelEvent(0f, -1f);
             FinishStageInput(frame);
             return;
         }
 
-        var drag = stageTestGesture == StageGesture.Turn ? StageTestTurnDrag : StageTestOrbitDrag;
+        var drag = stageTestGesture switch
+        {
+            StageGesture.Turn => StageTestTurnDrag,
+            StageGesture.Aim => StageTestAimDrag,
+            _ => StageTestOrbitDrag,
+        };
         if (stageTestPhase == 1)
         {
             io.AddMouseButtonEvent((int)button, true);
@@ -457,13 +571,16 @@ internal sealed partial class SorchaWindow
         {
             io.AddMouseButtonEvent((int)ImGuiMouseButton.Left, false);
             io.AddMouseButtonEvent((int)ImGuiMouseButton.Right, false);
+            io.AddMouseButtonEvent((int)ImGuiMouseButton.Middle, false);
             stageTestButtonHeld = false;
         }
         io.AddMousePosEvent(NoPointer.X, NoPointer.Y);
     }
 
     private StageReading? ReadStage()
-        => brio.ActorYaw is { } yaw && brio.ReadCamera() is { } camera ? new StageReading(yaw, camera, brio.ModelTransformRepairs) : null;
+        => brio.ActorYaw is { } yaw && brio.ReadCamera() is { } camera
+            ? new StageReading(yaw, camera, brio.ModelTransformRepairs, brio.FramedOnScreen()?.Middle)
+            : null;
 
     // Null when the finished gesture did what it must; otherwise what went wrong. Passing traces the measurement.
     private string? CheckStageGesture(StageReading after)
@@ -476,8 +593,9 @@ internal sealed partial class SorchaWindow
         var elevation = after.Camera.Elevation - before.Camera.Elevation;
         var zoom = after.Camera.Distance - before.Camera.Distance;
         var measured = $"actor {actorTurn:0.000}, camera yaw {cameraYaw:0.000} pitch {cameraPitch:0.000}, azimuth {azimuth:0.000} elevation {elevation:0.000}, zoom {zoom:0.00}";
-        var cameraStill = MathF.Abs(cameraYaw) < StageTestAngleTolerance && MathF.Abs(cameraPitch) < StageTestAngleTolerance
-            && MathF.Abs(azimuth) < StageTestAngleTolerance && MathF.Abs(elevation) < StageTestAngleTolerance;
+        // The camera's own orbit; the look-at point's azimuth and elevation move with the pan, which follows the head
+        // when the body turns.
+        var cameraStill = MathF.Abs(cameraYaw) < StageTestAngleTolerance && MathF.Abs(cameraPitch) < StageTestAngleTolerance;
         var actorStill = MathF.Abs(actorTurn) < StageTestAngleTolerance;
         if (after.Repairs != before.Repairs)
             return $"The {stageTestGesture} gesture made Sorcha repair the actor's transform as after a redraw ({measured}).";
@@ -511,11 +629,22 @@ internal sealed partial class SorchaWindow
                 Trace("test.stage.orbit", true, $"Left drag orbited the camera against the cursor; the actor stayed ({measured}).");
                 return null;
 
+            case StageGesture.Aim:
+                // The character follows the cursor; the pan turns the view, so the orbit and the zoom stay.
+                var moved = after.Framed is { } to && before.Framed is { } from ? to - from : (Vector2?)null;
+                var aimed = $"{measured}, framing moved {moved?.X ?? float.NaN:0} by {moved?.Y ?? float.NaN:0} px for a {StageTestAimDrag.X:0} by {StageTestAimDrag.Y:0} px drag";
+                if (moved is not { } shift || Vector2.Distance(shift, StageTestAimDrag) > 0.25f * StageTestAimDrag.Length() || !actorStill
+                    || MathF.Abs(cameraYaw) > StageTestAngleTolerance || MathF.Abs(cameraPitch) > StageTestAngleTolerance || MathF.Abs(zoom) > 0.01f)
+                    return $"A middle drag must move the character with the cursor and change nothing else ({aimed}).";
+                Trace("test.stage.aim", true, $"Middle drag moved the character with the cursor ({aimed}).");
+                return null;
+
             default:
                 var expectedDistance = StageInput.Zoom(before.Camera.Distance, -1f, before.Camera.MinimumDistance, before.Camera.MaximumDistance);
+                // The pitch may move a little: the zoom holds the camera's elevation seen from the face.
                 if (MathF.Abs(after.Camera.Distance - expectedDistance) > 0.01f || zoom <= 0f || !actorStill
-                    || MathF.Abs(cameraYaw) > StageTestAngleTolerance || MathF.Abs(cameraPitch) > StageTestAngleTolerance)
-                    return $"One wheel notch back must zoom out to {expectedDistance:0.00} and change nothing else ({measured}).";
+                    || MathF.Abs(cameraYaw) > StageTestAngleTolerance)
+                    return $"One wheel notch back must zoom out to {expectedDistance:0.00} and leave the actor and the camera's direction alone ({measured}).";
                 Trace("test.stage.zoom", true, $"The wheel zoomed out one step ({measured}).");
                 return null;
         }

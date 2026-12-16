@@ -3,16 +3,18 @@ using System.Numerics;
 namespace Sorcha;
 
 // Turns mouse input on the stage (the game view behind the panels) into camera and actor changes: left drag orbits
-// the camera, right drag turns the character, the wheel zooms. In both drags the side of the character nearest the
+// the camera, right drag turns the character, the wheel zooms (a middle drag moves the aim, BrioPreview.MoveAim). In
+// both drags the side of the character nearest the
 // camera follows the cursor, as with FFXIV's own camera drag on default settings. SorchaWindow.Stage.cs reads the
 // mouse and BrioPreview.Camera.cs applies the results; /sorcha test stage checks the directions in the game.
 internal static class StageInput
 {
     // A drag across the whole viewport is one and a half turns; the stage between the panels is about half of it.
     private const float TurnsPerViewportWidth = 1.5f;
-    // One wheel notch moves the camera by this share of its distance, and never less than MinimumZoomStep.
+    // One wheel notch moves the camera by this share of its distance, and never less than MinimumZoomStep, which is
+    // small enough for the last steps of a face close-up.
     private const float ZoomStepShare = 0.12f;
-    private const float MinimumZoomStep = 0.2f;
+    private const float MinimumZoomStep = 0.05f;
 
     public static float RadiansPerPixel(float viewportWidth)
         => viewportWidth > 0f && float.IsFinite(viewportWidth) ? TurnsPerViewportWidth * MathF.Tau / viewportWidth : 0f;
@@ -86,7 +88,7 @@ internal static class StageInput
 
         if (Zoom(5f, 1f, 1.5f, 20f) >= 5f || Zoom(5f, -1f, 1.5f, 20f) <= 5f
             || Zoom(1.5f, 3f, 1.5f, 20f) != 1.5f || Zoom(19.9f, -3f, 1.5f, 20f) != 20f
-            || MathF.Abs(Zoom(1f, -1f, 0f, 20f) - (1f + MinimumZoomStep)) > 0.0001f || Zoom(5f, float.NaN, 1.5f, 20f) != 5f)
+            || MathF.Abs(Zoom(0.2f, -1f, 0f, 20f) - (0.2f + MinimumZoomStep)) > 0.0001f || Zoom(5f, float.NaN, 1.5f, 20f) != 5f)
             throw new InvalidOperationException("Wheel zoom is wrong.");
 
         // From high above (elevation 0.9 at pitch -0.8) to slightly above (0.1): the pitch grows, so the camera sinks.

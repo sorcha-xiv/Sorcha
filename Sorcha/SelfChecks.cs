@@ -57,6 +57,7 @@ internal static class SelfChecks
         OnlineCatalog.SelfCheck();
         BodyMods.SelfCheck();
         BodyFit.SelfCheck();
+        BareBodyFiles.SelfCheck();
         XmaSearch.SelfCheck();
         XmaAccount.SelfCheck();
         XmaSignInRules.SelfCheck();

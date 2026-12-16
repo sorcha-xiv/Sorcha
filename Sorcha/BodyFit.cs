@@ -136,10 +136,17 @@ internal static class BodyFit
         }
     }
 
-    // The size of the character's body mod to refit onto: the listed size whose option its settings choose, else the only
-    // size listed, else null.
-    public static Size? TargetSize(IReadOnlyList<Size> sizes, IReadOnlyDictionary<string, List<string>> chosen)
-        => sizes.FirstOrDefault(size => chosen.TryGetValue(size.Group, out var options) && options.Contains(size.Name, StringComparer.Ordinal))
+    // The slot whose sizes a garment is refitted onto: Proteus (refit API 1.6) keeps a shoe's foot and a glove's hand as
+    // made and refits only the leg or arm they reach, so a shoe takes a legs size and a glove a chest size, whose arms
+    // they are.
+    public static string SizeSlot(string slot) => slot switch { "_sho" => "_dwn", "_glv" => "_top", _ => slot };
+
+    // The size of the character's body mod to refit onto: the listed size whose file its chosen options put on the bare
+    // body (bare, BareBodyFiles), since that is the body the character shows without clothes; else the listed size whose
+    // option its settings choose; else the only size listed; else null.
+    public static Size? TargetSize(IReadOnlyList<Size> sizes, IReadOnlyDictionary<string, List<string>> chosen, IReadOnlySet<string> bare)
+        => sizes.FirstOrDefault(size => bare.Contains(BareBodyFiles.Normal(size.Rel)))
+            ?? sizes.FirstOrDefault(size => chosen.TryGetValue(size.Group, out var options) && options.Contains(size.Name, StringComparer.Ordinal))
             ?? (sizes.Count == 1 ? sizes[0] : null);
 
     // "[Veil] Mentally Unstable (Rue+ M on RueXB+ Small)": each variant of the original and each size gets its own fit, so
@@ -311,11 +318,18 @@ internal static class BodyFit
             || SizeHint("RUE+", ["RueXB+ M", "YAB M"]) is not null || SizeHint("YAB", ["Rue+ M, YAB L"]) != "L")
             throw new InvalidOperationException("A fit's size hint must be the size word right after the source body's name.");
 
-        Size[] sizes = [new("chest/small.mdl", "Chest", "Small"), new("chest/exqb.mdl", "Chest", "EXQB")];
-        if (TargetSize(sizes, new Dictionary<string, List<string>> { ["Chest"] = ["EXQB"] }) != sizes[1]
-            || TargetSize(sizes, new Dictionary<string, List<string>> { ["Legs"] = ["Gen A"] }) is not null
-            || TargetSize(sizes[..1], new Dictionary<string, List<string>>()) != sizes[0] || TargetSize([], new Dictionary<string, List<string>>()) is not null)
+        Size[] sizes = [new("chest/small.mdl", "Chest", "Small"), new("Chest\\EXQB.mdl", "Chest", "EXQB")];
+        var noBare = new HashSet<string>();
+        if (TargetSize(sizes, new Dictionary<string, List<string>> { ["Chest"] = ["EXQB"] }, noBare) != sizes[1]
+            || TargetSize(sizes, new Dictionary<string, List<string>> { ["Legs"] = ["Gen A"] }, noBare) is not null
+            || TargetSize(sizes[..1], new Dictionary<string, List<string>>(), noBare) != sizes[0] || TargetSize([], new Dictionary<string, List<string>>(), noBare) is not null)
             throw new InvalidOperationException("A fit must go onto the size the body mod's settings choose.");
+        if (SizeSlot("_sho") != "_dwn" || SizeSlot("_glv") != "_top" || SizeSlot("_top") != "_top" || SizeSlot("_dwn") != "_dwn")
+            throw new InvalidOperationException("A shoe must be sized by its legs and a glove by its arms.");
+        // RueXB+ with Small for the smallclothes and EXQB for the Emperor's New Clothes: the bare body's choice wins.
+        if (TargetSize(sizes, new Dictionary<string, List<string>> { ["Chest"] = ["Small"] }, new HashSet<string> { "chest/exqb.mdl" }) != sizes[1]
+            || TargetSize(sizes, new Dictionary<string, List<string>> { ["Chest"] = ["Small"] }, new HashSet<string> { "legs/a.mdl" }) != sizes[0])
+            throw new InvalidOperationException("A fit must go onto the bare body's size first, then the smallclothes'.");
         if (MadeByOlderProteus(Stamp((1, 4)), (1, 4)) || MadeByOlderProteus(Stamp((1, 5)), (1, 4)) || MadeByOlderProteus(Stamp((2, 0)), (1, 4))
             || !MadeByOlderProteus(Stamp((1, 3)), (1, 4)) || !MadeByOlderProteus(Stamp((0, 9)), (1, 4)) || !MadeByOlderProteus("1.0", (1, 4))
             || !MadeByOlderProteus(string.Empty, (1, 4)))

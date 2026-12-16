@@ -2,33 +2,59 @@ using System.Numerics;
 
 namespace Sorcha;
 
-// Full-body framing that fits the character instead of a fixed zoom, so a tall Au Ra and a Lalafell are framed the same
-// way (a fixed MinDistance + 4.8 leaves a tall Au Ra at under half the screen height).
-// The GPose camera looks at the upper body and its tilt cannot aim lower (BrioPreview.MinimumVerticalFraming), so the
-// feet reach the bottom edge first: the zoom puts them at FeetScreenFraction, which makes the character as large as it
-// can be with the feet in view. The character's rendered bounds are not used: their top can project at the neck of a
-// tall Au Ra and their bottom 0.18 m under the floor, so fitting them cuts the feet off.
-// The actor's ground position projects where the feet are drawn.
-// Zooming moves the camera along its view, so the feet's distance below the look-at point on screen is inversely
-// proportional to the feet's depth (their distance from the camera along the view), and one measurement at any
-// distance gives the distance for the wanted place. That depth equals the look-at point's only when the camera is
-// level with the body: from below the feet are nearer, from above farther, and using the look-at point's distance
-// zooms far out from a low face close-up (feet at 71% instead of 92%). The zoom value itself is offset from the real
-// distance by the game, so the zoom only moves by the change in depth.
+// What the camera shows of the character in a framing, and how far it stands for it, so a Lalafell, a tall Au Ra and
+// a seated pose are framed alike. A framing is a vertical span of the character in the world (bottom to top) that
+// fills a share of the screen height, aimed at its middle. BrioPreview.Subject.cs measures the ground position and
+// the head bone where the current pose puts it.
+// The GPose camera orbits a look-at point the game picks (around the upper body, wherever the character's head is)
+// and no field moves it without a hook, so the view is aimed at the span's middle with the camera's pan instead
+// (BrioPreview.Pan.cs) and the zoom only sets the span's size.
+// A span of height h seen from depth d (its distance from the camera along the view) fills h / (2 d tan(half the
+// vertical field of view)) of the screen height. Zooming moves the camera along its view, so the depth changes by as
+// much as the zoom; the zoom value is offset from the real distance by the game, so it moves by the change in depth.
 internal static class CameraFit
 {
-    // Where the feet land, as a fraction of the screen height from the top; the rest is a margin under the shoes.
-    public const float FeetScreenFraction = 0.92f;
+    // The top of the skull above the head bone (j_kao, level with the ears) at skeleton scale 1.
+    private const float HeadTopAboveHeadBone = 0.13f;
+    // The face close-up: the head bone in the middle, chin and crown inside, about half a meter of the screen height at
+    // skeleton scale 1 (the game's own GPose limit of 1.5 m showed over a meter).
+    private const float FaceHalfSpan = 0.16f;
+    public const float FaceScreenShare = 0.6f;
+    // The upper body: from the waist (this share of the way from the ground to the crown) to the crown.
+    private const float UpperBodyFrom = 0.45f;
+    private const float UpperBodyScreenShare = 0.8f;
+    // The full body: soles to crown with 8% of the screen height left above and below.
+    public const float FullBodyScreenShare = 0.84f;
 
-    // The camera zoom at which a span on screen measured as current (its far end seen at depth along the view, at
-    // zoom) becomes wanted; null for unusable input.
-    public static float? ZoomFor(float zoom, float depth, float current, float wanted)
+    // The span a framing shows: the point to aim at (the span's middle), its height in meters and the share of the
+    // screen height it fills; null for a framing that keeps the game's aim (the mount) or for unusable measurements.
+    // ground is the actor's ground position, head its head bone in the world, scale its skeleton's scale.
+    public static CameraSubject? SubjectFor(CameraFrame frame, Vector3 ground, Vector3 head, float scale)
     {
-        if (!(depth > 0f) || !(current > 0f) || !(wanted > 0f)
-            || !float.IsFinite(zoom) || !float.IsFinite(depth) || !float.IsFinite(current))
+        if (!IsFinite(ground) || !IsFinite(head) || !(scale > 0f) || !float.IsFinite(scale) || !(head.Y > ground.Y))
             return null;
-        return zoom + depth * (current / wanted - 1f);
+        var crown = head.Y + HeadTopAboveHeadBone * scale;
+        return frame switch
+        {
+            CameraFrame.Face => new CameraSubject(head, 2f * FaceHalfSpan * scale, FaceScreenShare),
+            CameraFrame.UpperBody => Span(ground, ground.Y + UpperBodyFrom * (crown - ground.Y), crown, UpperBodyScreenShare),
+            CameraFrame.FullBody => Span(ground, ground.Y, crown, FullBodyScreenShare),
+            _ => null,
+        };
     }
+
+    private static CameraSubject Span(Vector3 ground, float bottom, float top, float share)
+        => new(ground with { Y = (bottom + top) / 2f }, top - bottom, share);
+
+    // The depth from which a span of height fills screenShare of the screen height; null for unusable input.
+    public static float? DepthFor(float height, float screenShare, float halfFieldTangent)
+        => height > 0f && screenShare > 0f && halfFieldTangent > 0f && float.IsFinite(height) && float.IsFinite(halfFieldTangent)
+            ? height / (2f * screenShare * halfFieldTangent)
+            : null;
+
+    // The zoom that brings a point now at depth to wantedDepth.
+    public static float? ZoomFor(float zoom, float depth, float wantedDepth)
+        => depth > 0f && float.IsFinite(zoom) && float.IsFinite(depth) && float.IsFinite(wantedDepth) ? zoom + wantedDepth - depth : null;
 
     // How far point lies in front of a camera at position that looks at lookAt, measured along the view; zero or less
     // when it is beside or behind the camera, or when the camera has no direction.
@@ -39,20 +65,48 @@ internal static class CameraFit
         return length > 0f && float.IsFinite(length) ? Vector3.Dot(point - position, view / length) : 0f;
     }
 
+    // The camera's angle above the horizon seen from point (radians, positive above it).
+    public static float Elevation(Vector3 camera, Vector3 point)
+    {
+        var offset = camera - point;
+        return MathF.Atan2(offset.Y, MathF.Sqrt(offset.X * offset.X + offset.Z * offset.Z));
+    }
+
+    private static bool IsFinite(Vector3 value) => float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z);
+
 #if DEBUG
     public static void SelfCheck()
     {
-        if (ZoomFor(4f, 6f, 0.5f, 0.5f) is not { } same || MathF.Abs(same - 4f) > 0.0001f)
-            throw new InvalidOperationException("A span already at its size must keep its zoom.");
-        // Seen from 2 at zoom 1 the span is twice too long, so the real distance must double to 4: zoom 3, not 2.
-        if (ZoomFor(1f, 2f, 1f, 0.5f) is not { } farther || MathF.Abs(farther - 3f) > 0.0001f)
-            throw new InvalidOperationException("Zooming out must move the camera by the change in real distance.");
-        if (ZoomFor(4f, 6f, 0.25f, 0.5f) is not { } closer || MathF.Abs(closer - 1f) > 0.0001f)
-            throw new InvalidOperationException("A span at half its size must be seen from half the real distance.");
-        if (ZoomFor(4f, 0f, 0.5f, 0.5f) is not null || ZoomFor(4f, 6f, float.NaN, 0.5f) is not null
-            || ZoomFor(4f, 6f, 0.5f, 0f) is not null || ZoomFor(4f, 6f, -0.1f, 0.5f) is not null
-            || ZoomFor(float.PositiveInfinity, 6f, 0.5f, 0.5f) is not null)
-            throw new InvalidOperationException("Unusable measurements must give no zoom.");
+        const float tangent = 0.4f;
+        if (DepthFor(0.8f, 0.5f, tangent) is not { } depth || MathF.Abs(depth - 2f) > 0.0001f)
+            throw new InvalidOperationException("A span must fill its share of the screen height from the depth that sizes it.");
+        if (DepthFor(0f, 0.5f, tangent) is not null || DepthFor(0.8f, 0f, tangent) is not null || DepthFor(float.NaN, 0.5f, tangent) is not null
+            || DepthFor(0.8f, 0.5f, 0f) is not null)
+            throw new InvalidOperationException("Unusable spans must give no depth.");
+        if (ZoomFor(4f, 6f, 3f) is not { } closer || MathF.Abs(closer - 1f) > 0.0001f || ZoomFor(4f, 0f, 3f) is not null
+            || ZoomFor(float.PositiveInfinity, 6f, 3f) is not null)
+            throw new InvalidOperationException("The zoom must move by the change in depth.");
+
+        // A Hyur's head bone at 1.61 m and a Lalafell's at 0.77 m, both at skeleton scale 1.
+        var ground = new Vector3(2f, 10f, -3f);
+        var tall = ground + new Vector3(0.02f, 1.61f, 0f);
+        var small = ground + new Vector3(0f, 0.77f, 0f);
+        if (SubjectFor(CameraFrame.FullBody, ground, tall, 1f) is not { } body
+            || MathF.Abs(body.Center.Y - (ground.Y + (1.61f + HeadTopAboveHeadBone) / 2f)) > 0.0001f
+            || body.Center.X != ground.X || MathF.Abs(body.Height - (1.61f + HeadTopAboveHeadBone)) > 0.0001f)
+            throw new InvalidOperationException("The full body must span the soles to the crown, aimed at its middle above the ground position.");
+        if (SubjectFor(CameraFrame.FullBody, ground, small, 1f) is not { } smallBody
+            || !(DepthFor(smallBody.Height, smallBody.ScreenShare, tangent) < DepthFor(body.Height, body.ScreenShare, tangent))
+            || !(smallBody.Center.Y < body.Center.Y))
+            throw new InvalidOperationException("A small character must be framed nearer and aimed lower than a tall one.");
+        if (SubjectFor(CameraFrame.Face, ground, tall, 1f) is not { } face || face.Center != tall
+            || SubjectFor(CameraFrame.Face, ground, tall, 0.5f) is not { } halfFace || MathF.Abs(halfFace.Height - face.Height / 2f) > 0.0001f)
+            throw new InvalidOperationException("The face close-up must aim at the head bone and scale with the skeleton.");
+        if (SubjectFor(CameraFrame.UpperBody, ground, tall, 1f) is not { } upper || !(upper.Center.Y > body.Center.Y) || !(upper.Height < body.Height))
+            throw new InvalidOperationException("The upper body must be the top part of the full body.");
+        if (SubjectFor(CameraFrame.Mount, ground, tall, 1f) is not null || SubjectFor(CameraFrame.Face, ground, ground, 1f) is not null
+            || SubjectFor(CameraFrame.Face, ground, tall, 0f) is not null || SubjectFor(CameraFrame.Face, ground, new Vector3(float.NaN), 1f) is not null)
+            throw new InvalidOperationException("The mount and unusable measurements must have no span.");
 
         // A camera 4 m in front of a look-at point 1.5 m up, and feet on the ground below it.
         var feet = Vector3.Zero;
@@ -62,11 +116,15 @@ internal static class CameraFit
         var below = new Vector3(0f, 0.5f, 4f);
         if (Depth(below, lookAt, feet) >= Vector3.Distance(below, lookAt))
             throw new InvalidOperationException("From below, the feet must be nearer than the look-at point.");
-        var above = new Vector3(0f, 4f, 4f);
-        if (Depth(above, lookAt, feet) <= Vector3.Distance(above, lookAt))
-            throw new InvalidOperationException("From above, the feet must be farther than the look-at point.");
         if (Depth(new Vector3(0f, 1.5f, -2f), new Vector3(0f, 1.5f, -6f), feet) > 0f || Depth(lookAt, lookAt, feet) != 0f)
             throw new InvalidOperationException("Feet behind the camera, or a camera without direction, must have no depth.");
+        if (MathF.Abs(Elevation(new Vector3(0f, 2f, 1f), new Vector3(0f, 1f, 0f)) - MathF.PI / 4f) > 0.0001f
+            || Elevation(new Vector3(3f, 1f, 0f), new Vector3(0f, 1f, 0f)) != 0f)
+            throw new InvalidOperationException("The elevation is the camera's angle above the horizon seen from the point.");
     }
 #endif
 }
+
+// A framing's span (CameraFit.SubjectFor): the point the view aims at, its height in meters and the share of the
+// screen height it fills.
+internal readonly record struct CameraSubject(Vector3 Center, float Height, float ScreenShare);

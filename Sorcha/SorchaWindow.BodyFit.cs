@@ -37,8 +37,9 @@ internal sealed partial class SorchaWindow
     private sealed record BodyFitBodies(string SourceFolder, string TargetFolder, Dictionary<string, List<string>> TargetChosen);
 
     // PackPath is null when a fit by that name was already installed at the start. Refits: Proteus's message for each
-    // model, which names the sizes it went from and onto.
-    private sealed record BodyFitOutcome(string ModName, string? PackPath, int Models, string[] Refits);
+    // model, which names the sizes it went from and onto; Skipped: why each model left as it is was not refitted (a plain
+    // shoe that reaches no legs, a reading Proteus could not settle), while the rest are fitted.
+    private sealed record BodyFitOutcome(string ModName, string? PackPath, int Models, string[] Refits, string[] Skipped);
 
     private sealed class BodyFitJob(ModChoice source, Task<BodyFitOutcome> work, CancellationTokenSource cancellation)
     {
@@ -177,30 +178,33 @@ internal sealed partial class SorchaWindow
         Trace("fit.start", true, $"Refitting {garments.Length} model(s) made on {plan.SourceBody} onto {plan.Body}.");
     }
 
-    // Off the framework thread: each garment's size (and a top's legs size), then one refit after another, then the pack.
-    // The size the mod names for its source body goes along as a hint (BodyFit.SizeHint), its description read here.
+    // Off the framework thread: each garment's size (and a top's legs size), the bare body's first (BareBodyFiles, its
+    // meta.json read here), then one refit after another, then the pack. The size the mod names for its source body goes
+    // along as a hint (BodyFit.SizeHint), its description read here too.
     // installed leaves out the outdated fits this one replaces; stamp is the fit's mod version (BodyFit.Stamp).
     private async Task<BodyFitOutcome> RefitAsync(string modName, string? modFolder, BodyFitPlan plan, BodyFitBodies bodies, BodyFit.Garment[] garments,
         IReadOnlySet<string> installed, string stamp, string folder, CancellationToken cancellation)
     {
         var sized = new List<(BodyFit.Garment Garment, BodyFit.Size Size, BodyFit.Size? Legs)>();
+        var bare = BareBodyFiles.Read(bodies.TargetFolder, bodies.TargetChosen);
         foreach (var garment in garments)
         {
             cancellation.ThrowIfCancellationRequested();
-            if (BodyFit.TargetSize(proteusRefit.Sizes(bodies.TargetFolder, garment.Slot, garment.Race), bodies.TargetChosen) is not { } size)
+            if (BodyFit.TargetSize(proteusRefit.Sizes(bodies.TargetFolder, BodyFit.SizeSlot(garment.Slot), garment.Race), bodies.TargetChosen, bare) is not { } size)
                 continue;
-            var hips = garment.Slot == "_top" ? BodyFit.TargetSize(proteusRefit.Sizes(bodies.TargetFolder, "_dwn", garment.Race), bodies.TargetChosen) : null;
+            var hips = garment.Slot == "_top" ? BodyFit.TargetSize(proteusRefit.Sizes(bodies.TargetFolder, "_dwn", garment.Race), bodies.TargetChosen, bare) : null;
             sized.Add((garment, size, hips));
         }
         if (sized.Count == 0)
             throw new InvalidDataException($"Proteus finds no size of {plan.Body} for these clothes. Choose your body's size in Penumbra.");
         var name = BodyFit.ModName(modName, plan.From, plan.Body, sized.SelectMany(entry => entry.Legs is { } hips ? [entry.Size.Name, hips.Name] : new[] { entry.Size.Name }));
         if (installed.Contains(name))
-            return new(name, null, 0, []);
+            return new(name, null, 0, [], []);
 
         var hint = BodyFit.SizeHint(plan.SourceBody, [plan.From, modName, modFolder is null ? null : BodyFit.Description(modFolder)]);
         var models = new List<(string GamePath, byte[] Model)>();
         var refits = new List<string>();
+        var skipped = new List<string>();
         var refusal = string.Empty;
         foreach (var (garment, size, hips) in sized)
         {
@@ -210,6 +214,7 @@ internal sealed partial class SorchaWindow
             if (job == 0)
             {
                 refusal = message;
+                skipped.Add($"{garment.Slot}: {message}");
                 continue;
             }
             var started = Stopwatch.GetTimestamp();
@@ -235,6 +240,7 @@ internal sealed partial class SorchaWindow
                 if (!ProteusRefit.IsWaiting(state))
                 {
                     refusal = detail;
+                    skipped.Add($"{garment.Slot}: {detail}");
                     break;
                 }
                 if (Stopwatch.GetElapsedTime(started) > BodyFitRefitLimit)
@@ -252,7 +258,7 @@ internal sealed partial class SorchaWindow
         var pack = Path.Combine(folder, $"{Guid.NewGuid():N}.pmp");
         BodyFit.WritePack(pack, name, $"Made by Sorcha with Proteus from {modName} ({plan.From}) for {plan.Body}, for your own use. "
             + "Its author's permissions and the Proteus Licence's content rules apply; do not share it.", stamp, models);
-        return new(name, pack, models.Count, [.. refits]);
+        return new(name, pack, models.Count, [.. refits], [.. skipped]);
     }
 
     private static void DeleteOldFitPacks(string folder)
@@ -348,6 +354,8 @@ internal sealed partial class SorchaWindow
         current.InstallStarted = Stopwatch.GetTimestamp();
         foreach (var refit in outcome.Refits)
             Trace("fit.refit", true, refit);
+        foreach (var skip in outcome.Skipped)
+            Trace("fit.refit", false, $"{skip} It shows as made.");
         Trace("fit.install", true, $"{outcome.Models} model(s) refitted; Penumbra queued the fit.");
     }
 

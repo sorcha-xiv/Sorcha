@@ -290,9 +290,10 @@ internal sealed partial class SorchaWindow
                     || MathF.Abs(StageInput.WrapAngle(cameraAfter.Yaw - cameraBefore.Yaw)) > 0.001f
                     || MathF.Abs(cameraAfter.Pitch - cameraBefore.Pitch) > 0.001f
                     || MathF.Abs(cameraAfter.Distance - cameraBefore.Distance) > 0.01f
-                    || !(MathF.Abs(cameraAfter.Pan - cameraBefore.Pan) <= 0.001f))
+                    || !(MathF.Abs(cameraAfter.Pan.X - cameraBefore.Pan.X) <= 0.001f)
+                    || !(MathF.Abs(cameraAfter.Pan.Y - cameraBefore.Pan.Y) <= 0.001f))
                 {
-                    FailPoseTest($"Exit did not give the GPose camera back as the player had it (pan {poseTestCamera?.Pan ?? float.NaN:0.000} before, {brio.ReadCamera()?.Pan ?? float.NaN:0.000} after).");
+                    FailPoseTest($"Exit did not give the GPose camera back as the player had it (pan {poseTestCamera?.Pan.ToString("0.000", null) ?? "unread"} before, {brio.ReadCamera()?.Pan.ToString("0.000", null) ?? "unread"} after).");
                     return;
                 }
 

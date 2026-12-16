@@ -478,7 +478,7 @@ internal sealed partial class SorchaWindow
     {
         keys.TakeFrame();
         EscapePressed = keys.EscapePressed;
-        stageCenterX = null;
+        stageCenter = null;
         if (!isOpen)
         {
             NoteView(StudioView.Closed);
@@ -548,7 +548,7 @@ internal sealed partial class SorchaWindow
         }
 
         NoteView(StudioView.Studio);
-        stageCenterX = StageCenter(layout, viewport);
+        stageCenter = StageCenter(layout, viewport);
         DrawStage(viewport);
         audit.Lap("stage");
         PushTheme(scale);

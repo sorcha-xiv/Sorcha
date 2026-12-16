@@ -547,8 +547,8 @@ internal sealed partial class SorchaWindow
     }
 
     // A modpack holding every body's model as options of one group starts on one body's, which on another body mod shows
-    // the wrong model: each single-choice group starting on another body mod's option starts on the character's instead
-    // (BodyMods.FittingOption). The character's gender decides, not the online gender filter the player may change.
+    // the wrong model: each single-choice group starting on another body's option, or on a plain option beside its
+    // variant for the character's body, starts on the character's instead (BodyMods.FittingOption). The character's gender decides, not the online gender filter the player may change.
     private void StartOnCharacterBody()
     {
         foreach (var group in modOptionGroups)

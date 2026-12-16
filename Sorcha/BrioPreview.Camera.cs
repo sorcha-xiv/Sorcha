@@ -1,4 +1,6 @@
 using System.Numerics;
+using Dalamud.Interface.Utility;
+using GameCamera = FFXIVClientStructs.FFXIV.Client.Game.Camera;
 
 namespace Sorcha;
 
@@ -11,8 +13,8 @@ internal enum CameraFrame
 }
 
 // One reading of the GPose camera: its orbit angles, zoom and their limits as the game stores them, where the camera
-// actually stands relative to the point it looks at (compass azimuth and elevation above the horizon), and its sideways
-// pan (BrioPreview.Pan.cs; NaN when the field does not hold an angle).
+// actually stands relative to the point it looks at (compass azimuth and elevation above the horizon), and its pan
+// (BrioPreview.Pan.cs; NaN when the field does not hold a pair of angles).
 internal readonly record struct CameraReading(
     float Yaw,
     float Pitch,
@@ -23,60 +25,74 @@ internal readonly record struct CameraReading(
     float MaximumDistance,
     float Azimuth,
     float Elevation,
-    float Pan);
+    Vector2 Pan);
 
-// The studio's use of FFXIV's GPose camera: category framing, the stage's orbit and zoom, and giving the camera
-// back as it was (BrioPreview.Pan.cs keeps the character in the stage's free space). It writes the active camera's
+// The studio's use of FFXIV's GPose camera: category framing (CameraFit), the stage's orbit and zoom, and giving the
+// camera back as it was (BrioPreview.Pan.cs aims the view at the framed character). It writes the active camera's
 // fields; there are no hooks.
 internal sealed partial class BrioPreview
 {
     private float? originalCameraDistance;
     private float originalCameraInterpDistance;
     private float originalCameraSavedDistance;
-    private float originalCameraTilt;
+    private float originalCameraMinimumDistance;
     private float originalCameraYaw;
     private float originalCameraPitch;
 
-    // The camera tilt range Frame stays within (FFXIV refreshes TiltOffset each frame; its setter clamps further).
-    private const float MinimumVerticalFraming = -0.08f;
-    private const float MaximumVerticalFraming = 0.21f;
+    // The closest the studio lets the camera come to the point it orbits, for face close-ups: the game's GPose limit
+    // (1.5) stops short of the face, so the studio lowers the limit as Brio's unlocked camera does, and Exit puts the
+    // game's back. At 0.4 the face fills the screen height; nearer, the look-at point (well below the face) needs
+    // more pan than MaximumPan to keep the face in view.
+    private const float ClosestDistance = 0.4f;
 
     // Category changes reframe the camera. Writing the new zoom at once would cut from a face close-up to the full body
     // in a single frame, so Frame only sets a target and AdvanceCameraGlide eases there over a quarter second. At open
     // this runs during the black hold (ActorSettleFrames is longer). The wheel zooms through the same glide.
     private const int CameraGlideFrames = 15;
-    // The full-body fit is measured with the tilt the camera has before the glide, and the face close-up tilts it more
-    // and orbits closer to a point above the look-at point, so from Head the fit lands short (feet at 77 to 82% instead
-    // of 92%). The finished glide is therefore measured again with its final tilt and, when the feet miss by more than
-    // this share of the screen height, corrected once by a short glide.
-    private const float FullBodyCorrectionThreshold = 0.015f;
-    private const int FullBodyCorrectionFrames = 8;
+    // A fit is measured from where the camera stands before its glide, and the glide's pitch and the pan's aim move the
+    // span's depth a little, so the finished glide is measured again and, when its zoom misses by more than this share,
+    // corrected once by a short glide.
+    private const float FitCorrectionShare = 0.03f;
+    private const int FitCorrectionFrames = 8;
+    // The share of the elevation a wheel zoom has drifted that each of its glide's frames takes back (HoldElevation).
+    private const float ElevationHoldRate = 0.5f;
 
-    // The camera's elevation above the horizon (seen from the look-at point) that opening the studio and reset view glide
-    // to: just above eye level for the face, a little higher for the body, as in the character creator. Otherwise the
-    // studio keeps the game camera's pitch, and a camera that starts high looks down on the top of the head. Choosing a
-    // part keeps the player's own angle.
+    // The camera's elevation above the horizon (seen from the framed span's middle) that opening the studio and reset
+    // view glide to: just above eye level for the face, a little higher for the body, as in the character creator.
+    // Otherwise the studio keeps the game camera's pitch, and a camera that starts high looks down on the top of the
+    // head. Choosing a part keeps the player's own angle.
     private static float LevelElevation(CameraFrame frame) => frame switch
     {
         CameraFrame.Face => 0.05f,
         CameraFrame.UpperBody => 0.10f,
         _ => 0.15f,
     };
+
+    // The zoom of a framing without a span to fit: the mount, whose rider's head says little about the mount beneath,
+    // and the few frames of a redraw, when the actor has no model to measure.
+    private static float FallbackDistance(CameraFrame frame) => frame switch
+    {
+        CameraFrame.Face => 0.9f,
+        CameraFrame.UpperBody => 2.2f,
+        CameraFrame.Mount => 10.5f,
+        _ => 4.5f,
+    };
+
     private CameraGlide? cameraGlide;
     // The framing the camera was last glided to. Choosing a part with the same framing leaves the camera where it is:
-    // each full-body glide measures the feet afresh and lands a little differently (zoom 4.58, 4.63, then 4.38 for three
-    // parts), so the character would shift on every click. It also keeps the player's own zoom between such parts.
-    // Reset view and opening the studio (level) always reframe.
+    // each glide measures the character afresh and lands a little differently, so the character would shift on every
+    // click. It also keeps the player's own zoom and middle-drag aim between such parts. Reset view and opening the
+    // studio (level) always reframe.
     private CameraFrame? framed;
-    // Frames until a finished full-body glide is measured, for its correction or the [Camera] log line; the view
-    // matrices that WorldToScreen uses are the last rendered frame's, so the measurement waits for the final zoom to be
-    // drawn. Any new glide or orbit cancels it.
-    private int fullBodyCheckFrames;
-    private CameraGlide? fullBodyCheckGlide;
-    // Frames until a finished leveling glide is measured against levelTarget, like the full-body fit once the final
-    // pitch has been drawn. The same glide changes zoom and tilt, which move the elevation too (the face close-up can
-    // land at 0.22 for a 0.05 target), so a miss beyond LevelTolerance is corrected once by a short glide of the pitch
-    // alone, which moves the elevation by about as much. Then a [Camera] line logs the angle reached.
+    // Frames until a finished fitting glide is measured, for its correction or the [Camera] log line; the view matrices
+    // that WorldToScreen uses are the last rendered frame's, so the measurement waits for the final zoom to be drawn.
+    // Any new glide or orbit cancels it.
+    private int fitCheckFrames;
+    private CameraGlide? fitCheckGlide;
+    // Frames until a finished leveling glide is measured against levelTarget, like the fit once the final pitch has
+    // been drawn. The same glide changes the zoom, which moves the elevation too when the span's middle is not the
+    // look-at point, so a miss beyond LevelTolerance is corrected once by a short glide of the pitch alone, which moves
+    // the elevation by about as much. Then a [Camera] line logs the angle reached.
     private const float LevelTolerance = 0.03f;
     private int levelCheckFrames;
     private float levelTarget;
@@ -84,16 +100,24 @@ internal sealed partial class BrioPreview
     private bool levelFits;
     private bool levelCorrected;
 
-    // Fits: the glide ends on a full-body framing, which is measured and, unless Corrects (it is the correction
-    // already), corrected. Pitch, when set, glides Camera.DirV too (the game has no interpolated pitch to write); an
-    // orbit releases it, so the glide never fights the player's drag.
+    // Fits: the glide ends on a fitted span, which is measured and, unless Corrects (it is the correction already),
+    // corrected. Pitch, when set, glides Camera.DirV too (the game has no interpolated pitch to write). HoldElevation,
+    // when set, keeps the camera at that elevation seen from the framed span's middle instead: the wheel zooms toward
+    // the game's look-at point, which sits below the face, so a close-up would otherwise sink under the chin and look
+    // up at it. An orbit releases both, so the glide never fights the player's drag.
     private sealed class CameraGlide(
-        float fromDistance, float toDistance, float fromTilt, float toTilt, bool fits = false, bool corrects = false, int frames = CameraGlideFrames,
-        (float From, float To)? pitch = null)
+        float fromDistance, float toDistance, bool fits = false, bool corrects = false, int frames = CameraGlideFrames,
+        (float From, float To)? pitch = null, float? holdElevation = null)
     {
         public (float From, float To)? Pitch { get; private set; } = pitch;
 
-        public void ReleasePitch() => Pitch = null;
+        public float? HoldElevation { get; private set; } = holdElevation;
+
+        public void ReleasePitch()
+        {
+            Pitch = null;
+            HoldElevation = null;
+        }
 
         public bool Fits => fits;
 
@@ -105,38 +129,36 @@ internal sealed partial class BrioPreview
 
         public float ToDistance => toDistance;
 
-        public float ToTilt => toTilt;
-
-        public (float Distance, float Tilt, float? Pitch) At(float progress)
+        public (float Distance, float? Pitch) At(float progress)
         {
             var eased = progress * progress * (3f - 2f * progress);
-            return (fromDistance + (toDistance - fromDistance) * eased, fromTilt + (toTilt - fromTilt) * eased,
+            return (fromDistance + (toDistance - fromDistance) * eased,
                 Pitch is { } angles ? angles.From + (angles.To - angles.From) * eased : null);
         }
     }
 
-    // True until a full-body glide has also been measured, since that measurement may start its correction.
-    public bool IsCameraGliding => cameraGlide is not null || fullBodyCheckGlide is not null || levelCheckFrames > 0;
+    // True until a fitting glide has also been measured, since that measurement may start its correction.
+    public bool IsCameraGliding => cameraGlide is not null || fitCheckGlide is not null || levelCheckFrames > 0;
 
     private void StartGlide(CameraGlide? glide)
     {
         cameraGlide = glide;
-        fullBodyCheckFrames = 0;
-        fullBodyCheckGlide = null;
+        fitCheckFrames = 0;
+        fitCheckGlide = null;
         levelCheckFrames = 0;
     }
 
     // Called every frame while the studio is open.
     public unsafe void AdvanceCameraGlide()
     {
-        // Before the full-body check: a pitch correction ends on its own full-body check (levelFits).
+        // Before the fit check: a pitch correction ends on its own fit check (levelFits).
         if (levelCheckFrames > 0 && --levelCheckFrames == 0)
             CheckLevel();
-        if (fullBodyCheckFrames > 0 && --fullBodyCheckFrames == 0 && fullBodyCheckGlide is { } finished)
+        if (fitCheckFrames > 0 && --fitCheckFrames == 0 && fitCheckGlide is { } finished)
         {
-            fullBodyCheckGlide = null;
-            if (finished.Corrects || !CorrectFullBody(finished.ToTilt))
-                LogFullBodyFit();
+            fitCheckGlide = null;
+            if (finished.Corrects || !CorrectFit())
+                LogFit();
         }
         if (cameraGlide is not { } glide)
             return;
@@ -147,14 +169,14 @@ internal sealed partial class BrioPreview
             return;
         }
         glide.Frame++;
-        var (distance, tilt, pitch) = glide.At(Math.Min(1f, glide.Frame / (float)glide.Frames));
+        var (distance, pitch) = glide.At(Math.Min(1f, glide.Frame / (float)glide.Frames));
         camera->Distance = distance;
         camera->InterpDistance = distance;
         camera->SavedDistance = distance;
-        // FFXIV refreshes this field each frame. Use its setter.
-        camera->SetTiltOffset(tilt);
         if (pitch is { } angle)
             camera->DirV = angle;
+        else if (glide.HoldElevation is { } hold && SubjectElevation(camera->SceneCamera.Position) is { } elevation)
+            camera->DirV = StageInput.LevelPitch(camera->DirV, hold + ElevationHoldRate * (elevation - hold), hold, camera->DirVMin, camera->DirVMax);
         if (glide.Frame < glide.Frames)
             return;
         StartGlide(null);
@@ -162,42 +184,42 @@ internal sealed partial class BrioPreview
             levelCheckFrames = 2;
         if (glide.Fits)
         {
-            fullBodyCheckFrames = 2;
-            fullBodyCheckGlide = glide;
+            fitCheckFrames = 2;
+            fitCheckGlide = glide;
         }
     }
 
     private unsafe void CheckLevel()
     {
         var camera = GetActiveCamera();
-        if (camera == null || !IsActive || !IsGPosing || ReadCamera() is not { } reading)
+        if (camera == null || !IsActive || !IsGPosing || LevelingElevation(camera) is not { } elevation)
             return;
-        if (!levelCorrected && MathF.Abs(reading.Elevation - levelTarget) > LevelTolerance)
+        if (!levelCorrected && MathF.Abs(elevation - levelTarget) > LevelTolerance)
         {
             levelCorrected = true;
-            var pitch = StageInput.LevelPitch(camera->DirV, reading.Elevation, levelTarget, camera->DirVMin, camera->DirVMax);
-            StartGlide(new CameraGlide(camera->Distance, camera->Distance, camera->TiltOffset, camera->TiltOffset, levelFits,
-                frames: FullBodyCorrectionFrames, pitch: (camera->DirV, pitch)));
+            var pitch = StageInput.LevelPitch(camera->DirV, elevation, levelTarget, camera->DirVMin, camera->DirVMax);
+            StartGlide(new CameraGlide(camera->Distance, camera->Distance, levelFits, frames: FitCorrectionFrames, pitch: (camera->DirV, pitch)));
             return;
         }
         log.Information("[Camera] Leveled from elevation {Start:0.00} to {Elevation:0.00} (target {Target:0.00}{Corrected}).",
-            levelStart, reading.Elevation, levelTarget, levelCorrected ? ", corrected once" : string.Empty);
+            levelStart, elevation, levelTarget, levelCorrected ? ", corrected once" : string.Empty);
     }
 
-    // Starts the one correcting glide when the finished full-body glide left the feet off their place and a reachable
-    // zoom moves them; false when no correction is needed or possible (feet not measurable, zoom at its limit).
-    private unsafe bool CorrectFullBody(float tilt)
+    // The elevation leveling aims for: seen from the framed span's middle, or from the look-at point for the mount.
+    private unsafe float? LevelingElevation(GameCamera* camera)
+        => SubjectElevation(camera->SceneCamera.Position) ?? ReadCamera()?.Elevation;
+
+    // Starts the one correcting glide when the finished glide left the span off its size and a reachable zoom fixes it;
+    // false when no correction is needed or possible (span not measurable, zoom at its limit).
+    private unsafe bool CorrectFit()
     {
         var camera = GetActiveCamera();
-        if (camera == null || !IsActive || !IsGPosing || FeetOnScreen() is not { } feet
-            || MathF.Abs(feet - CameraFit.FeetScreenFraction) <= FullBodyCorrectionThreshold
-            || FullBodyDistance(camera->Distance, camera->SceneCamera.Position, camera->SceneCamera.LookAtVector) is not { } distance)
+        if (camera == null || !IsActive || !IsGPosing || FramedSubject() is not { } subject || FitDistance(camera, subject) is not { } fit)
             return false;
-        if (camera->MaxDistance > camera->MinDistance)
-            distance = Math.Clamp(distance, camera->MinDistance, camera->MaxDistance);
-        if (MathF.Abs(distance - camera->Distance) < 0.05f)
+        var distance = ClampDistance(camera, fit);
+        if (MathF.Abs(distance - camera->Distance) <= FitCorrectionShare * camera->Distance)
             return false;
-        StartGlide(new CameraGlide(camera->Distance, distance, tilt, tilt, fits: true, corrects: true, frames: FullBodyCorrectionFrames));
+        StartGlide(new CameraGlide(camera->Distance, distance, fits: true, corrects: true, frames: FitCorrectionFrames));
         return true;
     }
 
@@ -217,91 +239,48 @@ internal sealed partial class BrioPreview
 
         CaptureCamera();
         framed = frame;
-        var distance = frame switch
-        {
-            CameraFrame.Face => camera->MinDistance,
-            CameraFrame.UpperBody => camera->MinDistance + 1.2f,
-            // The rider's feet are above the ground and give a poor fit for the mount beneath them.
-            CameraFrame.Mount => camera->MinDistance + 9f,
-            // The old fixed zoom stays for the few frames of a redraw, when the actor has no model to measure.
-            _ => FullBodyDistance(camera->Distance, camera->SceneCamera.Position, camera->SceneCamera.LookAtVector) ?? camera->MinDistance + 4.8f,
-        };
-        var fits = frame == CameraFrame.FullBody;
-        var tilt = frame switch
-        {
-            CameraFrame.Face => 0.10f,
-            _ => MinimumVerticalFraming,
-        };
-
-        if (camera->MaxDistance > camera->MinDistance)
-            distance = Math.Clamp(distance, camera->MinDistance, camera->MaxDistance);
+        aimOffset = Vector2.Zero;
+        var subject = FramedSubject();
+        var distance = ClampDistance(camera, (subject is { } span ? FitDistance(camera, span) : null) ?? FallbackDistance(frame));
         (float, float)? pitch = null;
-        if (level && ReadCamera() is { } reading)
+        if (level && LevelingElevation(camera) is { } elevation)
         {
             levelTarget = LevelElevation(frame);
-            levelStart = reading.Elevation;
-            levelFits = fits;
+            levelStart = elevation;
+            levelFits = subject is not null;
             levelCorrected = false;
-            pitch = (camera->DirV, StageInput.LevelPitch(camera->DirV, reading.Elevation, levelTarget, camera->DirVMin, camera->DirVMax));
+            pitch = (camera->DirV, StageInput.LevelPitch(camera->DirV, elevation, levelTarget, camera->DirVMin, camera->DirVMax));
         }
-        StartGlide(new CameraGlide(camera->Distance, distance, camera->TiltOffset, Math.Clamp(tilt, MinimumVerticalFraming, MaximumVerticalFraming), fits,
-            pitch: pitch));
+        StartGlide(new CameraGlide(camera->Distance, distance, subject is not null, pitch: pitch));
         return true;
     }
 
-    // The zoom that puts the character's feet at CameraFit.FeetScreenFraction of the screen height, measured from where
-    // they and the look-at point project now, or null when they cannot be measured or are not below it. The feet's
-    // depth is measured along the view, since zooming moves the camera along it: seen from below or above, the feet are
-    // nearer or farther than the look-at point, most of all from a face close-up.
-    private float? FullBodyDistance(float zoom, Vector3 cameraPosition, Vector3 lookAt)
-        => MeasureFeet(lookAt, out var feet, out var lookAtOnScreen, out var feetPosition)
-            ? CameraFit.ZoomFor(zoom, CameraFit.Depth(cameraPosition, lookAt, feetPosition), feet - lookAtOnScreen, CameraFit.FeetScreenFraction - lookAtOnScreen)
+    // The zoom at which the span fills its share of the screen height, measured from where the camera stands now; null
+    // when the span's middle is not in front of the camera.
+    private static unsafe float? FitDistance(GameCamera* camera, CameraSubject subject)
+        => CameraFit.DepthFor(subject.Height, subject.ScreenShare, HalfFieldTangent(camera)) is { } wanted
+            ? CameraFit.ZoomFor(camera->Distance, CameraFit.Depth(camera->SceneCamera.Position, camera->SceneCamera.LookAtVector, subject.Center), wanted)
             : null;
 
-    // Where the actor's ground position (the soles of its feet) and the look-at point land on screen, as fractions of
-    // the screen height from the top (feet below the bottom edge measure above 1); false when either is behind the
-    // camera.
-    private unsafe bool MeasureFeet(Vector3 lookAt, out float feet, out float lookAtOnScreen, out Vector3 feetPosition)
-    {
-        feet = lookAtOnScreen = 0f;
-        feetPosition = default;
-        var device = FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Device.Instance();
-        if (device == null || device->Height == 0 || actor is not { } target || !Exists(target))
-            return false;
-        var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)target.Address;
-        if (native == null || !gameGui.WorldToScreen(native->Position, out var feetPoint, out _)
-            || !gameGui.WorldToScreen(lookAt, out var lookAtPoint, out _))
-            return false;
-        feetPosition = native->Position;
-        // WorldToScreen adds the main viewport's position; the fractions are relative to the game's own screen.
-        var top = Dalamud.Interface.Utility.ImGuiHelpers.MainViewport.Pos.Y;
-        feet = (feetPoint.Y - top) / device->Height;
-        lookAtOnScreen = (lookAtPoint.Y - top) / device->Height;
-        return true;
-    }
+    private static unsafe float ClampDistance(GameCamera* camera, float distance)
+        => camera->MaxDistance > camera->MinDistance ? Math.Clamp(distance, camera->MinDistance, camera->MaxDistance) : distance;
 
-    // Where the actor's feet are on screen now, as a fraction of the screen height from the top (the stage test's
-    // framing check); null when they cannot be measured.
-    public unsafe float? FeetOnScreen()
+    // After each fitting glide: how much of the screen the span fills and where, from which angle and distance, so a
+    // recording or a log shows whether the fit holds.
+    private unsafe void LogFit()
     {
         var camera = GetActiveCamera();
-        return camera != null && IsActive && MeasureFeet(camera->SceneCamera.LookAtVector, out var feet, out _, out _) ? feet : null;
-    }
-
-    // After each full-body glide: where the feet landed and from which angle and distance, so a recording or a log
-    // shows whether the fit holds.
-    private unsafe void LogFullBodyFit()
-    {
-        var camera = GetActiveCamera();
-        if (camera == null || ReadCamera() is not { } reading)
+        if (camera == null || framed is not { } frame || FramedSubject() is not { } subject || ReadCamera() is not { } reading)
             return;
         var real = Vector3.Distance(camera->SceneCamera.Position, camera->SceneCamera.LookAtVector);
-        if (FeetOnScreen() is { } feet)
-            log.Information("[Camera] Full body framed with the feet at {Feet:P0} of the screen height (target {Target:P0}), elevation {Elevation:0.00}, zoom {Zoom:0.00}, {Real:0.00} m from the look-at point.",
-                feet, CameraFit.FeetScreenFraction, reading.Elevation, reading.Distance, real);
+        var elevation = SubjectElevation(camera->SceneCamera.Position) ?? float.NaN;
+        var viewport = ImGuiHelpers.MainViewport;
+        if (FramedOnScreen() is { } span && viewport.Size.Y > 0f)
+            log.Information("[Camera] {Frame} framed at {Share:P0} of the screen height (target {Target:P0}), its middle {Middle:P0} down the screen, elevation {Elevation:0.00}, zoom {Zoom:0.00}, {Real:0.00} m from the look-at point.",
+                frame, span.Bottom - span.Top, subject.ScreenShare, (span.Middle.Y - viewport.Pos.Y) / viewport.Size.Y, elevation, reading.Distance, real);
         else
-            log.Information("[Camera] Full body framed with the feet behind the camera, elevation {Elevation:0.00}, zoom {Zoom:0.00}, {Real:0.00} m from the look-at point.",
-                reading.Elevation, reading.Distance, real);
+            log.Information("[Camera] {Frame} framed with the span behind the camera, elevation {Elevation:0.00}, zoom {Zoom:0.00}, {Real:0.00} m from the look-at point.",
+                frame, elevation, reading.Distance, real);
     }
 
     // A left drag on the stage: orbits the camera around the point it looks at (StageInput.Orbit).
@@ -311,9 +290,9 @@ internal sealed partial class BrioPreview
         if (camera == null || !IsActive || !IsGPosing)
             return false;
         CaptureCamera();
-        // An orbit started right after a full-body glide keeps the zoom the player sees; no correction follows it.
-        fullBodyCheckFrames = 0;
-        fullBodyCheckGlide = null;
+        // An orbit started right after a fitting glide keeps the zoom the player sees; no correction follows it.
+        fitCheckFrames = 0;
+        fitCheckGlide = null;
         cameraGlide?.ReleasePitch();
         var (yaw, pitch) = StageInput.Orbit(camera->DirH, camera->DirV, dragPixels, viewportWidth, camera->DirVMin, camera->DirVMax);
         camera->DirH = yaw;
@@ -321,8 +300,7 @@ internal sealed partial class BrioPreview
         return true;
     }
 
-    // Wheel notches on the stage. Notches add up: each starts from where a running glide was heading, and keeps
-    // that glide's tilt target, so zooming during a category reframe does not cancel it.
+    // Wheel notches on the stage. Notches add up: each starts from where a running glide was heading.
     public unsafe bool ZoomCamera(float wheelSteps)
     {
         var camera = GetActiveCamera();
@@ -330,9 +308,11 @@ internal sealed partial class BrioPreview
             return false;
         CaptureCamera();
         var distance = StageInput.Zoom(cameraGlide?.ToDistance ?? camera->Distance, wheelSteps, camera->MinDistance, camera->MaxDistance);
-        // A zoom during a leveling glide keeps leveling, from the pitch reached so far.
+        // A zoom during a leveling glide keeps leveling, from the pitch reached so far; otherwise it holds the elevation
+        // the first of a run of notches started from.
         (float, float)? pitch = cameraGlide?.Pitch is { } leveling ? (camera->DirV, leveling.To) : null;
-        StartGlide(new CameraGlide(camera->Distance, distance, camera->TiltOffset, cameraGlide?.ToTilt ?? camera->TiltOffset, pitch: pitch));
+        var hold = pitch is null ? cameraGlide?.HoldElevation ?? SubjectElevation(camera->SceneCamera.Position) : null;
+        StartGlide(new CameraGlide(camera->Distance, distance, pitch: pitch, holdElevation: hold));
         return true;
     }
 
@@ -354,9 +334,11 @@ internal sealed partial class BrioPreview
             camera->MaxDistance,
             MathF.Atan2(offset.X, offset.Z),
             MathF.Atan2(offset.Y, MathF.Sqrt(offset.X * offset.X + offset.Z * offset.Z)),
-            ReadPan(camera) ?? float.NaN);
+            ReadPan(camera) ?? new Vector2(float.NaN));
     }
 
+    // The studio's first camera write: remembers the camera as the player had it for RestoreCamera and lowers the zoom
+    // limit to ClosestDistance.
     private unsafe void CaptureCamera()
     {
         if (originalCameraDistance.HasValue)
@@ -369,26 +351,28 @@ internal sealed partial class BrioPreview
         originalCameraDistance = camera->Distance;
         originalCameraInterpDistance = camera->InterpDistance;
         originalCameraSavedDistance = camera->SavedDistance;
-        originalCameraTilt = camera->TiltOffset;
+        originalCameraMinimumDistance = camera->MinDistance;
         originalCameraYaw = camera->DirH;
         originalCameraPitch = camera->DirV;
         CapturePan(camera);
+        camera->MinDistance = MathF.Min(camera->MinDistance, ClosestDistance);
     }
 
     private unsafe void RestoreCamera()
     {
         StartGlide(null);
         framed = null;
+        aimOffset = Vector2.Zero;
         if (originalCameraDistance is not { } distance)
             return;
 
         var camera = GetActiveCamera();
         if (camera != null)
         {
+            camera->MinDistance = originalCameraMinimumDistance;
             camera->Distance = distance;
             camera->InterpDistance = originalCameraInterpDistance;
             camera->SavedDistance = originalCameraSavedDistance;
-            camera->SetTiltOffset(originalCameraTilt);
             camera->DirH = originalCameraYaw;
             camera->DirV = originalCameraPitch;
             RestorePan(camera);
@@ -397,7 +381,7 @@ internal sealed partial class BrioPreview
         originalCameraDistance = null;
     }
 
-    private static unsafe FFXIVClientStructs.FFXIV.Client.Game.Camera* GetActiveCamera()
+    private static unsafe GameCamera* GetActiveCamera()
     {
         var manager = FFXIVClientStructs.FFXIV.Client.Game.Control.CameraManager.Instance();
         return manager == null ? null : manager->GetActiveCamera();

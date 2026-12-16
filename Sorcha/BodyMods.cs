@@ -88,21 +88,44 @@ internal static class BodyMods
         return found;
     }
 
-    // The option a single-choice group switches to when it starts on an option named for another body mod: the one named
-    // for the character's (bodyLabel), the same size first ("Rue+ M" becomes "YAB M"), as one modpack often holds every
-    // body's model as options of one group. Null keeps the start: it names no body mod or the character's, or no option
-    // names the character's.
+    // The option a single-choice group switches to from its start, as one modpack often holds every body's model as
+    // options of one group: one named for the character's body mod (bodyLabel), else for the body it is built on, whose
+    // clothing it wears (RueXB+ on Rue+). A start named for another body switches to the same size first ("Rue+ M"
+    // becomes "YAB M"). A start named for no body is another body's plain version when its variant sits beside it, and
+    // switches to the variant sharing most of its words ("Large" becomes "Large Rue", "Watermelon Crushers" becomes
+    // "Watermelon Rue"). Null keeps the start: it names that body, or no option names it, or none shares a word.
     public static string? FittingOption(IReadOnlyList<string> options, string start, string bodyLabel)
     {
-        if (All.FirstOrDefault(body => body.Label == bodyLabel) is not { } body || body.Name.IsMatch(start) || !IsBodyModName(start))
+        if (All.FirstOrDefault(body => body.Label == bodyLabel) is not { } body)
             return null;
         var fitting = options.Where(option => body.Name.IsMatch(option)).ToArray();
-        return fitting.FirstOrDefault(option => Size(option) == Size(start)) ?? fitting.FirstOrDefault();
+        if (fitting.Length == 0 && body.BuiltOn.Length > 0)
+        {
+            body = All.First(candidate => candidate.Label == body.BuiltOn);
+            fitting = [.. options.Where(option => body.Name.IsMatch(option))];
+        }
+        if (fitting.Length == 0 || body.Name.IsMatch(start))
+            return null;
+        if (IsBodyModName(start))
+            return fitting.FirstOrDefault(option => Size(option) == Size(start)) ?? fitting[0];
+        var words = Words(start);
+        return fitting
+            .Select(option => (Option: option, Shared: Words(option).Count(words.Contains), Other: Words(option).Count(word => !words.Contains(word))))
+            .Where(candidate => candidate.Shared > 0)
+            .OrderByDescending(candidate => candidate.Shared)
+            .ThenBy(candidate => candidate.Other)
+            .Select(candidate => candidate.Option)
+            .FirstOrDefault();
     }
 
     // An option's name without body mod names, as lower-case letters and digits: "Rue+ M" and "YAB M" are both "m".
-    private static string Size(string option)
-        => new([.. All.Aggregate(option, (name, body) => body.Name.Replace(name, " ")).Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant)]);
+    private static string Size(string option) => string.Concat(Words(option));
+
+    // An option's words without body mod names, in lower case: "Watermelon Rue - Penis" is watermelon, penis.
+    private static string[] Words(string option)
+        => [.. NonWord.Split(All.Aggregate(option, (name, body) => body.Name.Replace(name, " ")).ToLowerInvariant()).Where(word => word.Length > 0)];
+
+    private static readonly Regex NonWord = new(@"[^\p{L}\p{N}]+", RegexOptions.CultureInvariant);
 
     private static Regex Pattern(string pattern) => new(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
@@ -140,6 +163,16 @@ internal static class BodyMods
             || FittingOption(heels, "Off", "YAB") is not null || FittingOption(["Rue+ XL", "YAB S", "YAB M"], "Rue+ XL", "YAB") != "YAB S"
             || FittingOption(obsesso, obsesso[2], "LaRue") != obsesso[0])
             throw new InvalidOperationException("A group starting on another body mod's option must switch to the character's, same size first.");
+        // Cultist's Confession: plain options are YAB's, each beside its Rue variant, and no option names RueXB+, which
+        // wears Rue+'s.
+        string[] top = ["Large", "Large Buff", "Large Rue", "Large Rue Buff", "Masc Flat", "Masc Flat Rue", "Lavabod Teardrop", "Lavabod Teardrop Rue"];
+        string[] legs = ["Watermelon Crushers", "Watermelon Crushers - Penis", "Watermelon Rue", "Watermelon Rue - Penis", "Skull Crushers", "Skull Rue"];
+        if (FittingOption(top, "Large", "RueXB+") != "Large Rue" || FittingOption(top, "Large Buff", "RUE+") != "Large Rue Buff"
+            || FittingOption(legs, "Watermelon Crushers", "RueXB+") != "Watermelon Rue" || FittingOption(legs, "Watermelon Crushers - Penis", "RueXB+") != "Watermelon Rue - Penis"
+            || FittingOption(top, "Large Rue", "RueXB+") is not null || FittingOption(top, "Large", "YAB") is not null
+            || FittingOption(["Shoes and stockings", "Shoes only"], "Shoes only", "RueXB+") is not null || FittingOption(["None", "Rue legs"], "None", "RueXB+") is not null
+            || FittingOption(chest, "YAB M", "RueXB+") != "Rue+ M" || FittingOption(["Rue+ M", "RueXB+ M"], "Rue+ M", "RueXB+") != "RueXB+ M")
+            throw new InvalidOperationException("A group must start on its variant for the character's body mod, else the one it is built on.");
     }
 #endif
 }
