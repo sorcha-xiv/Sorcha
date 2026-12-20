@@ -1,8 +1,9 @@
 # Sorcha's Proteus fork (sorcha-xiv/proteus): the body refit IPC kept as a few commits over Solona's test branch, where
-# its pull requests go. Dot-source this file. tools\Publish-Sorcha.ps1 calls Sync-ProteusFork before its live checks and
-# Publish-ProteusFork after them, so every Sorcha release lists Proteus (Sorcha build) rebased on upstream's newest code.
-# The fork is checked out at .tmp\proteus-fork on its branch, and Dalamud loads that checkout's Release build as a dev
-# plugin with automatic reloading, so building there replaces the running Proteus. Everything runs on this PC with git:
+# its pull requests go, and Sorcha Refit (the fork's SorchaRefit project), that refit alone as its own plugin. Dot-source
+# this file. tools\Publish-Sorcha.ps1 calls Sync-ProteusFork before its live checks and Publish-ProteusFork after them,
+# so every Sorcha release lists Sorcha Refit built from upstream's newest code. The fork is checked out at
+# .tmp\proteus-fork on its branch, and Dalamud loads that checkout's SorchaRefit Release build as a dev plugin with
+# automatic reloading, so building there replaces the running Sorcha Refit. Everything runs on this PC with git:
 # no GitHub Actions (a fork's workflows stay off until a person enables them) and no GitHub release. Progress goes to the
 # host: these functions return only their result.
 
@@ -10,7 +11,7 @@ $script:proteusFork = Join-Path (Split-Path $PSScriptRoot -Parent) '.tmp\proteus
 $script:proteusBranch = 'sorcha/refit-ipc'
 $script:proteusRepo = 'https://github.com/sorcha-xiv/proteus'
 $script:proteusPackages = 'https://raw.githubusercontent.com/sorcha-xiv/proteus/packages'
-$script:proteusBuild = Join-Path $script:proteusFork 'Proteus\bin\Release\win-x64'
+$script:refitBuild = Join-Path $script:proteusFork 'SorchaRefit\bin\Release\win-x64'
 
 function Invoke-Fork {
     $output = & git -C $script:proteusFork @args
@@ -45,9 +46,9 @@ function Read-ZipManifest([string]$Zip) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $archive = [IO.Compression.ZipFile]::OpenRead($Zip)
     try {
-        $entry = $archive.GetEntry('Proteus.json')
+        $entry = $archive.GetEntry('SorchaRefit.json')
         if (-not $entry) {
-            throw "$Zip has no Proteus.json."
+            throw "$Zip has no SorchaRefit.json."
         }
         $reader = [IO.StreamReader]::new($entry.Open())
         try {
@@ -63,7 +64,7 @@ function Read-ZipManifest([string]$Zip) {
 }
 
 # Proteus's QA test harness is a local control port, compiled out by ProteusTestHarness=false; the fork's own release
-# workflow checks the same two markers: the harness's namespace and a harness-only member.
+# workflow checks the same two markers: the harness's namespace and a harness-only member. Sorcha Refit ships Proteus.dll.
 function Assert-NoTestHarness([string]$Zip) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $archive = [IO.Compression.ZipFile]::OpenRead($Zip)
@@ -93,14 +94,14 @@ function Assert-NoTestHarness([string]$Zip) {
 }
 
 # Dalamud reloads a changed dev plugin on its own, and its log says when the new build runs.
-function Wait-ProteusLoaded([string]$Log, [long]$Offset) {
+function Wait-RefitLoaded([string]$Log, [long]$Offset) {
     $deadline = [datetime]::UtcNow.AddSeconds(90)
     while ([datetime]::UtcNow -lt $deadline) {
         Start-Sleep -Seconds 1
         $stream = [IO.FileStream]::new($Log, 'Open', 'Read', 'ReadWrite, Delete')
         try {
             $null = $stream.Seek($Offset, 'Begin')
-            if ([IO.StreamReader]::new($stream).ReadToEnd().Contains('[LocalPlugin] Finished loading Proteus', [StringComparison]::Ordinal)) {
+            if ([IO.StreamReader]::new($stream).ReadToEnd().Contains('[LocalPlugin] Finished loading SorchaRefit', [StringComparison]::Ordinal)) {
                 return
             }
         }
@@ -108,13 +109,13 @@ function Wait-ProteusLoaded([string]$Log, [long]$Offset) {
             $stream.Dispose()
         }
     }
-    throw 'Dalamud did not reload Proteus within 90 seconds of its build. The game must run with the fork as a dev plugin.'
+    throw "Dalamud did not reload Sorcha Refit within 90 seconds of its build. The game must load $script:refitBuild\SorchaRefit.dll as a dev plugin."
 }
 
-# Rebases the fork onto upstream's test branch, builds it in Release without the test harness, and waits until the game
-# runs the new build, so the live checks run the very package Publish-ProteusFork ships. The dev plugin stays without
-# the harness until the next ordinary build of the fork. A conflict aborts the rebase and leaves the branch as it was.
-# Returns the built version: Proteus stamps yyMM.<commit count>, padded to four parts.
+# Rebases the fork onto upstream's test branch, builds Sorcha Refit in Release without the test harness, and waits until
+# the game runs the new build, so the live checks run the very package Publish-ProteusFork ships. The build also
+# rebuilds the fork's Proteus without the harness, until its next ordinary build. A conflict aborts the rebase and leaves
+# the branch as it was. Returns the built version: the fork stamps yyMM.<commit count>, padded to four parts.
 function Sync-ProteusFork {
     Assert-ProteusForkReady
     $null = Invoke-Fork fetch -q --no-tags upstream test
@@ -126,34 +127,34 @@ function Sync-ProteusFork {
     # Some submodules name GitHub by SSH, which this PC has no key for.
     $null = Invoke-Fork -c url.https://github.com/.insteadOf=git@github.com: submodule update -q --init --recursive
 
-    $dll = Join-Path $script:proteusBuild 'Proteus.dll'
+    $dll = Join-Path $script:refitBuild 'SorchaRefit.dll'
     $before = if (Test-Path -LiteralPath $dll) { (Get-Item -LiteralPath $dll).LastWriteTimeUtc } else { [datetime]::MinValue }
     $log = Join-Path $env:APPDATA 'XIVLauncher\dalamud.log'
     $offset = (Get-Item -LiteralPath $log).Length
-    & dotnet build (Join-Path $script:proteusFork 'Proteus\Proteus.csproj') -c Release -p:ProteusTestHarness=false -nologo -v q | Out-Host
+    & dotnet build (Join-Path $script:proteusFork 'SorchaRefit\SorchaRefit.csproj') -c Release -p:ProteusTestHarness=false -nologo -v q | Out-Host
     if ($LASTEXITCODE -ne 0) {
-        throw 'The Proteus fork did not build.'
+        throw 'Sorcha Refit did not build.'
     }
     if ((Get-Item -LiteralPath $dll).LastWriteTimeUtc -ne $before) {
-        Wait-ProteusLoaded $log $offset
+        Wait-RefitLoaded $log $offset
     }
-    (Read-ZipManifest (Join-Path $script:proteusBuild 'Proteus\latest.zip')).AssemblyVersion
+    (Read-ZipManifest (Join-Path $script:refitBuild 'SorchaRefit\latest.zip')).AssemblyVersion
 }
 
-# Publishes the package Sync-ProteusFork built and the live checks ran. It goes on the fork's packages branch as
-# v<version>/latest.zip (the branch has its own history, is built in a separate index and never checked out), which
-# raw.githubusercontent.com serves to Dalamud, and the fork commit is tagged sorcha-v<version>, since the fork also
-# carries Solona's own v<version> tags. Branch, packages commit and tag go in one atomic push, the branch with a lease
+# Publishes the Sorcha Refit package Sync-ProteusFork built and the live checks ran. It goes on the fork's packages
+# branch as sorcha-refit/v<version>/latest.zip (the branch has its own history, is built in a separate index and never
+# checked out), which raw.githubusercontent.com serves to Dalamud, and the fork commit is tagged sorcha-refit-v<version>,
+# apart from Solona's own v<version> tags and the sorcha-v<version> tags of the Proteus builds published before. Branch, packages commit and tag go in one atomic push, the branch with a lease
 # since the rebase rewrote it. A tag already on this commit means an earlier run published it, and that package is kept.
 # Returns the tag, the package's address and its manifest, for repo.json.
 function Publish-ProteusFork {
     Assert-ProteusForkReady
-    $zip = Join-Path $script:proteusBuild 'Proteus\latest.zip'
+    $zip = Join-Path $script:refitBuild 'SorchaRefit\latest.zip'
     $manifest = Read-ZipManifest $zip
     $version = $manifest.AssemblyVersion
     Assert-NoTestHarness $zip
-    $tag = "sorcha-v$version"
-    $path = "v$version/latest.zip"
+    $tag = "sorcha-refit-v$version"
+    $path = "sorcha-refit/v$version/latest.zip"
     $download = "$script:proteusPackages/$path"
     $head = Invoke-Fork rev-parse HEAD
     $released = Invoke-Fork ls-remote --tags origin $tag | Where-Object { $_.EndsWith("refs/tags/$tag^{}") }
@@ -168,7 +169,7 @@ function Publish-ProteusFork {
         }
         else {
             $base = Invoke-Fork rev-parse --short upstream/test
-            $null = Invoke-Fork tag -a $tag -m "Proteus $version for Sorcha: Solona's test branch at $base with the body refit IPC."
+            $null = Invoke-Fork tag -a $tag -m "Sorcha Refit ${version}: Solona's test branch at $base with the body refit IPC."
         }
 
         $hasPackages = [bool](Invoke-Fork ls-remote origin refs/heads/packages)
@@ -193,17 +194,17 @@ function Publish-ProteusFork {
             Remove-Item -LiteralPath $index -ErrorAction SilentlyContinue
         }
         $parent = if ($hasPackages) { @('-p', 'origin/packages') } else { @() }
-        $package = Invoke-Fork commit-tree $tree @parent -m "Proteus $version package"
+        $package = Invoke-Fork commit-tree $tree @parent -m "Sorcha Refit $version package"
 
         $lease = Invoke-Fork rev-parse "origin/$script:proteusBranch"
         $null = Invoke-Fork push -q --atomic "--force-with-lease=refs/heads/${script:proteusBranch}:$lease" origin `
             "HEAD:refs/heads/$script:proteusBranch" "${package}:refs/heads/packages" "refs/tags/${tag}:refs/tags/$tag"
-        Write-Host "Pushed Proteus $version to the fork's packages branch, tagged $tag."
+        Write-Host "Pushed Sorcha Refit $version to the fork's packages branch, tagged $tag."
     }
 
     # raw.githubusercontent.com can lag a push by a moment. A fresh push must serve these very bytes; a reused one, the
     # same version.
-    $served = Join-Path ([IO.Path]::GetTempPath()) "proteus-served-$PID.zip"
+    $served = Join-Path ([IO.Path]::GetTempPath()) "sorcha-refit-served-$PID.zip"
     $deadline = (Get-Date).AddMinutes(5)
     try {
         while ($true) {
@@ -216,7 +217,7 @@ function Publish-ProteusFork {
             }
             catch [System.Net.Http.HttpRequestException] {
                 if ((Get-Date) -gt $deadline) {
-                    throw "$download does not serve Proteus $version after 5 minutes."
+                    throw "$download does not serve Sorcha Refit $version after 5 minutes."
                 }
                 Start-Sleep -Seconds 10
             }
@@ -227,7 +228,7 @@ function Publish-ProteusFork {
         Remove-Item -LiteralPath $served -ErrorAction SilentlyContinue
     }
     if ($servedManifest.AssemblyVersion -ne $version) {
-        throw "$download holds Proteus $($servedManifest.AssemblyVersion)."
+        throw "$download holds Sorcha Refit $($servedManifest.AssemblyVersion)."
     }
     [pscustomobject]@{ Repo = $script:proteusRepo; Tag = $tag; Download = $download; Manifest = $servedManifest }
 }

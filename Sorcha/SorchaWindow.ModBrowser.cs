@@ -592,7 +592,7 @@ internal sealed partial class SorchaWindow
         companionPage = 0;
         companionRows = null;
         partQueryInputs = null;
-        partPage = otherTabPage = 0;
+        ResetPartPages();
         gameItemSearch = string.Empty;
         gameItemPage = 0;
         partCardsView = null;

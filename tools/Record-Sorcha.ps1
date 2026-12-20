@@ -10,7 +10,7 @@ Sorcha through tools\Invoke-SorchaHarness.ps1:
                 (arrival opens an installed card's details panel; tryout installs and previews a generated mod from an
                 XIV Mod Archive card; texture and tattoo build a tattoo's loose texture onto the character's skin, a
                 generated one and a real one from XIV Mod Archive; wear shows a test tattoo to nearby sync pairs);
-  -Test fit     fits a clothing mod of the worn look to the character's body through Proteus and holds its chest from
+  -Test fit     fits a clothing mod of the worn look to the character's body through Sorcha Refit and holds its chest from
                 the front and both sides (with -Options, the installed mod so named); the test.fit.view lines of the
                 timeline end each two-second view;
   -Test demo    previews hairstyles, outfits and emotes at a readable pace, for the README's recording;

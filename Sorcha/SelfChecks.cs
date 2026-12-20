@@ -55,6 +55,7 @@ internal static class SelfChecks
         PatreonClient.SelfCheck();
         ModSources.SelfCheck();
         OnlineCatalog.SelfCheck();
+        GlamourDresserIndex.SelfCheck();
         BodyMods.SelfCheck();
         BodyFit.SelfCheck();
         BareBodyFiles.SelfCheck();

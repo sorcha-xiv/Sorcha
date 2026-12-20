@@ -194,8 +194,8 @@ internal sealed partial class SorchaWindow
         var index = CurrentPartCards().Mods.ToList().FindIndex(card => card.Installed is { } shown && IsSelectedMod(shown.Directory, mod.Directory));
         if (index < 0)
             return $"{mod.Name} has no card on its part.";
+        ResetPartPages();
         partPage = index / CardsPerPage;
-        otherTabPage = 0;
         resetOptionsScroll = true;
         ClickPartCard(new PartCard(mod, null));
         return detailsOpen ? null : $"{mod.Name}'s details did not open.";

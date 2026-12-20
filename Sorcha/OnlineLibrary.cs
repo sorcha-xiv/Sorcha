@@ -13,9 +13,10 @@ internal sealed record OnlineEntry(OnlineMod Mod, string Title, string Folder, s
 internal sealed record PreparedPackage(string Path, string ModName, long Bytes);
 
 // The files behind the online cards, under Sorcha's config folder. Each folder online\<site> holds one site's files
-// (online\xma today), and every site's files are laid out the same way:
-//   listing.json                   a listing placed on disk; none ships (OnlineCatalog), and online\xma has none:
-//                                  XmaSearch shows its mods a search page at a time (Entry)
+// (online\xma and online\gd), and every site's files are laid out the same way:
+//   listing.json                   a listing on disk (OnlineCatalog): Glamour Dresser's, written from its published index
+//                                  (GlamourDresserMods); online\xma has none, since XmaSearch shows its mods a search
+//                                  page at a time (Entry)
 //   packages\<id>\<file>           packages, as their site serves them
 //   images\<id>-<hash>.<ext>       a site picture: the card's, or one of the mod page's the details panel showed
 //                                  (PagePicture). The hash is of its address (PictureName), so a creator's replaced
@@ -23,7 +24,7 @@ internal sealed record PreparedPackage(string Path, string ModName, long Bytes);
 //                                  left to OnlineCache.
 //   cache\thumbs\<id>.<ext>        a preview image copied out of a package, for mods without a site picture
 //   cache\unpacked\<id>-<identity>\<n><ext>   modpacks taken out of a bundle (OnlineFile.Identity, first 12 digits)
-// A listed download (OnlineFile.Url) is fetched on the player's first click (through XmaClient), and a listed picture
+// A listed download (OnlineFile.Url) is fetched on the player's first click (DownloadPackageAsync), and a listed picture
 // through OnlineWeb when its card is first drawn, MaxPictureFetches at a time (XMA's picture server is Cloudflare's
 // cache). OnlineCache keeps packages and pictures within limits.
 // Pictures reach the screen only through SorchaWindow.GetTexture, which checks their pixel size (PictureSize). Every file is untrusted; ModPackage checks each package
@@ -33,8 +34,9 @@ internal sealed class OnlineLibrary
     private const string ListingName = "listing.json";
     // PrepareAsync reports the transfer in the first part of its range, then checks and unpacks the file.
     private const double DownloadShare = 0.6;
-    // Glamour Dresser's folder from older builds that listed it: its listing, scan progress, downloaded packages and
-    // pictures. It is Sorcha's own cache and is removed at the first load; mods tried from it stay installed in Penumbra
+    // Glamour Dresser's folder from older builds that scanned its catalog on the player's PC (today's listing is in
+    // online\gd): its listing, scan progress, downloaded packages and pictures. It is Sorcha's own cache and is removed at
+    // the first load; mods tried from it stay installed in Penumbra
     // and in the TryoutLedger, so Remove from Penumbra still works for them.
     private const string RetiredFolder = "glamourdresser";
     // For a download or an unpacked modpack the disk refused (full, read-only, locked).
@@ -371,8 +373,9 @@ internal sealed class OnlineLibrary
     {
         try
         {
-            // XMA's mods, including those whose package Sorcha builds from Heliosphere (XmaClient).
-            if (entry.Mod.Source == ModSources.XivModArchive)
+            // XMA's mods, and any site's package behind a Heliosphere, Mega, Drive or Patreon link, whose clients XmaClient
+            // holds; a file on another site's own download server comes through OnlineWeb.
+            if (entry.Mod.Source == ModSources.XivModArchive || ModSource.IsLinkElsewhere(entry.Mod.File.Url))
                 await xma.DownloadAsync(entry.Mod.File, entry.PackagePath, ModPackage.MaxPackageBytes, progress, cancellation).ConfigureAwait(false);
             else
                 await web.DownloadAsync(entry.Mod.Source, entry.Mod.File.Url, entry.PackagePath, ModPackage.MaxPackageBytes, progress, cancellation).ConfigureAwait(false);

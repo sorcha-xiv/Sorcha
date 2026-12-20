@@ -48,6 +48,10 @@ internal sealed record OnlineMod(
 {
     public string Key => $"{Source.Key}/{Id}";
 
+    // The body mods (BodyMods labels) the site says the mod is made for; empty when it does not say. Only Glamour
+    // Dresser's listing has them: XIV Mod Archive's search filters by body mod itself.
+    public string[] Bodies { get; init; } = [];
+
     // Where the package comes from: Heliosphere, Mega, Google Drive or Patreon for an XMA mod whose package Sorcha gets
     // there (only their mod pages and links pass as such a package, ModSource.OwnsPackage, and MegaLink.Address,
     // DriveLink.Address and PatreonLink.Address are on mega.nz, drive.google.com and www.patreon.com), else the mod's own
@@ -59,15 +63,16 @@ internal sealed record OnlineMod(
         : Source.Name;
 }
 
-// The player's filters on the part list's XIV Mod Archive tab. Empty strings mean "any".
-internal sealed record OnlineFilter(string Search, string BaseModel, string Race);
+// The player's filters on the part list's site tabs. Empty strings mean "any".
+internal sealed record OnlineFilter(string Search, string BaseModel, string Race, string BodyMod = "");
 
 // Pure rules for the online mod list: reading a listing, filtering it, and the text shown on its cards. Every site's
 // mods arrive as one listing format (version 2), so the rest of Sorcha never asks which site a mod came from except to
 // name it. A listing is a JSON object { "version": 2, "source": <ModSource.Key>, "mods": [...] }; each mod has id,
 // page, name, author, version (may be empty), type, affects, races, baseModel, updated (yyyy-MM-dd), parts, file,
 // and either bytes and sha256 or url (on the source's package host, ModSource.OwnsPackage; bytes optional), and may
-// have image, a picture address on the download host. No listing ships: XmaSearch keeps the XIV Mod Archive files its
+// have image, a picture address on the download host, and bodies (BodyMods labels). No listing ships: Glamour
+// Dresser's is written from its published index (GlamourDresserMods), XmaSearch keeps the XIV Mod Archive files its
 // clicks found in this format (files.json) but shows its mods a search page at a time, and /sorcha test tryout lists one
 // generated mod. OnlineLibrary does the file work and finds a placed picture by mod id first.
 internal static class OnlineCatalog
@@ -147,6 +152,13 @@ internal static class OnlineCatalog
                     writer.WriteString("sha256", mod.File.Sha256);
                 if (mod.ImageUrl.Length > 0)
                     writer.WriteString("image", mod.ImageUrl);
+                if (mod.Bodies.Length > 0)
+                {
+                    writer.WriteStartArray("bodies");
+                    foreach (var body in mod.Bodies)
+                        writer.WriteStringValue(body);
+                    writer.WriteEndArray();
+                }
                 writer.WriteEndObject();
             }
             writer.WriteEndArray();
@@ -175,8 +187,10 @@ internal static class OnlineCatalog
         // A unisex mod fits either body; a female or male one only fits its own.
         if (filter.BaseModel.Length > 0 && mod.BaseModel != filter.BaseModel && mod.BaseModel != "Unisex")
             return false;
-        // An empty race list means the site does not say, so it is not hidden by a race filter.
+        // An empty race or body list means the site does not say, so it is not hidden by that filter.
         if (filter.Race.Length > 0 && mod.Races.Length > 0 && !mod.Races.Contains(filter.Race))
+            return false;
+        if (filter.BodyMod.Length > 0 && mod.Bodies.Length > 0 && !mod.Bodies.Contains(filter.BodyMod))
             return false;
         var search = filter.Search.Trim();
         return search.Length == 0
@@ -261,12 +275,18 @@ internal static class OnlineCatalog
                 DateOnly.ParseExact(Text(element, "updated"), "yyyy-MM-dd", CultureInfo.InvariantCulture),
                 parts.Aggregate(ModCategory.None, (all, part) => all | part),
                 file,
-                ReadImage(element, source));
+                ReadImage(element, source))
+            {
+                Bodies = element.TryGetProperty("bodies", out var bodies)
+                    ? [.. bodies.EnumerateArray().Select(body => body.GetString() ?? string.Empty)]
+                    : [],
+            };
             var valid = IsSafeId(mod.Id)
                 && source.OwnsPage(mod.PageUrl)
                 && parts.Length > 0 && parts.All(part => part != ModCategory.None)
                 && BaseModels.Contains(mod.BaseModel)
-                && races.All(race => Races.Contains(race));
+                && races.All(race => Races.Contains(race))
+                && mod.Bodies.All(body => BodyMods.Labels.Contains(body));
             return valid ? mod : null;
         }
         catch (Exception exception) when (exception is KeyNotFoundException or InvalidOperationException or FormatException or JsonException)
@@ -309,6 +329,14 @@ internal static class OnlineCatalog
     // refuses, not only dots and spaces.
     public static bool IsBareFileName(string name)
         => name == Path.GetFileName(name) && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && name.Trim('.', ' ').Length > 0;
+
+    // A site's name for a file, made one Sorcha can keep under its folder: characters Windows refuses (a site keeps "5:15"
+    // or a slash a creator typed) become '_', which also leaves no path separator.
+    public static string SafeFileName(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        return new string([.. name.Select(character => invalid.Contains(character) ? '_' : character)]).Trim();
+    }
 
     private static string Text(JsonElement element, string name, bool allowEmpty = false)
     {

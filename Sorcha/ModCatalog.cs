@@ -57,6 +57,29 @@ internal static class ModCatalog
     internal static bool IsFaceSculpt(string text)
         => ContainsAny(text, "sculpt", "face shape", "face type") || FaceNumber.IsMatch(text);
 
+    // The parts of a site's face, gear and body mods, placed by the words of their name and affected items with the rules
+    // installed mods use, so every site's cards land on the same lists (XmaSearch.Parts, GlamourDresserIndex). A sculpt
+    // reshapes every face part; any other face mod is the feature it names, else HeadDetails.
+    internal static ModCategory FaceModParts(string text)
+    {
+        if (IsFaceSculpt(text))
+            return ModCategory.Face | ModCategory.Nose | ModCategory.Lips | ModCategory.Cheeks | ModCategory.Chin | ModCategory.HeadDetails;
+        var face = Classify(text, string.Empty);
+        return face is ModCategory.Eyebrows or ModCategory.Eyes or ModCategory.Nose or ModCategory.Lips or ModCategory.Ears
+            or ModCategory.Cheeks or ModCategory.Chin or ModCategory.Skin ? face : ModCategory.HeadDetails;
+    }
+
+    internal static ModCategory GearModParts(string text)
+    {
+        if (ContainsAny(text, "piercing"))
+            return ModCategory.Piercings;
+        var gear = Classify(text, string.Empty);
+        return gear.HasFlag(ModCategory.Clothing) ? gear : ModCategory.Clothing;
+    }
+
+    internal static ModCategory BodyModParts(string text)
+        => ContainsAny(text, "skin", "texture", "scales") ? ModCategory.Skin : ModCategory.Body;
+
     public static uint? EquipmentItemId(object? identifiedObject)
     {
         // Penumbra's public changed-item IPC erases EquipItem's type. Read its public item ID only.

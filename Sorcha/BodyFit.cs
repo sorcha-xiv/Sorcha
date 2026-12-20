@@ -13,23 +13,29 @@ namespace Sorcha;
 internal static class BodyFit
 {
     // A garment model the actor draws from the mod: the file Penumbra serves, the game path it serves, its slot as Proteus
-    // names it (_top, _dwn, _glv, _sho) and the model race code (0201 for a Midlander woman).
+    // names it (_top, _dwn, _glv, _sho, or an accessory's _nek, _ear, _wrs, _rir, _ril) and the model race code (0201 for
+    // a Midlander woman).
     internal sealed record Garment(string File, string GamePath, string Slot, string Race);
 
     // A size Proteus lists for a body mod: Rel names it in a request; Group and Name are the body mod's option group and
     // option that choose it.
     internal sealed record Size(string Rel, string Group, string Name);
 
-    private static readonly Regex GearModel = new(@"^chara/equipment/e\d{4}/model/c(\d{4})e\d{4}_(top|dwn|glv|sho)\.mdl$",
+    private static readonly Regex GearModel = new(
+        @"^chara/(?:equipment/e\d{4}/model/c(?<race>\d{4})e\d{4}_(?<slot>top|dwn|glv|sho)|accessory/a\d{4}/model/c(?<race>\d{4})a\d{4}_(?<slot>nek|ear|wrs|rir|ril))\.mdl$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly string[] AccessorySlots = ["_nek", "_ear", "_wrs", "_rir", "_ril"];
     // A size word right after a body's name: "Rue+ M", "RUE M WC", "Rue+ Medium"; not "Rue SML".
     private static readonly Regex SizeAfterName = new(@"\G[+\s_-]*(xxs|xs|s|m|l|xl|xxl|small|medium|large)(?![\p{L}\p{N}])",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    private static readonly string[] SlotOrder = ["_top", "_glv", "_dwn", "_sho"];
+    private static readonly string[] SlotOrder = ["_top", "_glv", "_dwn", "_sho", .. AccessorySlots];
     private static readonly Regex StampPattern = new(@"^Proteus refit (\d{1,4})\.(\d{1,4})$", RegexOptions.CultureInvariant);
 
     // loaded: the actor's loaded files (served file -> the game paths it serves), as Penumbra reads them. The gear models
-    // among them served from the mod's folder, top first.
+    // among them served from the mod's folder, top first. An accessory model goes along only with a top or legs model of
+    // its race, whose body Proteus reads its source sizes off: an outfit's tattoos or body paint drawn on a ring sit on
+    // the outfit's skin and are refitted with it, while jewellery stays as made (Proteus refuses what does not lie on the
+    // skin).
     public static Garment[] Garments(IEnumerable<KeyValuePair<string, HashSet<string>>> loaded, string modFolder)
     {
         var prefix = Path.TrimEndingDirectorySeparator(Path.GetFullPath(modFolder)) + Path.DirectorySeparatorChar;
@@ -41,11 +47,19 @@ internal static class BodyFit
             foreach (var gamePath in gamePaths)
             {
                 if (GearModel.Match(gamePath) is { Success: true } model)
-                    garments.Add(new(Path.GetFullPath(file), gamePath.ToLowerInvariant(), "_" + model.Groups[2].Value.ToLowerInvariant(), model.Groups[1].Value));
+                    garments.Add(new(Path.GetFullPath(file), gamePath.ToLowerInvariant(), "_" + model.Groups["slot"].Value.ToLowerInvariant(), model.Groups["race"].Value));
             }
         }
-        return [.. garments.DistinctBy(garment => garment.GamePath).OrderBy(garment => Array.IndexOf(SlotOrder, garment.Slot)).ThenBy(garment => garment.GamePath, StringComparer.Ordinal)];
+        return [.. garments.DistinctBy(garment => garment.GamePath)
+            .Where(garment => !IsAccessory(garment.Slot) || garments.Any(worn => worn.Race == garment.Race && worn.Slot is "_top" or "_dwn"))
+            .OrderBy(garment => Array.IndexOf(SlotOrder, garment.Slot)).ThenBy(garment => garment.GamePath, StringComparer.Ordinal)];
     }
+
+    public static bool IsAccessory(string slot) => AccessorySlots.Contains(slot, StringComparer.Ordinal);
+
+    // Whether a garment is refitted onto a legs size besides its own (Request's targetLegs): a top for the hips under its
+    // hem, an accessory for what it draws on the legs.
+    public static bool TakesLegs(string slot) => slot == "_top" || IsAccessory(slot);
 
     // The body mod a clothing mod was made on, as a BodyMods label, else empty: the one body mod its chosen options name (a
     // modpack holding every body's model names them, "Rue+ M"), else the one its name names, else the one its
@@ -63,9 +77,17 @@ internal static class BodyFit
 
     // The chosen options that can say which body mod a mod is on (SourceBody, From): those of groups not named for a body
     // mod. Penumbra keeps an option chosen in every single-choice group, so a group of one body's variants ("02. Legs · YAB")
-    // still reports its first option while another body's variants are the ones drawn.
-    public static string[] DecidingOptions(IReadOnlyDictionary<string, List<string>> chosen)
-        => [.. chosen.Where(group => !BodyMods.IsBodyModName(group.Key)).SelectMany(group => group.Value)];
+    // still reports its first option while another body's variants are the ones drawn. A pack with one group per body
+    // ("RUE", "YAB", each starting on "Nothing") names no body in its other options, and its name or description lists
+    // every body it has; there the body groups' choices naming a body are added, so the one group set to a model says.
+    public static string[] DecidingOptions(IReadOnlyDictionary<string, List<string>> chosen, string modName, string description)
+    {
+        string[] plain = [.. chosen.Where(group => !BodyMods.IsBodyModName(group.Key)).SelectMany(group => group.Value)];
+        var byName = Named([modName]);
+        if (Named(plain).Length > 0 || byName.Length == 1 || byName.Length == 0 && Named([description]).Length == 1)
+            return plain;
+        return [.. plain, .. chosen.Where(group => BodyMods.IsBodyModName(group.Key)).SelectMany(group => group.Value).Where(BodyMods.IsBodyModName)];
+    }
 
     // Whether one of the mod's options is named for the body mod (a BodyMods label): the pack then has its own version for
     // that body, which the body option picking chooses (BodyMods.FittingOption), and nothing needs fitting.
@@ -138,8 +160,8 @@ internal static class BodyFit
 
     // The slot whose sizes a garment is refitted onto: Proteus (refit API 1.6) keeps a shoe's foot and a glove's hand as
     // made and refits only the leg or arm they reach, so a shoe takes a legs size and a glove a chest size, whose arms
-    // they are.
-    public static string SizeSlot(string slot) => slot switch { "_sho" => "_dwn", "_glv" => "_top", _ => slot };
+    // they are. An accessory takes a chest size, and its legs size besides (TakesLegs).
+    public static string SizeSlot(string slot) => slot switch { "_sho" => "_dwn", "_glv" or "_nek" or "_ear" or "_wrs" or "_rir" or "_ril" => "_top", _ => slot };
 
     // The size of the character's body mod to refit onto: the listed size whose file its chosen options put on the bare
     // body (bare, BareBodyFiles), since that is the body the character shows without clothes; else the listed size whose
@@ -187,17 +209,23 @@ internal static class BodyFit
         return sources;
     }
 
-    // The legs model drawn with a top, which Proteus reads the top's hips off (Request), else null.
-    public static string? OutfitLegs(IEnumerable<Garment> garments, Garment top)
-        => top.Slot == "_top" ? garments.FirstOrDefault(garment => garment.Slot == "_dwn" && garment.Race == top.Race)?.File : null;
+    // The legs model drawn with a top or an accessory, which Proteus reads the source legs size off (Request), else null.
+    public static string? OutfitLegs(IEnumerable<Garment> garments, Garment worn)
+        => TakesLegs(worn.Slot) ? garments.FirstOrDefault(garment => garment.Slot == "_dwn" && garment.Race == worn.Race)?.File : null;
+
+    // The top model drawn with an accessory, which Proteus reads the source chest size off (Request), else null.
+    public static string? OutfitTop(IEnumerable<Garment> garments, Garment worn)
+        => IsAccessory(worn.Slot) ? garments.FirstOrDefault(garment => garment.Slot == "_top" && garment.Race == worn.Race)?.File : null;
 
     // Proteus.Refit.Start's request (docs/refit-ipc.md in the Proteus fork). The source sizes are left for Proteus to read
     // off the models' own body meshes (it reads them reliably), and the source body takes its defaults. A top's skirt,
     // belts and straps hang over the hips, so a top also names the legs size its hem moves onto (targetLegs, API 1.1),
     // and the outfit's legs model, whose hips Proteus reads far better than the top's hem. sourceHint is the size the mod
-    // names (SizeHint), which Proteus 1.3 uses only when it cannot tell two sizes apart; an older Proteus ignores it.
+    // names (SizeHint), which Proteus 1.3 uses only when it cannot tell two sizes apart; an older Proteus ignores it. An
+    // accessory (API 1.16) has no body mesh of its own, so it names the outfit's top (outfitTop) and legs, which Proteus
+    // reads the sizes it was made on off, and the legs size besides its chest size.
     public static string Request(Garment garment, string sourceFolder, string targetFolder, string targetSize, IReadOnlyDictionary<string, List<string>> targetChosen,
-        string? targetLegs = null, string? outfitLegs = null, string? sourceHint = null)
+        string? targetLegs = null, string? outfitLegs = null, string? sourceHint = null, string? outfitTop = null)
         => JsonSerializer.Serialize(new
         {
             garment = garment.File,
@@ -210,8 +238,9 @@ internal static class BodyFit
             targetBody = targetFolder,
             targetSize,
             targetSelected = targetChosen,
-            targetLegs = garment.Slot == "_top" ? targetLegs : null,
-            outfitLegs = garment.Slot == "_top" && targetLegs is not null ? outfitLegs : null,
+            targetLegs = TakesLegs(garment.Slot) ? targetLegs : null,
+            outfitLegs = TakesLegs(garment.Slot) && targetLegs is not null ? outfitLegs : null,
+            outfitTop = IsAccessory(garment.Slot) ? outfitTop : null,
         });
 
     // A Penumbra modpack whose only content is the models, each at its game path, in the layout TattooBuilder.WritePack
@@ -281,11 +310,17 @@ internal static class BodyFit
             [Path.Combine(mod, "top", "fabric.tex")] = ["chara/equipment/e6100/texture/v01_c0201e6100_top_d.tex"],
             [Path.Combine(folder, "Dress Two", "top.mdl")] = ["chara/equipment/e6102/model/c0201e6102_top.mdl"],
             ["chara/equipment/e0001/model/c0201e0001_sho.mdl"] = ["chara/equipment/e0001/model/c0201e0001_sho.mdl"],
+            // [Anno] Loco Moco Vacation draws its hip and thigh tattoos on the right ring.
+            [Path.Combine(mod, "tattoo", "rir.mdl")] = ["chara/accessory/a0103/model/c0201a0103_rir.mdl"],
+            [Path.Combine(mod, "ear.mdl")] = ["chara/accessory/a0001/model/c1101a0001_ear.mdl"],
         };
         var garments = Garments(loaded, mod + Path.DirectorySeparatorChar);
-        if (garments.Length != 2 || garments[0] is not { Slot: "_top", Race: "0201", GamePath: "chara/equipment/e6100/model/c0201e6100_top.mdl" }
-            || garments[1].Slot != "_dwn" || !garments[0].File.EndsWith("rue_m.mdl", StringComparison.Ordinal))
-            throw new InvalidOperationException("A fit must take only the gear models the actor draws from the mod's own folder, top first.");
+        if (garments.Length != 3 || garments[0] is not { Slot: "_top", Race: "0201", GamePath: "chara/equipment/e6100/model/c0201e6100_top.mdl" }
+            || garments[1].Slot != "_dwn" || !garments[0].File.EndsWith("rue_m.mdl", StringComparison.Ordinal)
+            || garments[2] is not { Slot: "_rir", Race: "0201", GamePath: "chara/accessory/a0103/model/c0201a0103_rir.mdl" })
+            throw new InvalidOperationException("A fit must take only the gear models the actor draws from the mod's own folder, top first, and an accessory only with a top or legs of its race.");
+        if (!IsAccessory("_rir") || IsAccessory("_top") || !TakesLegs("_ear") || TakesLegs("_dwn") || SizeSlot("_rir") != "_top")
+            throw new InvalidOperationException("An accessory must be sized by the chest and the legs.");
 
         // Nyaughty's Bloodspiller (XMA 4067) names Eve only in its options.
         if (SourceBody("[Veil] Mentally Unstable", ["Rue+ M", "Off"], "RueXB+") != "RUE+" || SourceBody("[Veil] Mentally Unstable", ["YAB M"], "YAB") != string.Empty
@@ -305,8 +340,27 @@ internal static class BodyFit
             ["Rue+ M · SC · Corset Squish"] = ["Dress"],
             ["11. Heels"] = ["Off"],
         };
-        if (DecidingOptions(layer) is not ["Rue+ M", "Off"] || SourceBody("[Veil] Mentally Unstable", DecidingOptions(layer), "RueXB+") != "RUE+")
+        if (DecidingOptions(layer, "[Veil] Mentally Unstable", string.Empty) is not ["Rue+ M", "Off"]
+            || SourceBody("[Veil] Mentally Unstable", DecidingOptions(layer, "[Veil] Mentally Unstable", string.Empty), "RueXB+") != "RUE+")
             throw new InvalidOperationException("Only the choices of groups not named for a body mod may say which body a mod is on.");
+        // Tira's Basic Crop Top on RueXB+: one group per body, Rue M chosen, every body in its description.
+        var cropTop = new Dictionary<string, List<string>>
+        {
+            ["BIBO - Perky"] = ["Nothing"],
+            ["BIMBO 1.0"] = ["Nothing"],
+            ["BIMBO 2.0"] = ["Nothing"],
+            ["RUE"] = ["Rue M"],
+            ["YAB"] = ["Nothing"],
+        };
+        const string cropTopName = "[TiraXIV] Tira's Basic Crop Top";
+        const string cropTopSizes = "Sizes: Rue, Yab, Bibo, Bimbo";
+        var cropTopChosen = DecidingOptions(cropTop, cropTopName, cropTopSizes);
+        if (cropTopChosen is not ["Nothing", "Nothing", "Rue M"] || SourceBody(cropTopName, cropTopChosen, "RueXB+", cropTopSizes) != "RUE+"
+            || From(cropTopChosen, "RUE+") != "Rue M"
+            || DecidingOptions(cropTop, "Crop Top Rue", cropTopSizes) is not ["Nothing", "Nothing"]
+            || DecidingOptions(cropTop, cropTopName, "Fit for Rue+") is not ["Nothing", "Nothing"]
+            || DecidingOptions(new Dictionary<string, List<string>> { ["RUE"] = ["Rue M"], ["YAB"] = ["YAB M"] }, "Top", string.Empty) is not ["Rue M", "YAB M"])
+            throw new InvalidOperationException("A pack with one group per body must be read from the body group set to a model, only when nothing else says.");
         // Mentally Unstable's Body group: a version for YAB, none for RueXB+.
         string[] veil = ["Rue+ S", "Rue+ M", "Rue+ L", "YAB S", "YAB M", "YAB L", "Off"];
         if (!HasVersion(veil, "YAB") || HasVersion(veil, "RueXB+") || HasVersion(["Rue+ M"], "LaRue") || HasVersion([], "YAB"))
@@ -360,6 +414,16 @@ internal static class BodyFit
         if (OutfitLegs(garments, garments[0]) != garments[1].File || OutfitLegs(garments, garments[1]) is not null
             || OutfitLegs(garments[..1], garments[0]) is not null)
             throw new InvalidOperationException("A top's outfit legs must be the legs model drawn with it, for that race.");
+        if (OutfitTop(garments, garments[2]) != garments[0].File || OutfitLegs(garments, garments[2]) != garments[1].File || OutfitTop(garments, garments[0]) is not null)
+            throw new InvalidOperationException("An accessory's outfit must be the top and legs models drawn with it.");
+        using (var ring = JsonDocument.Parse(Request(garments[2], "C:/mods/Rue+", "C:/mods/RUEXB+", "chest/small.mdl", new Dictionary<string, List<string>>(), "legs/a.mdl",
+            garments[1].File, outfitTop: garments[0].File)))
+        using (var dress = JsonDocument.Parse(Request(garments[0], "C:/mods/Rue+", "C:/mods/RUEXB+", "chest/small.mdl", new Dictionary<string, List<string>>(), outfitTop: garments[0].File)))
+        {
+            if (ring.RootElement.GetProperty("targetLegs").GetString() != "legs/a.mdl" || ring.RootElement.GetProperty("outfitLegs").GetString() != garments[1].File
+                || ring.RootElement.GetProperty("outfitTop").GetString() != garments[0].File || dress.RootElement.GetProperty("outfitTop").ValueKind != JsonValueKind.Null)
+                throw new InvalidOperationException("An accessory's request must name its outfit's top and legs, and only an accessory's an outfit top.");
+        }
         using (var top = JsonDocument.Parse(Request(garments[0], "C:/mods/Rue+", "C:/mods/RUEXB+", "chest/small.mdl", new Dictionary<string, List<string>>(), "legs/a.mdl", garments[1].File)))
         using (var legs = JsonDocument.Parse(Request(garments[1], "C:/mods/Rue+", "C:/mods/RUEXB+", "legs/a.mdl", new Dictionary<string, List<string>>(), "legs/a.mdl", garments[1].File)))
         {
@@ -371,7 +435,7 @@ internal static class BodyFit
         try
         {
             var pack = Path.Combine(folder, "fit.pmp");
-            WritePack(pack, "Dress (Rue+ M on RueXB+ Small)", "d", Stamp((1, 4)), [(garments[0].GamePath, [1, 2, 3]), (garments[1].GamePath, [4])]);
+            WritePack(pack, "Dress (Rue+ M on RueXB+ Small)", "d", Stamp((1, 4)), [(garments[0].GamePath, [1, 2, 3]), (garments[1].GamePath, [4]), (garments[2].GamePath, [5])]);
             using (var archive = ZipFile.OpenRead(pack))
             {
                 using (var metaReader = new StreamReader(archive.GetEntry("meta.json")!.Open()))

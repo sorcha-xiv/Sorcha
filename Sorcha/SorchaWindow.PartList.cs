@@ -7,17 +7,21 @@ namespace Sorcha;
 // One list per part. A Character page (AppearanceSection.GameOptions) holds the game's own options only, as compact
 // rows (NativeControls.cs; on Outfit the game's equipment as one row per slot with the worn item's dyes beside it,
 // GameItems.cs and Dyes.cs, then Glasses, Glasses.cs). Companions puts a game model picker above the mod list.
-// Mod lists have two tabs with the pager at their right, over one search and one paged card
-// grid (on a part without tabs, the pager sits at the search's right). XIV Mod Archive's
-// listings come first, and installed mods are not mixed into them:
+// Mod lists have a tab per source with the pager at their right, over one search and one paged card
+// grid (on a part without tabs, the pager sits at the search's right). Each site's
+// listings have a tab of their own, and installed mods are not mixed into them:
 // - XIV Mod Archive, the default at each studio open: pages of XmaSearch.ListPageSize one-click mods laid out over XMA's
 //   search pages (XmaSearch), with the body, race and order filters behind the filter icon at the search field's right
-//   (DrawOnlineFilters); before them, any listing on disk for the part (only
+//   (DrawOnlineFilters); before them, any XMA listing on disk for the part (only
 //   /sorcha test tryout lists one). A mod tried from XMA keeps its card here, with a preview icon. The pager shows a
 //   page count only once XMA's last search page was read.
+// - Glamour Dresser: its one-click mods from the published index (GlamourDresserMods), newest first, CardsPerPage to a
+//   page, filtered here by the same body, body mod and race filters; its linked cards on screen are checked one at a time.
 // - Installed: the part's Penumbra mods, CardsPerPage to a page. On Tattoos, only those that fit the body on screen, the
 //   others behind a button under the list (SorchaWindow.TattooFit.cs).
-// A part XIV Mod Archive has no mod type for shows Installed alone, without tabs. The chosen tab stays for the session, and each tab keeps its page while the other is shown.
+// A site tab shows only on parts the site has mods for (HasXmaForPart, HasGlamourDresserForPart); a part neither has
+// shows Installed alone, without tabs. The chosen tab stays for the session, and each tab keeps its page while another
+// is shown.
 // A card's click opens its details beside the list (SorchaWindow.Selection.cs); its icon installs, previews or takes off.
 //
 // The list behaves like a light paginated listing and never drifts, so its pages are fixed units: which local mods a
@@ -31,13 +35,19 @@ internal sealed partial class SorchaWindow
 {
     private enum PartTab
     {
-        Online,
+        Xma,
+        GlamourDresser,
         Installed,
     }
 
+    // The tab strips a part can have, so a frame picks one instead of building it.
+    private static readonly PartTab[] AllPartTabs = [PartTab.Xma, PartTab.GlamourDresser, PartTab.Installed];
+    private static readonly PartTab[] XmaPartTabs = [PartTab.Xma, PartTab.Installed];
+    private static readonly PartTab[] GlamourDresserPartTabs = [PartTab.GlamourDresser, PartTab.Installed];
+
     // XMA is searched only once typing pauses this long, so a word does not cost it one search per letter.
     private static readonly TimeSpan SiteSearchPause = TimeSpan.FromSeconds(0.6);
-    private PartTab partTab = PartTab.Online;
+    private PartTab partTab = PartTab.Xma;
     private string partSearch = string.Empty;
     // The search text the site searches use: partSearch once it has stayed unchanged for SiteSearchPause.
     private string siteSearch = string.Empty;
@@ -45,10 +55,11 @@ internal sealed partial class SorchaWindow
     // Set by a click on a section, part or list tab: the search takes the keyboard on its next draw, so the player can
     // type at once. A part opened any other way (a card from Current appearance) leaves the keyboard alone.
     private bool focusPartSearch;
+    // The shown tab's page.
     private int partPage;
-    // The page the other tab was left on, so switching back lands there. ShowPartTab swaps it with partPage; whatever
-    // resets the list (a new part, search text) clears both.
-    private int otherTabPage;
+    // The page each tab was left on, by PartTab, so switching back lands there (ShowPartTab); whatever resets the list (a
+    // new part, search text) clears them all (ResetPartPages).
+    private readonly int[] tabPages = new int[AllPartTabs.Length];
     // The view the local mods were fixed for, and their identities; a null view fixes them again.
     private PartView? partCardsView;
     private string[] partCardKeys = [];
@@ -58,6 +69,8 @@ internal sealed partial class SorchaWindow
     // drawn every frame but rebuilt only when the view or that list changes (rebuilding allocates up to 15 KB a frame).
     private PartCard[] partCardsMods = [];
     private object? partCardsSource;
+    // On Glamour Dresser's tab, the link reads the cards were made with (GlamourDresserMods.Chosen).
+    private object? partCardsChosen;
     // The XIV Mod Archive search of the shown part and filters, and what it was made from.
     private (ModCategory Part, string Body, string Race, string Text, string Sort, bool Nsfw, string BodyMod)? partQueryInputs;
     private XmaSearch.Query? partQuery;
@@ -65,7 +78,7 @@ internal sealed partial class SorchaWindow
     private (IReadOnlyList<OnlineEntry> Entries, PartCard[] Cards) xmaPageCards = ([], []);
 
     // What decides which local mods a tab shows.
-    private readonly record struct PartView(int Section, int Category, PartTab Tab, string Search, string Body, string Race, int TattooFit);
+    private readonly record struct PartView(int Section, int Category, PartTab Tab, string Search, string Body, string Race, string BodyMod, int TattooFit);
 
     // Exactly one of the two is set. A class, not a struct: the list builds it through LINQ every frame, and .NET compiles
     // generic code separately for each struct type on its first call, which CodeWarmup cannot do ahead. As a struct, the
@@ -73,8 +86,8 @@ internal sealed partial class SorchaWindow
     // already compiled for every reference type.
     private sealed record PartCard(ModChoice? Installed, OnlineEntry? Online);
 
-    // The tab's pages: its local mods, then XmaPages list pages of the XIV Mod Archive search Xma (null on Installed, or
-    // when XMA has no mod type for the part). XmaPages counts the pages laid out plus one while more may follow
+    // The tab's pages: its local mods, then XmaPages list pages of the XIV Mod Archive search Xma (null on the other tabs,
+    // or when XMA has no mod type for the part). XmaPages counts the pages laid out plus one while more may follow
     // (XmaSearch.ListPages), so it is 1 while the first is loading or failed; CountKnown once no more can.
     private readonly record struct PartCards(IReadOnlyList<PartCard> Mods, XmaSearch.Query? Xma, int XmaPages, bool CountKnown)
     {
@@ -88,8 +101,36 @@ internal sealed partial class SorchaWindow
         public PartCard[] Page(int page) => Mods.Skip(page * CardsPerPage).Take(CardsPerPage).ToArray();
     }
 
-    // The tab on screen: the player's, unless the part has no online mods or nothing but them (OnlineOnly).
-    private PartTab ShownPartTab => !HasOnlineForPart() ? PartTab.Installed : CurrentCategory.OnlineOnly ? PartTab.Online : partTab;
+    // The tab on screen: the player's, unless the part has no such tab, or nothing but XIV Mod Archive's (OnlineOnly). A
+    // site tab the part lacks gives way to the other site's, then to Installed.
+    private PartTab ShownPartTab
+    {
+        get
+        {
+            var xma = HasXmaForPart();
+            var glamourDresserTab = HasGlamourDresserForPart();
+            if (CurrentCategory.OnlineOnly && xma)
+                return PartTab.Xma;
+            return partTab switch
+            {
+                PartTab.Installed => PartTab.Installed,
+                PartTab.GlamourDresser when glamourDresserTab => PartTab.GlamourDresser,
+                _ when xma => PartTab.Xma,
+                _ when glamourDresserTab => PartTab.GlamourDresser,
+                _ => PartTab.Installed,
+            };
+        }
+    }
+
+    // The tabs over the part's list; empty when it shows one list alone.
+    private PartTab[] PartTabs()
+    {
+        if (selectedSection < 0 || CurrentCategory.OnlineOnly)
+            return [];
+        var xma = HasXmaForPart();
+        var glamourDresserTab = HasGlamourDresserForPart();
+        return xma && glamourDresserTab ? AllPartTabs : xma ? XmaPartTabs : glamourDresserTab ? GlamourDresserPartTabs : [];
+    }
 
     // What the header worked out this frame for the cards under it.
     private readonly record struct PartListPage(PartCards Cards, int XmaPage, XmaSearch.PageView? XmaView);
@@ -112,14 +153,20 @@ internal sealed partial class SorchaWindow
         // The pager shares the first row, so it takes no row of its own: the tabs' row, else the search's.
         var before = CurrentPartCards();
         var pagerRoom = PagerWidth(PagerLabel(Math.Clamp(partPage, 0, before.PageCount - 1), before.PageCount, before.CountKnown)) + spacing;
-        var tabs = HasOnlineForPart() && !CurrentCategory.OnlineOnly;
+        var partTabs = PartTabs();
+        var tabs = partTabs.Length > 0;
         if (tabs)
         {
-            DrawPartTabs(ShownPartTab, ImGui.GetContentRegionAvail().X - pagerRoom);
+            DrawPartTabs(partTabs, ShownPartTab, ImGui.GetContentRegionAvail().X - pagerRoom);
             ImGui.SameLine();
             DrawPartPager();
         }
-        var filters = ShownPartTab == PartTab.Online;
+        var shownTab = ShownPartTab;
+        if (shownTab == PartTab.GlamourDresser)
+            glamourDresser.Load();
+        // Glamour Dresser's list has no order to choose, so a companion part, which takes no body or race filter, has
+        // nothing behind the icon there.
+        var filters = shownTab == PartTab.Xma || shownTab == PartTab.GlamourDresser && (CurrentCategory.Category & ModCatalog.Companions) == 0;
         if (focusPartSearch)
         {
             ImGui.SetKeyboardFocusHere();
@@ -128,7 +175,7 @@ internal sealed partial class SorchaWindow
         ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - (filters ? HeightOf(ButtonHeight.Row) + spacing : 0f) - (tabs ? 0f : pagerRoom));
         if (ImGui.InputTextWithHint("##SorchaPartSearch", "Search", ref partSearch, 100))
         {
-            partPage = otherTabPage = 0;
+            ResetPartPages();
             partSearchEdited = System.Diagnostics.Stopwatch.GetTimestamp();
             resetOptionsScroll = true;
         }
@@ -137,7 +184,7 @@ internal sealed partial class SorchaWindow
         if (filters)
         {
             ImGui.SameLine();
-            if (DrawOnlineFilters(scale))
+            if (DrawOnlineFilters(scale, withSort: shownTab == PartTab.Xma))
             {
                 partPage = 0;
                 resetOptionsScroll = true;
@@ -178,39 +225,62 @@ internal sealed partial class SorchaWindow
         var tab = ShownPartTab;
         if (cards.Mods.Count == 0 && cards.XmaPages == 0)
         {
-            if (tab == PartTab.Online && online.IsLoading)
+            if (tab == PartTab.GlamourDresser && (glamourDresser.IsLoading || online.IsLoading))
+                WorkingText("Loading Glamour Dresser");
+            else if (tab == PartTab.Xma && online.IsLoading)
                 WorkingText("Loading online mods");
+            else if (tab == PartTab.GlamourDresser && glamourDresser.Problem is { Length: > 0 } problem)
+            {
+                WrappedText(Muted, problem);
+                if (SecondaryButton("Try again##GlamourDresser", ButtonHeight.Row, FitWidth("Try again")))
+                    glamourDresser.Retry();
+            }
             else
                 ImGui.TextDisabled(partSearch.Trim().Length > 0 ? "Nothing matches this search."
                 : tab == PartTab.Installed && otherBodyTattooCount > 0 ? "No installed tattoos fit this body."
                 : tab == PartTab.Installed ? "No installed mods for this part."
                 : "No mods for this part yet.");
             DrawOtherBodyTattoos();
-            DrawPartListStatus();
+            if (tab != PartTab.GlamourDresser)
+                DrawPartListStatus();
             return;
         }
 
         var cardsStarted = System.Diagnostics.Stopwatch.GetTimestamp();
-        if (xmaPage > 0)
+        var pageCards = xmaPage > 0 ? null : cards.Page(partPage);
+        if (pageCards is null)
             DrawXmaPage(xmaView!, scale);
         else
-            DrawPartCards(cards.Page(partPage), scale);
+            DrawPartCards(pageCards, scale);
         SlowStep.Report(log, "draw.part-cards", cardsStarted);
         DrawOtherBodyTattoos();
         DrawPartListStatus();
-        // The next XMA page's pictures, after the cards on screen asked for theirs (they take OnlineLibrary's fetch slots first), so
-        // turning the page shows them at once. XmaSearch reads that page while the player looks at this one.
+        // The next page's pictures, after the cards on screen asked for theirs (they take OnlineLibrary's fetch slots
+        // first), so turning the page shows them at once. XmaSearch reads XMA's next page while the player looks at this
+        // one; Glamour Dresser's next page is in its listing already.
         if (cards.Xma is { } shown && xmaPage > 0)
             foreach (var entry in xmaSearch.ReadEntries(shown, xmaPage + 1))
                 online.Picture(entry);
+        if (tab == PartTab.GlamourDresser && pageCards is not null)
+        {
+            glamourDresser.Check(pageCards.Select(card => card.Online!));
+            foreach (var card in cards.Page(partPage + 1))
+                online.Picture(card.Online!);
+        }
     }
 
     private void ShowPartTab(PartTab value)
     {
-        if (partTab == value)
-            return;
+        var shown = ShownPartTab;
+        tabPages[(int)shown] = partPage;
         partTab = value;
-        (partPage, otherTabPage) = (otherTabPage, partPage);
+        partPage = tabPages[(int)ShownPartTab];
+    }
+
+    private void ResetPartPages()
+    {
+        partPage = 0;
+        Array.Clear(tabPages);
     }
 
     // Always drawn, "1 / 1" on an empty list, so the tabs or the search beside it keep their width. It reads the list
@@ -226,17 +296,27 @@ internal sealed partial class SorchaWindow
             resetOptionsScroll = true;
     }
 
-    // The list's two sources, sharing width; the shown one keeps the selection background, like the part tabs. Where
-    // XIV Mod Archive's whole name does not fit its half, the tab reads XMA, with the name in its tooltip.
-    private void DrawPartTabs(PartTab tab, float width)
+    // The list's sources, sharing width; the shown one keeps the selection background, like the part tabs. Where a site's
+    // whole name does not fit its share, the site tabs read XMA and GD, with the name in their tooltip.
+    private void DrawPartTabs(PartTab[] tabs, PartTab shown, float width)
     {
-        var half = (width - ImGui.GetStyle().ItemSpacing.X) / 2f;
-        var whole = half >= FitWidth("XIV Mod Archive");
-        DrawPartTab(PartTab.Online, whole ? "XIV Mod Archive" : "XMA", tab, half);
-        if (!whole && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("XIV Mod Archive");
-        ImGui.SameLine();
-        DrawPartTab(PartTab.Installed, "Installed", tab, half);
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+        var share = (width - spacing * (tabs.Length - 1)) / tabs.Length;
+        var whole = share >= FitWidth("XIV Mod Archive", "Glamour Dresser");
+        for (var index = 0; index < tabs.Length; index++)
+        {
+            if (index > 0)
+                ImGui.SameLine();
+            var (name, initials) = tabs[index] switch
+            {
+                PartTab.Xma => ("XIV Mod Archive", "XMA"),
+                PartTab.GlamourDresser => ("Glamour Dresser", "GD"),
+                _ => ("Installed", "Installed"),
+            };
+            DrawPartTab(tabs[index], whole ? name : initials, shown, share);
+            if (!whole && name != initials && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip(name);
+        }
     }
 
     private void DrawPartTab(PartTab value, string label, PartTab shown, float width)
@@ -296,36 +376,47 @@ internal sealed partial class SorchaWindow
     // belongs here; background work shows nothing.
     private void DrawPartListStatus()
     {
-        if (ShownPartTab != PartTab.Online || xmaSearch.Status is not { Length: > 0 } check)
-            return;
-        WrappedText(Muted, check);
+        var status = ShownPartTab switch
+        {
+            PartTab.Xma => xmaSearch.Status,
+            // The listing from an earlier download still shows.
+            PartTab.GlamourDresser => glamourDresser.Problem,
+            _ => null,
+        };
+        if (status is { Length: > 0 })
+            WrappedText(Muted, status);
     }
 
     // The shown tab's pages: the local mods fixed for the view, in that order, as cards of the mod list's current
-    // entries, then the part's XIV Mod Archive search.
+    // entries, then on XIV Mod Archive's tab the part's search.
     private PartCards CurrentPartCards()
     {
         if (selectedSection < 0)
             return new PartCards([], null, 0, true);
         var tab = ShownPartTab;
-        var view = new PartView(selectedSection, selectedCategory, tab, partSearch, onlineBody, onlineRace, tattooFitVersion);
+        var view = new PartView(selectedSection, selectedCategory, tab, partSearch, onlineBody, onlineRace, onlineBodyMod, tattooFitVersion);
         object source = tab == PartTab.Installed ? preview.Mods : online.Entries;
+        object? chosen = tab == PartTab.GlamourDresser ? glamourDresser.Chosen : null;
         var refix = partCardsView != view || !partCardsLoaded;
-        if (refix || !ReferenceEquals(source, partCardsSource))
+        if (refix || !ReferenceEquals(source, partCardsSource) || !ReferenceEquals(chosen, partCardsChosen))
         {
-            var fresh = tab == PartTab.Installed ? InstalledPartCards() : OnlineMatches().Select(entry => new PartCard(null, entry)).ToList();
+            var fresh = tab == PartTab.Installed ? InstalledPartCards()
+                : OnlineMatches(tab == PartTab.GlamourDresser).Select(entry => new PartCard(null, entry)).ToList();
             if (refix)
             {
                 partCardsView = view;
-                partCardsLoaded = online.HasLoaded;
+                // Glamour Dresser's mods are complete once its index is downloaded and listed, which happens while the
+                // tab is already on screen the first time.
+                partCardsLoaded = online.HasLoaded && (tab != PartTab.GlamourDresser || !glamourDresser.IsLoading && !online.IsLoading);
                 partCardKeys = fresh.Select(PartCardKey).ToArray();
             }
             var byKey = fresh.ToDictionary(PartCardKey, StringComparer.Ordinal);
             partCardsMods = partCardKeys.Select(key => byKey.GetValueOrDefault(key)).OfType<PartCard>().ToArray();
             partCardsSource = source;
+            partCardsChosen = chosen;
         }
         // robots.txt closes XMA's /search to automated agents: only the player's own browsing searches it, never a test.
-        var query = tab == PartTab.Installed || IsTestRunning ? null : PartQuery();
+        var query = tab != PartTab.Xma || IsTestRunning ? null : PartQuery();
         if (query is null)
             return new PartCards(partCardsMods, null, 0, true);
         var (known, more) = xmaSearch.ListPages(query);

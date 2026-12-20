@@ -6,9 +6,9 @@ using static Sorcha.StudioTheme;
 
 namespace Sorcha;
 
-// Online mods on the part list's XIV Mod Archive tab (SorchaWindow.PartList.cs): XIV Mod Archive's search pages, which
-// XmaSearch reads one page at a time as the player pages, after any listing on disk for the part (only /sorcha test
-// tryout lists one). Two levels like the site: a card's click opens its details panel
+// Online mods on the part list's site tabs (SorchaWindow.PartList.cs): XIV Mod Archive's search pages, which XmaSearch
+// reads one page at a time as the player pages, after any XMA listing on disk for the part (only /sorcha test tryout
+// lists one); and Glamour Dresser's listing (GlamourDresserMods), filtered here. Two levels like the sites: a card's click opens its details panel
 // (SorchaWindow.Selection.cs) with the mod page's pictures, description and tags; its icon does the one-click part:
 // download, install and preview (SorchaWindow.Tryouts.cs), preview or take off an installed one, or open a mod Sorcha
 // cannot install on its site. Every request to a site goes through OnlineWeb, or for XIV Mod Archive through XmaClient.
@@ -21,6 +21,7 @@ internal sealed partial class SorchaWindow
     private readonly XmaClient xma;
     private readonly OnlineLibrary online;
     private readonly XmaSearch xmaSearch;
+    private readonly GlamourDresserMods glamourDresser;
     private string onlineBody = string.Empty;
     private string onlineRace = string.Empty;
     // An XmaSearch.Sorts key; empty is XMA's first order. Back to it at each studio open.
@@ -75,25 +76,31 @@ internal sealed partial class SorchaWindow
     // whether it opens on its site, needs a version chosen, or can be fetched at all.
     private readonly record struct OnlineState(ModChoice? Installed, bool Active, float? Progress, bool OpensOnSite, bool Versions, bool CanFetch);
 
-    // Whether the part has online mods: XIV Mod Archive can be searched for it, or a listing on disk has some. The
-    // XIV Mod Archive tab and its filters show only then.
-    private bool HasOnlineForPart()
+    // Whether XIV Mod Archive has mods for the part: it can be searched for it, or an XMA listing on disk has some. Its
+    // tab shows only then.
+    private bool HasXmaForPart()
     {
         if (selectedSection < 0)
             return false;
         if (XmaSearch.QueryFor(CurrentCategory.Category, string.Empty, string.Empty, string.Empty, string.Empty) is not null)
             return true;
         var any = new OnlineFilter(string.Empty, string.Empty, string.Empty);
-        return online.Entries.Any(entry => OnlineCatalog.Matches(entry.Mod, CurrentCategory.Category, any));
+        return online.Entries.Any(entry => entry.Mod.Source != ModSources.GlamourDresser && OnlineCatalog.Matches(entry.Mod, CurrentCategory.Category, any));
     }
 
-    // Gender, body mod (on the parts BodyMods applies to), race and order for the online cards, in a popup under the
-    // filter icon at the search field's right, so they take no row of their own; true when one changed. The icon is gold
+    // Whether Glamour Dresser has a category or gear slot for the part, so its tab shows there, even before its index
+    // has loaded. Never on an online-only part (Poses), which it has none for.
+    private bool HasGlamourDresserForPart()
+        => selectedSection >= 0 && !CurrentCategory.OnlineOnly && (CurrentCategory.Category & GlamourDresserIndex.ListedParts) != 0;
+
+    // Gender, body mod (on the parts BodyMods applies to), race and, on XIV Mod Archive, order for the online cards, in a
+    // popup under the filter icon at the search field's right, so they take no row of their own; true when one changed.
+    // The filters are shared by both site tabs; Glamour Dresser's list has one order, newest first. The icon is gold
     // while a filter narrows the list, and its tooltip names the filters and order in use. A signed-in player's NSFW mods
     // come mixed with the others, with no filter of their own, since players do not search NSFW mods alone
     // (XmaSearch.Feed.cs). The filters start from the character (onlineFiltersSeededFor, SeedBodyMod) every frame the
     // tab shows, whether the popup is open or not.
-    private bool DrawOnlineFilters(float scale)
+    private bool DrawOnlineFilters(float scale, bool withSort)
     {
         if (glamourer.Identity is { } identity && identity != onlineFiltersSeededFor)
         {
@@ -104,9 +111,9 @@ internal sealed partial class SorchaWindow
         var companion = (CurrentCategory.Category & ModCatalog.Companions) != 0;
         var changed = !companion && SeedBodyMod();
         var withBodyMod = BodyMods.AppliesTo(CurrentCategory.Category);
-        var current = Math.Max(0, Array.FindIndex(XmaSearch.Sorts, sort => sort.Key == onlineSort));
+        var current = withSort ? Math.Max(0, Array.FindIndex(XmaSearch.Sorts, sort => sort.Key == onlineSort)) : -1;
         var narrowed = onlineBody.Length > 0 || onlineRace.Length > 0 || (withBodyMod && onlineBodyMod.Length > 0);
-        var tooltip = companion ? XmaSearch.Sorts[current].Label : OnlineFiltersSummary(withBodyMod, current);
+        var tooltip = companion ? withSort ? XmaSearch.Sorts[current].Label : "Newest first" : OnlineFiltersSummary(withBodyMod, current);
         if (IconButton(FontAwesomeIcon.Filter, tooltip, !companion && narrowed ? AccentGoldBright : null))
             ImGui.OpenPopup(OnlineFiltersPopup);
         ImGui.SetNextWindowPos(new Vector2(ImGui.GetItemRectMax().X, ImGui.GetItemRectMax().Y + StudioSpacing.Hairline * scale), ImGuiCond.Appearing, new Vector2(1f, 0f));
@@ -134,6 +141,11 @@ internal sealed partial class SorchaWindow
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip("Mods made for this race");
         }
+        if (!withSort)
+        {
+            ImGui.EndPopup();
+            return changed;
+        }
         ImGui.SetNextItemWidth(width);
         if (ImGui.BeginCombo("##SorchaOnlineSort", XmaSearch.Sorts[current].Label))
         {
@@ -159,7 +171,7 @@ internal sealed partial class SorchaWindow
         return changed;
     }
 
-    // "Female, Au Ra, Popular": what the filter icon's popup holds now.
+    // "Female, Au Ra, Popular": what the filter icon's popup holds now; sort is -1 where the list has one order.
     private string OnlineFiltersSummary(bool withBodyMod, int sort)
     {
         var inputs = (onlineBody, onlineBodyMod, onlineRace, onlineSort, withBodyMod);
@@ -170,7 +182,8 @@ internal sealed partial class SorchaWindow
             if (withBodyMod)
                 parts.Add(onlineBodyMod.Length > 0 ? onlineBodyMod : "Any body mod");
             parts.Add(onlineRace.Length > 0 ? onlineRace : "Any race");
-            parts.Add(XmaSearch.Sorts[sort].Label);
+            if (sort >= 0)
+                parts.Add(XmaSearch.Sorts[sort].Label);
             onlineFiltersSummary = $"Filters: {string.Join(", ", parts)}";
         }
         return onlineFiltersSummary;
@@ -201,20 +214,26 @@ internal sealed partial class SorchaWindow
         return BodyMods.Detect(names, gender);
     }
 
-    // The listed mods for the current part that pass the search and filters. The listings on disk are small enough to
-    // filter every frame.
-    private IReadOnlyList<OnlineEntry> OnlineMatches()
+    // The listed mods of one site tab for the current part that pass the search and filters: Glamour Dresser's (as their
+    // link reads left them), else every other listing's. XIV Mod Archive's search applies the body mod filter itself.
+    // The part list calls this only when its view or the listings change (SorchaWindow.PartList.cs).
+    private IReadOnlyList<OnlineEntry> OnlineMatches(bool glamourDresserTab)
     {
         if (selectedSection < 0)
             return [];
-        var filter = new OnlineFilter(CompanionQuery(partSearch), onlineBody, onlineRace);
-        return online.Entries.Where(entry => OnlineCatalog.Matches(entry.Mod, CurrentCategory.Category, filter)).ToArray();
+        var bodyMod = glamourDresserTab && BodyMods.AppliesTo(CurrentCategory.Category) ? onlineBodyMod : string.Empty;
+        var filter = new OnlineFilter(CompanionQuery(partSearch), onlineBody, onlineRace, bodyMod);
+        return online.Entries
+            .Where(entry => (entry.Mod.Source == ModSources.GlamourDresser) == glamourDresserTab && OnlineCatalog.Matches(entry.Mod, CurrentCategory.Category, filter))
+            .Select(entry => glamourDresserTab ? glamourDresser.Current(entry) : entry)
+            .ToArray();
     }
 
-    // The online card of this key: in a listing, or on an XIV Mod Archive page read this session.
-    // The couple test's card is in no list, but its details show while the test holds its pose (SorchaWindow.CoupleTest.cs).
+    // The online card of this key: as a Glamour Dresser link read left it, in a listing, or on an XIV Mod Archive page
+    // read this session. The couple test's card is in no list, but its details show while the test holds its pose
+    // (SorchaWindow.CoupleTest.cs).
     private OnlineEntry? OnlineEntryByKey(string key)
-        => online.Entries.FirstOrDefault(entry => entry.Mod.Key == key) ?? xmaSearch.Find(key)
+        => glamourDresser.Chosen.GetValueOrDefault(key) ?? online.Entries.FirstOrDefault(entry => entry.Mod.Key == key) ?? xmaSearch.Find(key)
             ?? (coupleTestEntry?.Mod.Key == key ? coupleTestEntry : null);
 
     private OnlineState StateOf(OnlineEntry entry)
@@ -243,7 +262,7 @@ internal sealed partial class SorchaWindow
         NoteSlowPicture(entry, picture);
         if (state.Installed is { } installed)
             NoteTryoutPicture(installed, picture);
-        var checking = state.Progress is null && state.Installed is null && xmaSearch.IsChecking(entry);
+        var checking = state.Progress is null && state.Installed is null && (xmaSearch.IsChecking(entry) || glamourDresser.IsChecking(entry));
         var (icon, tooltip, color) =
             state.Progress is not null || checking ? (default(FontAwesomeIcon), string.Empty, (System.Numerics.Vector4?)null)
             : state.Active ? (FontAwesomeIcon.EyeSlash, "Take it off your character", Success)
@@ -392,45 +411,16 @@ internal sealed partial class SorchaWindow
         var state = StateOf(entry);
         var site = mod.Source.Name;
         var view = mod.Source == ModSources.XivModArchive ? xmaSearch.DetailsFor(entry) : null;
-        var pictures = view?.Details?.Pictures ?? [];
-        string? picture;
-        // Whether the picture on screen is on its way (the frame's spinner): fetched from the site, size-checked or loaded.
-        bool coming;
-        if (pictures.Length > 0)
-        {
-            detailsPicture = Math.Clamp(detailsPicture, 0, pictures.Length - 1);
-            var url = pictures[detailsPicture];
-            picture = online.PagePicture(entry, url);
-            coming = picture is null ? online.PictureComing(entry, url) : PictureLoading(picture);
-            // The first page picture replaces the card's thumbnail only once its texture is drawable. Between its
-            // download and that, the size check and the texture load take a few frames, during which the panel would
-            // show its empty frame and the picture would flicker.
-            if (detailsPicture == 0 && GetTexture(picture)?.GetWrapOrDefault() is null)
-            {
-                picture = online.Picture(entry);
-                coming |= online.PictureComing(entry);
-            }
-        }
-        else
-        {
-            picture = online.Picture(entry);
-            coming = online.PictureComing(entry);
-        }
+        var (picture, coming, pictures) = PagePicture(entry, view, online.Picture(entry), online.PictureComing(entry));
         DrawDetailsPicture(new CardLook(entry.Title, picture, mod.Parts, false, false, string.Empty, state.Progress, PictureComing: coming),
-            scale, pictures.Length);
+            scale, pictures);
 
         ImGui.Spacing();
         DrawOnlineActions(entry, state, site, view?.Details);
         if (state.Installed is { } installedMod)
             DrawRequirement(installedMod);
 
-        ImGui.PushStyleColor(ImGuiCol.Text, Muted);
-        var size = mod.File.Bytes > 0 ? $"  |  {OnlineCatalog.Size(mod.File.Bytes)}" : string.Empty;
-        var slots = SlotText(mod) is { Length: > 0 } slotText ? $"  |  {slotText}" : string.Empty;
-        ImGui.TextWrapped($"by {OnlineCatalog.DisplayText(mod.Author)}  |  {mod.BaseModel}  |  {OnlineCatalog.RaceSummary(mod.Races)}{slots}{size}");
-        ImGui.PopStyleColor();
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(mod.Version.Length > 0 ? $"Version {OnlineCatalog.DisplayText(mod.Version)}, updated {mod.Updated:yyyy-MM-dd}" : $"Updated {mod.Updated:yyyy-MM-dd}");
+        DrawOnlineByline(mod);
         if ((entry.Downloaded || mod.File.IsPending) && entry.Package.Kind == PackageKind.Unsupported && entry.Package.Problem.Length > 0)
         {
             WrappedText(Warning, entry.Package.Problem);
@@ -443,17 +433,9 @@ internal sealed partial class SorchaWindow
         if (view is { } details)
         {
             if (state.Installed is null)
-            {
                 DrawXmaText(entry, details);
-            }
             else
-            {
-                ImGui.Spacing();
-                if (DrawFoldHeader("Description", descriptionOpen, null))
-                    descriptionOpen = !descriptionOpen;
-                if (descriptionOpen)
-                    DrawXmaText(entry, details);
-            }
+                DrawDescriptionFold(entry, details);
         }
         else if (state.Installed is null && mod.Affects.Length > 0)
             ImGui.TextWrapped(OnlineCatalog.DisplayText(mod.Affects));
@@ -466,13 +448,63 @@ internal sealed partial class SorchaWindow
             DrawModDetail(installed.Mod, installed.Siblings);
         }
 
+        if (view is not null)
+            DrawPageMods(entry, view, scale);
+    }
+
+    // The panel's picture from the mod page's pictures (view), the one detailsPicture points at, else the card's own
+    // (fallback, fallbackComing while it is on its way). Coming: the picture on screen is on its way (the frame's
+    // spinner): fetched from the site, size-checked or loaded. Count: the page's pictures, for the arrows and dots.
+    private (string? Picture, bool Coming, int Count) PagePicture(OnlineEntry entry, XmaSearch.DetailsView? view, string? fallback, bool fallbackComing)
+    {
+        var pictures = view?.Details?.Pictures ?? [];
+        if (pictures.Length == 0)
+            return (fallback, fallbackComing, 0);
+        detailsPicture = Math.Clamp(detailsPicture, 0, pictures.Length - 1);
+        var url = pictures[detailsPicture];
+        var picture = online.PagePicture(entry, url);
+        var coming = picture is null ? online.PictureComing(entry, url) : PictureLoading(picture);
+        // The first page picture replaces the card's own only once its texture is drawable. Between its download and that,
+        // the size check and the texture load take a few frames, during which the panel would show its empty frame and the
+        // picture would flicker.
+        if (detailsPicture == 0 && GetTexture(picture)?.GetWrapOrDefault() is null)
+            return (fallback, coming || fallbackComing, pictures.Length);
+        return (picture, coming, pictures.Length);
+    }
+
+    // The mod's creator, base model, races, slots and file size; its version and update day as the tooltip.
+    private void DrawOnlineByline(OnlineMod mod)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Text, Muted);
+        var size = mod.File.Bytes > 0 ? $"  |  {OnlineCatalog.Size(mod.File.Bytes)}" : string.Empty;
+        var slots = SlotText(mod) is { Length: > 0 } slotText ? $"  |  {slotText}" : string.Empty;
+        ImGui.TextWrapped($"by {OnlineCatalog.DisplayText(mod.Author)}  |  {mod.BaseModel}  |  {OnlineCatalog.RaceSummary(mod.Races)}{slots}{size}");
+        ImGui.PopStyleColor();
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(mod.Version.Length > 0 ? $"Version {OnlineCatalog.DisplayText(mod.Version)}, updated {mod.Updated:yyyy-MM-dd}" : $"Updated {mod.Updated:yyyy-MM-dd}");
+    }
+
+    // An installed mod's page description under a Description header, folded for each new selection.
+    private void DrawDescriptionFold(OnlineEntry entry, XmaSearch.DetailsView view)
+    {
+        ImGui.Spacing();
+        if (DrawFoldHeader("Description", descriptionOpen, null))
+            descriptionOpen = !descriptionOpen;
+        if (descriptionOpen)
+            DrawXmaText(entry, view);
+    }
+
+    // Under the mod's settings: the mods its page's description links to (XmaSearch.Linked.cs), then the page's similar
+    // mods.
+    private void DrawPageMods(OnlineEntry entry, XmaSearch.DetailsView view, float scale)
+    {
         // Not filtered: a link is usually the mod this one needs, whatever body it was made for.
-        if (view?.Details is { } page && xmaSearch.LinkedFor(entry, page) is { Count: > 0 } linked)
+        if (view.Details is { } page && xmaSearch.LinkedFor(entry, page) is { Count: > 0 } linked)
             DrawModCards("LINKED MODS", linked, scale);
 
         // Under the list's body and race filters, like the list's own cards.
         var filter = new OnlineFilter(string.Empty, onlineBody, onlineRace);
-        var fitting = view?.Similar.Where(similar => OnlineCatalog.Matches(similar.Mod, similar.Mod.Parts, filter)).ToArray() ?? [];
+        var fitting = view.Similar.Where(similar => OnlineCatalog.Matches(similar.Mod, similar.Mod.Parts, filter)).ToArray();
         if (fitting.Length > 0)
             DrawSimilarMods(fitting, scale);
     }

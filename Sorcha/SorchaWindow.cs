@@ -131,6 +131,7 @@ internal sealed partial class SorchaWindow
         xma = new XmaClient(web, Path.Combine(browserFolder, "xma"), Path.Combine(browserFolder, "xma-account.json"), pluginInterface.AssemblyLocation.DirectoryName!, log);
         online = new OnlineLibrary(pluginInterface.GetPluginConfigDirectory(), web, xma, log);
         xmaSearch = new XmaSearch(xma, online, online.Root, log);
+        glamourDresser = new GlamourDresserMods(web, xma, online, log);
         tryoutLedger = new TryoutLedger(pluginInterface.GetPluginConfigDirectory());
         var textureCodec = new PenumbraTextureCodec(preview, log);
         tattooBuilder = new TattooBuilder(textureCodec, log);
@@ -164,7 +165,7 @@ internal sealed partial class SorchaWindow
         onlineFiltersSeededFor = null;
         onlineBodyModSeededFor = null;
         characterBodyMod = null;
-        partTab = PartTab.Online;
+        partTab = PartTab.Xma;
         onlineSort = string.Empty;
         brio.BeginSession();
         isOpen = true;
@@ -325,6 +326,7 @@ internal sealed partial class SorchaWindow
             log.Warning("Sorcha recipe I/O failed during unload ({ErrorType}).", exception.GetType().Name);
         }
         xmaSearch.Dispose();
+        glamourDresser.Dispose();
         xma.Dispose();
         web.Dispose();
         // A closed studio has nothing to restore, and cleanup would also end a GPose the user started.

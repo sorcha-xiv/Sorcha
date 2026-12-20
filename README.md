@@ -1,8 +1,8 @@
 # Sorcha
 
 Sorcha is a Dalamud plugin for Final Fantasy XIV that lets you try appearance mods on your own character before you
-keep them. Pick a body part, browse your installed Penumbra mods or XIV Mod Archive, and preview any of them on your
-character in GPose with one click. Keep the result as a saved look, or exit and everything goes back.
+keep them. Pick a body part, browse your installed Penumbra mods, XIV Mod Archive or Glamour Dresser, and preview any of
+them on your character in GPose with one click. Keep the result as a saved look, or exit and everything goes back.
 
 ![Sorcha previewing hairstyles, outfits and emotes on the player's own character in GPose](Sorcha/images/demo.gif)
 
@@ -18,9 +18,10 @@ Kirby theme trumpet by unga bunga emotes.
 - Optional: [Chat 2](https://github.com/Infiziert90/ChatTwo) keeps your chat usable while the studio hides the HUD
   (turn off its "Hide when game UI is hidden" setting), and [Customize+](https://github.com/Aether-Tools/CustomizePlus)
   adds a butt size slider.
-- Optional: Proteus (Sorcha build), listed in the same repository as Sorcha, refits clothing made for another body mod
-  to yours when you preview it. It replaces [Proteus](https://github.com/solona-m/proteus), so uninstall Proteus first
-  if you have it. It is covered by the [Proteus Licence 2.0](https://github.com/sorcha-xiv/proteus/blob/sorcha/refit-ipc/LICENSE),
+- Optional: Sorcha Refit, listed in the same repository as Sorcha, refits clothing made for another body mod to yours
+  when you preview it. A clothing card that needs it has an Install Sorcha Refit button. It is the body refit from
+  [Proteus](https://github.com/solona-m/proteus) on its own and installs beside Proteus, which you can keep or leave out.
+  It is covered by the [Proteus Licence 2.0](https://github.com/sorcha-xiv/proteus/blob/sorcha/refit-ipc/LICENSE),
   including Part 1, section B.
 - The XIV Mod Archive tab needs Microsoft's Edge WebView2 Runtime, included in Windows 10 and 11.
 
@@ -61,8 +62,10 @@ Previews exist only in GPose and end when you exit. A worn look uses temporary P
 your own character. Sorcha never edits the saved settings of other plugins or your mod files; it installs mods only
 through Penumbra when you ask, and keeps its own files in its Dalamud configuration folder.
 
-Sorcha searches XIV Mod Archive when you browse or request missing mods for a shared look. Downloads can continue
-after you close the studio. A mod's page can lead to Heliosphere, Mega, Google Drive or Patreon. For a public Trello
+Sorcha searches XIV Mod Archive when you browse or request missing mods for a shared look. The Glamour Dresser tab
+downloads one list of the site's one-click mods from this repository, updated daily, then the pictures and files of the
+mods you look at from Glamour Dresser. Downloads can continue after you close the studio. A mod's page can lead to
+Heliosphere, Mega, Google Drive or Patreon. For a public Trello
 card, Sorcha checks its attachments for a single Mega file. Nothing about your character is sent. Signing in to XIV
 Mod Archive, which shows NSFW mods, is optional and goes through Discord in a window Sorcha opens.
 

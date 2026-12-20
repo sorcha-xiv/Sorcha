@@ -184,7 +184,10 @@ internal sealed partial class SorchaWindow
     private async Task<PreparedPackage> PrepareTryoutAsync(OnlineEntry entry, PackageVariant? variant, TattooRequest? tattoo, string bodyMod,
         string? sharedName, Action<double> progress, CancellationToken cancellation)
     {
-        if (entry.Mod.File.IsPending)
+        // XMA's search cards name no file until the mod page is read; Glamour Dresser's linked cards until the link is.
+        if (entry.Mod.Source == ModSources.GlamourDresser)
+            entry = await glamourDresser.ResolveAsync(entry, cancellation).ConfigureAwait(false);
+        else if (entry.Mod.File.IsPending)
             entry = await xmaSearch.ResolveAsync(entry, cancellation).ConfigureAwait(false);
         try
         {
@@ -192,9 +195,12 @@ internal sealed partial class SorchaWindow
         }
         finally
         {
-            // A search page's card is not in a listing, so OnlineLibrary's reload does not show what the download holds.
+            // A search page's card and a link read's card are in no listing, so OnlineLibrary's reload does not show what
+            // the download holds.
             if (entry.Mod.Source == ModSources.XivModArchive)
                 xmaSearch.Refresh(entry);
+            else if (entry.Mod.Source == ModSources.GlamourDresser)
+                glamourDresser.Refresh(entry);
         }
     }
 

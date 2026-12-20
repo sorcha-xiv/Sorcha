@@ -160,7 +160,7 @@ internal sealed partial class XmaSearch
             var url = $"https://{Source.Host}{link}";
             if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !Source.OwnsPackage(url))
                 continue;
-            var fileName = SafeFileName(Uri.UnescapeDataString(uri.Segments[^1]));
+            var fileName = OnlineCatalog.SafeFileName(Uri.UnescapeDataString(uri.Segments[^1]));
             if (OnlineCatalog.IsBareFileName(fileName)
                 && (ModPackage.IsInstallable(fileName) || looseTextures && ModPackage.IsTextureName(fileName) || poses && ModPackage.IsPoseName(fileName)))
                 return new OnlineFile(fileName, 0, string.Empty, url);
@@ -174,7 +174,7 @@ internal sealed partial class XmaSearch
     {
         if (Links(mod, uploadsOnly: false).Select(HeliosphereLink.Parse).FirstOrDefault(link => link is not null) is not { } found)
             return null;
-        var fileName = SafeFileName(Clip(mod.GetProperty("name").GetString())).TrimEnd('.', ' ') + ".pmp";
+        var fileName = OnlineCatalog.SafeFileName(Clip(mod.GetProperty("name").GetString())).TrimEnd('.', ' ') + ".pmp";
         return OnlineCatalog.IsBareFileName(fileName) ? new OnlineFile(fileName, 0, string.Empty, found.PageUrl) : null;
     }
 
@@ -194,10 +194,7 @@ internal sealed partial class XmaSearch
             : null;
         if (pick is null)
             return null;
-        var name = pick.IsBundle ? SafeFileName(mod.Name).TrimEnd('.', ' ') + ".zip" : SafeFileName(pick.Name);
-        return OnlineCatalog.IsBareFileName(name) && name.Length <= MaxText && pick.Url.Length <= MaxText
-            ? mod with { File = new OnlineFile(name, pick.Bytes, string.Empty, pick.Url) }
-            : null;
+        return LinkedFiles.FileFor(mod.Name, pick) is { } file ? mod with { File = file } : null;
     }
 
     // The site of a link LinkedOf found, and what the player is told when it does not answer.
@@ -246,14 +243,6 @@ internal sealed partial class XmaSearch
                 yield return link;
     }
 
-    // A name that becomes a file under Sorcha's folder. Characters Windows refuses (XMA keeps "5:15" or a slash a
-    // creator typed) become '_', which also leaves no path separator.
-    private static string SafeFileName(string name)
-    {
-        var invalid = Path.GetInvalidFileNameChars();
-        return new string([.. name.Select(character => invalid.Contains(character) ? '_' : character)]).Trim();
-    }
-
     // XMA's mod types (clientHelpers.js) as Sorcha parts. Face and gear mods are placed by the words in their name and
     // affected items, with the rules installed mods use (ModCatalog): a sculpt is a Face mod that also reshapes every
     // face part; anything else on the face is a HeadDetails mod. All of them list under Face (ModCatalog.FaceParts).
@@ -264,18 +253,11 @@ internal sealed partial class XmaSearch
             case 4:
                 return ModCategory.Hair;
             case 3:
-                if (ModCatalog.IsFaceSculpt(text))
-                    return ModCategory.Face | ModCategory.Nose | ModCategory.Lips | ModCategory.Cheeks | ModCategory.Chin | ModCategory.HeadDetails;
-                var face = ModCatalog.Classify(text, null);
-                return face is ModCategory.Eyebrows or ModCategory.Eyes or ModCategory.Nose or ModCategory.Lips or ModCategory.Ears
-                    or ModCategory.Cheeks or ModCategory.Chin or ModCategory.Skin ? face : ModCategory.HeadDetails;
+                return ModCatalog.FaceModParts(text);
             case 1:
-                if (ModCatalog.ContainsAny(text, "piercing"))
-                    return ModCategory.Piercings;
-                var gear = ModCatalog.Classify(text, null);
-                return gear.HasFlag(ModCategory.Clothing) ? gear : ModCategory.Clothing;
+                return ModCatalog.GearModParts(text);
             case 2:
-                return ModCatalog.ContainsAny(text, "skin", "texture", "scales") ? ModCategory.Skin : ModCategory.Body;
+                return ModCatalog.BodyModParts(text);
             case 12:
                 return ModCategory.Body;
             case 10:

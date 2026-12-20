@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Checks the current Release build's latest.zip and writes repo.json for it and for Proteus (Sorcha build).
+Checks the current Release build's latest.zip and writes repo.json for it and for Sorcha Refit.
 
 .DESCRIPTION
 tools\Publish-Sorcha.ps1 runs it after tools\Invoke-SorchaValidation.ps1 -Live. This script does not build, so it
@@ -14,20 +14,20 @@ means a GitHub release tagged v<version> holding latest.zip, and repo.json at th
 script writes it to be committed with the version change. <version> is <Version> in Sorcha.csproj; Dalamud
 offers an update only when it goes up.
 
-The same repo.json lists the Proteus fork's published package (-Proteus, from Publish-ProteusFork in
-tools\ProteusFork.ps1), so players add one address for both. Its listing names the build and says that the Proteus Licence 2.0, including Part 1,
-section B, covers it, as the licence requires of a shared fork.
+The same repo.json lists Sorcha Refit, the Proteus fork's published refit package (-Refit, from Publish-ProteusFork in
+tools\ProteusFork.ps1), so players add one address for both. Its listing says that the Proteus Licence 2.0, including
+Part 1, section B, covers it, as the licence requires of a shared fork.
 
 .EXAMPLE
-.\tools\New-SorchaRelease.ps1 -RepoUrl https://github.com/owner/Sorcha -Proteus (Publish-ProteusFork)
+.\tools\New-SorchaRelease.ps1 -RepoUrl https://github.com/owner/Sorcha -Refit (Publish-ProteusFork)
 #>
 param(
     [Parameter(Mandatory)]
     [ValidatePattern('^https://github\.com/[\w.-]+/[\w.-]+$')]
     [string]$RepoUrl,
-    # Repo, Tag, Download and Manifest of the fork's published package.
+    # Repo, Tag, Download and Manifest of the fork's published Sorcha Refit package.
     [Parameter(Mandatory)]
-    [pscustomobject]$Proteus
+    [pscustomobject]$Refit
 )
 
 $ErrorActionPreference = 'Stop'
@@ -96,20 +96,18 @@ $version = $manifest.AssemblyVersion
 # Dalamud's manifest pads <Version> to four parts; the release tag keeps the project's own three.
 $release = $version -replace '^(\d+\.\d+\.\d+)\.0$', '$1'
 $download = "$RepoUrl/releases/download/v$release/latest.zip"
-$sorcha = New-Listing $manifest $manifest.Name $manifest.Description $RepoUrl "$RepoUrl/raw/main/Sorcha/images/icon.png" $download
+$icon = "$RepoUrl/raw/main/Sorcha/images/icon.png"
+$sorcha = New-Listing $manifest $manifest.Name $manifest.Description $RepoUrl $icon $download
 
-# The fork keeps Proteus's internal name, so Dalamud treats it as Proteus: an installed official Proteus must go first.
-$proteusTag = $Proteus.Tag
-if ($Proteus.Manifest.InternalName -ne 'Proteus' -or -not $Proteus.Download.EndsWith("/v$($Proteus.Manifest.AssemblyVersion)/latest.zip")) {
-    throw "The Proteus package does not match its manifest: $($Proteus.Download)."
+# Sorcha Refit has its own internal name, so it installs beside any Proteus; Sorcha's card looks for that name.
+if ($Refit.Manifest.InternalName -ne 'SorchaRefit' -or -not $Refit.Download.EndsWith("/v$($Refit.Manifest.AssemblyVersion)/latest.zip")) {
+    throw "The Sorcha Refit package does not match its manifest: $($Refit.Download)."
 }
-$proteusDescription = "Sorcha's build of Proteus by Solona, with the body refit behind Sorcha's Fit to my body. It replaces Proteus, so " +
-    "uninstall Proteus first if you have it. Covered by the Proteus Licence 2.0, including Part 1, section B: " +
-    "$($Proteus.Repo)/blob/$proteusTag/LICENSE`n`n$($Proteus.Manifest.Description)"
-$proteusListing = New-Listing $Proteus.Manifest 'Proteus (Sorcha build)' $proteusDescription $Proteus.Repo `
-    "$($Proteus.Repo)/raw/$proteusTag/Proteus/images/icon.png" $Proteus.Download
+$refitDescription = "$($Refit.Manifest.Description) Covered by the Proteus Licence 2.0, including Part 1, section B: " +
+    "$($Refit.Repo)/blob/$($Refit.Tag)/LICENSE"
+$refitListing = New-Listing $Refit.Manifest $Refit.Manifest.Name $refitDescription $Refit.Repo $icon $Refit.Download
 
-ConvertTo-Json -InputObject @($sorcha, $proteusListing) -Depth 4 | Set-Content -LiteralPath (Join-Path $root 'repo.json') -Encoding utf8NoBOM
+ConvertTo-Json -InputObject @($sorcha, $refitListing) -Depth 4 | Set-Content -LiteralPath (Join-Path $root 'repo.json') -Encoding utf8NoBOM
 
 $size = (Get-Item -LiteralPath $zip).Length / 1MB
-Write-Output ("Sorcha {0}: latest.zip ({1:N1} MB, {2} files) checked, repo.json for v{3} and Proteus {4} at the repository root" -f $version, $size, $entries.Count, $release, $Proteus.Manifest.AssemblyVersion)
+Write-Output ("Sorcha {0}: latest.zip ({1:N1} MB, {2} files) checked, repo.json for v{3} and Sorcha Refit {4} at the repository root" -f $version, $size, $entries.Count, $release, $Refit.Manifest.AssemblyVersion)

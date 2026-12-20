@@ -14,9 +14,13 @@ internal sealed record ModSource(string Key, string Name, string Host, string Do
     public bool OwnsDownload(string url) => DownloadHost.Length > 0 && IsOn(url, DownloadHost);
 
     public bool OwnsPackage(string url)
-        => (PackageHost.Length > 0 ? IsOn(url, PackageHost) : OwnsDownload(url))
-            || LinksElsewhere && (HeliosphereLink.Parse(url) is not null || MegaLink.Parse(url) is not null || DriveLink.Parse(url) is not null
-                || PatreonLink.Parse(url) is not null);
+        => (PackageHost.Length > 0 ? IsOn(url, PackageHost) : OwnsDownload(url)) || LinksElsewhere && IsLinkElsewhere(url);
+
+    // A Heliosphere mod page or a Mega, Google Drive or Patreon link: a package Sorcha gets through that host's own client
+    // (XmaClient.DownloadAsync), whichever site listed it.
+    public static bool IsLinkElsewhere(string url)
+        => HeliosphereLink.Parse(url) is not null || MegaLink.Parse(url) is not null || DriveLink.Parse(url) is not null
+            || PatreonLink.Parse(url) is not null;
 
     // The one address rule: https on the default port, no user info, exactly this host.
     public static bool IsHttpsOn(Uri uri, string host)
@@ -39,16 +43,20 @@ internal sealed record ModSource(string Key, string Name, string Host, string Do
 // (MegaLink), Drive (DriveLink) or a Patreon post (PatreonLink). Heliosphere's terms ask unofficial clients for a
 // written exception, MEGA's ask for a registered, approved app, Drive's download host's robots.txt disallows every
 // agent, and Patreon asks to be asked before any scraping; Sorcha uses the public endpoints each site's web client
-// uses, and a source is removed if its site objects. Glamour Dresser is not listed: its API cannot filter, so every
-// client would read the whole catalog, and only about 5% of its mods are hosted. XIV Mod Archive's mods are shown a
-// ?json=true search page at a time as the player browses (XmaSearch); its packages download from its own pages
-// (through XmaClient) and its pictures from its picture server.
+// uses, and a source is removed if its site objects. XIV Mod Archive's mods are shown a ?json=true search page at a time
+// as the player browses (XmaSearch); its packages download from its own pages (through XmaClient) and its pictures from
+// its picture server. Glamour Dresser's API cannot filter and few of its mods are one click, so players never read it:
+// they download one published index of its one-click mods (GlamourDresserIndex, GlamourDresserMods), and its pictures
+// and hosted packages from its download server; its Mega, Drive and Patreon links are read like XMA's.
 internal static class ModSources
 {
     public static readonly ModSource XivModArchive = new("xma", "XIV Mod Archive", "www.xivmodarchive.com", "static.xivmodarchive.com", "www.xivmodarchive.com",
         LinksElsewhere: true);
 
-    public static readonly IReadOnlyList<ModSource> All = [XivModArchive];
+    public static readonly ModSource GlamourDresser = new("gd", "Glamour Dresser", "www.glamourdresser.com", "armoire.glamourdresser.com",
+        LinksElsewhere: true);
+
+    public static readonly IReadOnlyList<ModSource> All = [XivModArchive, GlamourDresser];
 
     public static ModSource? Find(string key) => All.FirstOrDefault(source => source.Key == key);
 
@@ -56,8 +64,16 @@ internal static class ModSources
     public static void SelfCheck()
     {
         if (All.Select(source => source.Key).Distinct().Count() != All.Count || Find("xma") != XivModArchive || Find("XMA") is not null
-            || Find("heliosphere") is not null || Find("gd") is not null)
+            || Find("heliosphere") is not null || Find("gd") != GlamourDresser)
             throw new InvalidOperationException("Mod sources must be found by their exact, unique key.");
+        if (!GlamourDresser.OwnsPage("https://www.glamourdresser.com/mods/scruffy-estinien")
+            || !GlamourDresser.OwnsPackage("https://armoire.glamourdresser.com/2026/12/Scruffy-Estinien.pmp")
+            || !GlamourDresser.OwnsDownload("https://armoire.glamourdresser.com/2026/12/a.png")
+            || GlamourDresser.OwnsPackage("https://www.glamourdresser.com/wp-json/wp/v2/mods")
+            || GlamourDresser.OwnsPackage("https://ko-fi.com/s/5ae01a12bc")
+            || GlamourDresser.OwnsPackage("https://www.xivmodarchive.com/modid/1/files/a.pmp")
+            || !GlamourDresser.OwnsPackage("https://www.patreon.com/LuxMods/posts/blue-project-tre-178769164"))
+            throw new InvalidOperationException("Glamour Dresser's packages must be on its download server or behind a link Sorcha reads.");
         if (!XivModArchive.OwnsPage("https://www.xivmodarchive.com/modid/1")
             || !XivModArchive.OwnsPage("https://WWW.XIVMODARCHIVE.COM/modid/1")
             || XivModArchive.OwnsPage("http://www.xivmodarchive.com/modid/1")

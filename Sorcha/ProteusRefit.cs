@@ -4,31 +4,34 @@ using Dalamud.Plugin.Services;
 
 namespace Sorcha;
 
-// Proteus's body refit IPC (Proteus.Refit.*, described in docs/refit-ipc.md of the sorcha-xiv/proteus fork): a body
-// mod's sizes, a refit of one garment onto one size started as a job, the job's refitted model collected once, and a
-// job cancelled. Sorcha only calls a running Proteus and contains none of its code; what Proteus makes is covered by the
-// Proteus Licence's content rules. Sorcha needs API 1.2: a preview starts its fit on its own, so moving to another card
+// Proteus's body refit IPC as Sorcha Refit serves it (SorchaRefit.*, described in docs/refit-ipc.md of the
+// sorcha-xiv/proteus fork): a body mod's sizes, a refit of one garment onto one size started as a job, the job's
+// refitted model collected once, and a job cancelled. Sorcha Refit is that refit alone, built from the fork and listed in
+// Sorcha's own plugin repository under its own internal name, so it installs beside any Proteus and no other plugin
+// can stand in for it. Sorcha only calls it and contains none of its code; what it makes is covered by the Proteus
+// Licence's content rules. Sorcha needs API 1.2: a preview starts its fit on its own, so moving to another card
 // must cancel it (Cancel), and 1.2 also takes a top's legs (BodyFit.Request, from 1.1). A request also carries the size
-// the mod names (sourceHint), which 1.3 uses to settle a size it cannot read and 1.2 ignores. An older Proteus, or one
-// without these labels, offers no refit, and Check says which so the card can send the player to the installer: the
-// fork ships as Proteus (Sorcha build) in Sorcha's own plugin repository. ListSizes reads files and Start checks them,
-// so both are called off the framework thread (SorchaWindow.BodyFit.cs); Result and Cancel are lookups.
+// the mod names (sourceHint), which 1.3 uses to settle a size it cannot read and 1.2 ignores. Without Sorcha Refit
+// running at that version, Check says why, so the card can send the player to the installer. ListSizes reads files and
+// Start checks them, so both are called off the framework thread (SorchaWindow.BodyFit.cs); Result and Cancel are
+// lookups.
 internal sealed class ProteusRefit
 {
     private const int ApiMajor = 1;
     private const int ApiMinor = 2;
+    private const int AccessoryMinor = 16;
     // How often the status is read again: the card asks every frame, and an IPC tuple allocates.
     private const ulong CheckFrames = 60;
-    private const string InternalName = "Proteus";
+    internal const string InternalName = "SorchaRefit";
+    internal const string Name = "Sorcha Refit";
 
-    // Whether Sorcha can refit, else what stands in the way: Proteus is not installed, installed but not running, a build
-    // without the refit labels (the official Proteus, or one whose API Sorcha does not call), or a refit older than ApiMinor.
+    // Whether Sorcha can refit, else what stands in the way: Sorcha Refit is not installed, installed but not running, or
+    // a build whose refit Sorcha does not call (older than ApiMinor, or loaded without its labels).
     internal enum Status
     {
         Ready,
         Missing,
         Stopped,
-        NoRefit,
         Old,
     }
 
@@ -50,17 +53,21 @@ internal sealed class ProteusRefit
     {
         this.pluginInterface = pluginInterface;
         this.log = log;
-        apiVersion = pluginInterface.GetIpcSubscriber<(int, int)>("Proteus.Refit.ApiVersion");
-        listSizes = pluginInterface.GetIpcSubscriber<string, string, string, List<(string Rel, string Group, string Section, string Name)>>("Proteus.Refit.ListSizes");
-        start = pluginInterface.GetIpcSubscriber<string, (int Job, string Message)>("Proteus.Refit.Start");
-        result = pluginInterface.GetIpcSubscriber<int, (string State, string Message, byte[]? Model)>("Proteus.Refit.Result");
-        cancel = pluginInterface.GetIpcSubscriber<int, bool>("Proteus.Refit.Cancel");
+        apiVersion = pluginInterface.GetIpcSubscriber<(int, int)>("SorchaRefit.ApiVersion");
+        listSizes = pluginInterface.GetIpcSubscriber<string, string, string, List<(string Rel, string Group, string Section, string Name)>>("SorchaRefit.ListSizes");
+        start = pluginInterface.GetIpcSubscriber<string, (int Job, string Message)>("SorchaRefit.Start");
+        result = pluginInterface.GetIpcSubscriber<int, (string State, string Message, byte[]? Model)>("SorchaRefit.Result");
+        cancel = pluginInterface.GetIpcSubscriber<int, bool>("SorchaRefit.Cancel");
     }
 
     // Whether a version Proteus offers is one Sorcha calls.
     public static bool Offers((int Major, int Minor)? version) => version is { Major: ApiMajor, Minor: >= ApiMinor };
 
-    // Whether a running Proteus offers the refit, else why not, read again every CheckFrames frames.
+    // Whether that version refits an accessory lying on the outfit's skin (BodyFit.Request's outfitTop, API 1.16); an
+    // older one leaves accessories as made, so Sorcha does not send them.
+    public static bool RefitsAccessories((int Major, int Minor)? version) => version is { Major: ApiMajor, Minor: >= AccessoryMinor };
+
+    // Whether a running Sorcha Refit offers the refit, else why not, read again every CheckFrames frames.
     public Status Check(ulong frame)
     {
         if (!everChecked || frame >= checkedFrame + CheckFrames)
@@ -78,15 +85,13 @@ internal sealed class ProteusRefit
         var version = Version();
         if (Offers(version))
             return Status.Ready;
-        if (version is { Major: ApiMajor })
-            return Status.Old;
         if (version is not null)
-            return Status.NoRefit;
+            return Status.Old;
         var plugin = pluginInterface.InstalledPlugins.FirstOrDefault(plugin => plugin.InternalName == InternalName);
-        return plugin is null ? Status.Missing : plugin.IsLoaded ? Status.NoRefit : Status.Stopped;
+        return plugin is null ? Status.Missing : plugin.IsLoaded ? Status.Old : Status.Stopped;
     }
 
-    // The version Proteus offers, or null when it offers none (not installed, not loaded, or without the refit labels).
+    // The version Sorcha Refit offers, or null when it offers none (not installed, not loaded, or without the labels).
     public (int Major, int Minor)? Version()
     {
         try
@@ -104,14 +109,14 @@ internal sealed class ProteusRefit
     public BodyFit.Size[] Sizes(string bodyFolder, string slot, string race)
         => Guarded(() => listSizes.InvokeFunc(bodyFolder, slot, race).Select(size => new BodyFit.Size(size.Rel, size.Group, size.Name)).ToArray(), [], "list a body mod's sizes");
 
-    // The job number, or 0 and why Proteus refused the request.
+    // The job number, or 0 and why Sorcha Refit refused the request.
     public (int Job, string Message) Start(string requestJson)
-        => Guarded(() => start.InvokeFunc(requestJson), (0, "Proteus did not answer."), "start a refit");
+        => Guarded(() => start.InvokeFunc(requestJson), (0, $"{Name} did not answer."), "start a refit");
 
-    // A job's state (Done, "failed", IsWaiting, or "unknown" once Proteus forgot it), with the message and, once done,
-    // the model.
+    // A job's state (Done, "failed", IsWaiting, or "unknown" once Sorcha Refit forgot it), with the message and, once
+    // done, the model.
     public (string State, string Message, byte[]? Model) Result(int job)
-        => Guarded(() => result.InvokeFunc(job), (Failed, "Proteus did not answer.", null), "read a refit");
+        => Guarded(() => result.InvokeFunc(job), (Failed, $"{Name} did not answer.", null), "read a refit");
 
     // Forgets a job Sorcha no longer wants: a queued one never runs, a running one stops at its next stage. Its result is
     // never read after this.
@@ -128,7 +133,7 @@ internal sealed class ProteusRefit
         }
         catch (Exception exception)
         {
-            log.Warning("Sorcha could not {What} through Proteus ({ErrorType}).", what, exception.GetType().Name);
+            log.Warning("Sorcha could not {What} through Sorcha Refit ({ErrorType}).", what, exception.GetType().Name);
             return fallback;
         }
     }

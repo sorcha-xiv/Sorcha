@@ -46,6 +46,16 @@ internal static class LinkedFiles
 
     public static string Name(ILinkedFile file) => file.Path[(file.Path.LastIndexOf('/') + 1)..];
 
+    // The listed file for what a click installs from a mod's link: the host's own name for one file, or the mod's name for
+    // a bundle of several; null when the name or address cannot be kept in a listing.
+    public static OnlineFile? FileFor(string modName, LinkedPick pick)
+    {
+        var name = pick.IsBundle ? OnlineCatalog.SafeFileName(modName).TrimEnd('.', ' ') + ".zip" : OnlineCatalog.SafeFileName(pick.Name);
+        return OnlineCatalog.IsBareFileName(name) && name.Length <= OnlineCatalog.MaxTextLength && pick.Url.Length <= OnlineCatalog.MaxTextLength
+            ? new OnlineFile(name, pick.Bytes, string.Empty, pick.Url)
+            : null;
+    }
+
     public static bool IsModpack(ILinkedFile file) => System.IO.Path.GetExtension(Name(file)).ToLowerInvariant() is ".pmp" or ".ttmp2";
 
     // A bundle entry's name: the file's path under the folder, each part made a plain file name, and a repeat numbered.

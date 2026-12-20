@@ -170,6 +170,9 @@ internal sealed partial class SorchaWindow
                     ResetView();
                     stageTestFrameAngle = 0;
                     stageTestFramings = stageTestFramingFailures = string.Empty;
+                    // The framings get a budget of their own: the gestures wait for the real cursor to rest, which
+                    // can take most of the opening budget while the player uses the mouse.
+                    stageTestDeadline = frame + PresentationTestTimeoutFrames;
                     BeginStageFraming(frame);
                 }
                 else

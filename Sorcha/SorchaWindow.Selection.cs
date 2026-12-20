@@ -1,6 +1,7 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
+using Dalamud.Utility;
 using static Sorcha.AppearanceNavigation;
 using static Sorcha.StudioTheme;
 
@@ -11,7 +12,8 @@ namespace Sorcha;
 // It is as tall as its content within the column, and its body scrolls beyond. It follows the selection, not the page,
 // so it stays while the player pages, searches or switches tabs, and Current appearance opens it for any layer. An
 // online card's panel shows the site's pictures, description and tags and its main action, then its installed mod's
-// settings; an installed card's its picture, Preview and settings.
+// settings; an installed card's its picture, Preview and settings, with the same page parts when the mod came from XIV
+// Mod Archive.
 internal sealed partial class SorchaWindow
 {
     private bool detailsOpen;
@@ -112,23 +114,48 @@ internal sealed partial class SorchaWindow
     }
 
     // An installed card's details: its picture when the mod has one, Preview or Take it off, the mods a recolor needs
-    // (SorchaWindow.Requirements.cs), then its settings. A mod without a picture looks for its XIV Mod Archive one
-    // (XmaSearch.LookUp, searched in the open part when it lists the mod), with the spinner in its place meanwhile.
+    // (SorchaWindow.Requirements.cs), then its settings. A mod that came from XIV Mod Archive (XmaSearch.InstalledFrom)
+    // also shows its page's parts as its XMA card does: the page's pictures, the page's link beside Preview, its creator
+    // line, its description folded, and its linked and similar mods under the settings. Its page is read when its details
+    // open, once a session, as an XMA card's is. Its Preview stays the installed mod's own, since Sorcha knows which XMA
+    // card installed a mod only for its own tryouts. A mod without a picture looks for its XIV Mod Archive one
+    // (XmaSearch.LookUp, searched in the open part when it lists the mod), with the spinner in its place meanwhile; one
+    // whose Website names its XMA page reads that page whether it has a picture or not.
     private void DrawInstalledDetail(ModChoice mod, float scale)
     {
-        var picture = InstalledPicture(mod);
-        var coming = picture is null && (InstalledPictureComing(mod)
-            || xmaSearch.LookUp(mod.XmaId, mod.Name, (mod.Categories & CurrentCategory.Category) != 0 ? CurrentCategory.Category : ModCategory.None));
-        if (picture is not null || coming)
+        var own = InstalledPicture(mod);
+        var source = xmaSearch.InstalledFrom(mod.XmaId, mod.Name);
+        var lookingUp = source is null && (own is null || mod.XmaId.Length > 0)
+            && xmaSearch.LookUp(mod.XmaId, mod.Name, own is null && (mod.Categories & CurrentCategory.Category) != 0 ? CurrentCategory.Category : ModCategory.None);
+        // The page's own card once its page was read (with its creator), else the card the installed mod's picture came from.
+        var page = source is null ? null : xmaSearch.Find(source.Mod.Key) ?? source;
+        var view = page is null ? null : xmaSearch.DetailsFor(page);
+        var ownComing = own is null && (InstalledPictureComing(mod) || lookingUp);
+        var (picture, coming, pictures) = page is null ? (own, ownComing, 0) : PagePicture(page, view, own, ownComing);
+        if (picture is not null || coming || pictures > 0)
         {
-            DrawDetailsPicture(new CardLook(mod.Name, picture, mod.Categories, false, false, string.Empty, null, PictureComing: coming), scale);
+            DrawDetailsPicture(new CardLook(mod.Name, picture, mod.Categories, false, false, string.Empty, null, PictureComing: coming), scale, pictures);
             ImGui.Spacing();
         }
-        var active = IsPreviewed(mod);
-        if (PrimaryButton(active ? "Take it off" : "Preview on your character", ButtonHeight.Row))
+        var label = IsPreviewed(mod) ? "Take it off" : "Preview on your character";
+        if (page is null ? PrimaryButton(label, ButtonHeight.Row)
+                : PrimaryButton(label, ButtonHeight.Row, ImGui.GetContentRegionAvail().X - HeightOf(ButtonHeight.Row) - ImGui.GetStyle().ItemSpacing.X))
             ToggleMod(mod);
+        if (page is not null)
+        {
+            ImGui.SameLine();
+            if (IconButton(FontAwesomeIcon.ExternalLinkAlt, $"Open on {page.Mod.Source.Name}"))
+                Util.OpenLink(page.Mod.PageUrl);
+        }
         DrawRequirement(mod);
+        // A card known only by its picture has no creator until its page is read.
+        if (page is { Mod.Author.Length: > 0 })
+            DrawOnlineByline(page.Mod);
+        if (view is not null)
+            DrawDescriptionFold(page!, view);
         DrawModDetail(mod, []);
+        if (view is not null)
+            DrawPageMods(page!, view, scale);
     }
 
     // The panel's picture: the whole row wide, 16:9 like the cards. With several pictures (pictureCount), arrows on its

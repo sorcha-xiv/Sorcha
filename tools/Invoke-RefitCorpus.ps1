@@ -31,7 +31,7 @@ exit code is 1 when a fit newly fails, got worse or is now refused.
 Penumbra's mod directory, where the garments and both body mods are installed. Defaults to PROTEUS_MODS.
 
 .PARAMETER Quick
-Only the reference garments below (45 fits of tops and 27 of bottoms, about 2 minutes instead of 8): run it after
+Only the reference garments below (60 fits of tops and 27 of bottoms, about 2 minutes instead of 8): run it after
 every change to the refit, and the whole corpus before a push.
 
 .PARAMETER Only
@@ -92,6 +92,8 @@ $gates = @{
 $reference = @(
     # Passing since the press reads the areola's rim; the report that started the gate (two tops).
     'Justice - Lotus Dust/'
+    # Its body named only in its description; passing since the press reads skin past a fold of its coarse dress.
+    '[Pocky] Laced in Leather/install/dress/'
     # Tops made for a flat chest, passing since the press redoes a nipple left through the cloth.
     'Rising Star/files/top - underkeep surcoat of fending/masc - rue - flat/'
     "Virgin Slayer for YAS/files/dress - taoist's shirt/masc flat rue/"
@@ -99,6 +101,11 @@ $reference = @(
     "Lith's Hellbound - Rue, LaRue/top size/rue medium/"
     # Got worse onto Puffy+Buff when the others were fixed.
     'Sloppy Fiend- Rue SML/top/rue m/'
+    # Already failing, and got worse once the press read skin past a fold (the fix for Laced in Leather).
+    "Cultist - Confession/p1/top - valentione emissary's ruffled dress/large rue/"
+    "Cultist - Confession/p1/top - valentione emissary's ruffled dress/large rue buff/"
+    "Cultist - Confession/p1/top - valentione emissary's ruffled dress/medium rue buff/"
+    '/p2/top options/rue m/'
     # Failing onto Puffy and Puffy+Buff, the largest of each mod.
     'Sloppy Fiend- Rue SML/top/rue s - no pasty/'
     "Cultist - Confession/p1/top - valentione emissary's ruffled dress/small rue/"

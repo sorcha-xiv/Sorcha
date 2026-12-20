@@ -63,10 +63,10 @@ internal sealed partial class SorchaWindow
             return;
         var version = proteusRefit.Version();
         var offered = ProteusRefit.Offers(version);
-        Trace("test.fit.api", offered, version is { } api ? $"Proteus offers refit API {api.Major}.{api.Minor}." : "Proteus offers no refit IPC.");
+        Trace("test.fit.api", offered, version is { } api ? $"Sorcha Refit offers refit API {api.Major}.{api.Minor}." : "Sorcha Refit offers no refit IPC.");
         if (!offered || objectTable.LocalPlayer is not { } player || BrioPreview.RaceSexId(player) is not { } raceSex)
         {
-            FinishFitTest(false, !offered ? "Load a Proteus build with the refit IPC (API 1.2)." : "No character is logged in.");
+            FinishFitTest(false, !offered ? "Load Sorcha Refit (refit API 1.2)." : "No character is logged in.");
             return;
         }
         if (!preview.Refresh())
@@ -86,11 +86,11 @@ internal sealed partial class SorchaWindow
         }
         if (listed == 0)
         {
-            FinishFitTest(false, "Proteus lists chest sizes for no installed body mod.");
+            FinishFitTest(false, "Sorcha Refit lists chest sizes for no installed body mod.");
             return;
         }
 
-        Trace("test.fit.survey", true, $"Proteus lists chest sizes for {listed} installed body mod(s).");
+        Trace("test.fit.survey", true, $"Sorcha Refit lists chest sizes for {listed} installed body mod(s).");
         fitTestNamed = null;
         if (modName.Length > 0)
         {
@@ -311,7 +311,7 @@ internal sealed partial class SorchaWindow
             {
                 reason = BodyFit.HasVersion(modOptionGroups.SelectMany(group => group.Options), CharacterBodyMod)
                     ? $"has a {CharacterBodyMod} option"
-                    : $"no single other body in its name or its options ({string.Join(", ", BodyFit.DecidingOptions(ActorOptions(mod, layer)))})";
+                    : $"no single other body in its name or its options ({string.Join(", ", BodyFit.DecidingOptions(ActorOptions(mod, layer), mod.Name, ModDescription(mod.Directory)))})";
             }
             skipped?.Add($"{mod.Name}: {reason}");
         }

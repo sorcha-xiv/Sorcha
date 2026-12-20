@@ -10,10 +10,10 @@ namespace Sorcha;
 // card or taking the mod off cancels a fit still refitting (BodyFitLeft). The card shows one switch, "Fit to <body>": on
 // while the fit shows or is on its way, off once the player switched it off or the fit failed (for the session); switched
 // on again, the fit starts at once. A missing source body is got first, behind the same switch
-// (SorchaWindow.BodyFitSource.cs). Without Proteus's refit or a body mod Sorcha cannot get, the card says only what the
-// mod was made for, with what is missing as its tooltip; when Proteus is what is missing, one button opens Dalamud's
-// installer on it (ProteusStep). The refit ships as Proteus (Sorcha build) in Sorcha's repository, under Proteus's own
-// internal name, so an official Proteus must be uninstalled first.
+// (SorchaWindow.BodyFitSource.cs). Without the refit or a body mod Sorcha cannot get, the card says what the mod was
+// made for and why it cannot be fitted; when Sorcha Refit is what is missing, one button opens Dalamud's installer on it
+// (ProteusStep). Sorcha Refit is listed in Sorcha's own repository under its own internal name, so the installer
+// offers it whatever Proteus the player has.
 // Keep this look waits for a running fit (QueueKeepLook), so a kept look holds the fit the player saw. The stack shows a
 // fit and its original as one row (SorchaWindow.CurrentLook.cs).
 internal sealed partial class SorchaWindow
@@ -48,8 +48,7 @@ internal sealed partial class SorchaWindow
         {
             ImGui.Spacing();
             WrappedText(Warning, $"Made for {plan.SourceBody}, with no {plan.Body} version.");
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip($"Cannot fit it: {plan.Blocker}");
+            WrappedText(Muted, $"Cannot fit it: {plan.Blocker}");
             if (plan.Proteus != ProteusRefit.Status.Ready)
                 DrawProteusStep(plan.Proteus);
             return;
@@ -70,9 +69,9 @@ internal sealed partial class SorchaWindow
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
         {
             ImGui.SetTooltip(plan.Fit is { } shown
-                ? $"Refitted to {BodyFit.FittedTo(shown.ModName, mod.Name)} with Proteus"
-                : plan.Bodies is null ? $"Gets {plan.SourceBody}, left off, for Proteus to refit from"
-                : $"Refits its {plan.From} model to your body with Proteus");
+                ? $"Refitted to {BodyFit.FittedTo(shown.ModName, mod.Name)} with {ProteusRefit.Name}"
+                : plan.Bodies is null ? $"Gets {plan.SourceBody}, left off, for {ProteusRefit.Name} to refit from"
+                : $"Refits its {plan.From} model to your body with {ProteusRefit.Name}");
         }
         if (running is not null || getting)
         {
@@ -82,14 +81,16 @@ internal sealed partial class SorchaWindow
     }
 
     // What stands in the way of a refit, as the card's tooltip says it, and the installer button that clears it.
-    private static (string Blocker, string Action, PluginInstallerOpenKind Kind) ProteusStep(ProteusRefit.Status status) => status switch
+    // Tip is the button's tooltip.
+    private static (string Blocker, string Action, string Tip, PluginInstallerOpenKind Kind) ProteusStep(ProteusRefit.Status status) => status switch
     {
-        ProteusRefit.Status.Missing => ("Proteus is not installed", "Install Proteus", PluginInstallerOpenKind.AllPlugins),
-        ProteusRefit.Status.Stopped => ("Proteus is installed but not running", "Enable Proteus", PluginInstallerOpenKind.InstalledPlugins),
-        ProteusRefit.Status.Old => ("this Proteus's body refit is too old", "Update Proteus", PluginInstallerOpenKind.InstalledPlugins),
-        ProteusRefit.Status.NoRefit => ("this Proteus has no body refit. Uninstall it, then install Proteus (Sorcha build)",
-            "Get Proteus (Sorcha build)", PluginInstallerOpenKind.AllPlugins),
-        _ => (string.Empty, string.Empty, PluginInstallerOpenKind.AllPlugins),
+        ProteusRefit.Status.Missing => ($"{ProteusRefit.Name} is not installed", $"Install {ProteusRefit.Name}",
+            $"Opens {ProteusRefit.Name} in the plugin installer", PluginInstallerOpenKind.AllPlugins),
+        ProteusRefit.Status.Stopped => ($"{ProteusRefit.Name} is installed but not running", $"Enable {ProteusRefit.Name}",
+            $"Opens {ProteusRefit.Name} in your installed plugins", PluginInstallerOpenKind.InstalledPlugins),
+        ProteusRefit.Status.Old => ($"{ProteusRefit.Name} is too old", $"Update {ProteusRefit.Name}",
+            $"Opens {ProteusRefit.Name} in your installed plugins", PluginInstallerOpenKind.InstalledPlugins),
+        _ => (string.Empty, string.Empty, string.Empty, PluginInstallerOpenKind.AllPlugins),
     };
 
     private void DrawProteusStep(ProteusRefit.Status status)
@@ -97,7 +98,9 @@ internal sealed partial class SorchaWindow
         var step = ProteusStep(status);
         ImGui.Spacing();
         if (SecondaryButton($"{step.Action}##ProteusStep", ButtonHeight.Row, FitWidth(step.Action)))
-            pluginInterface.OpenPluginInstallerTo(step.Kind, "Proteus");
+            pluginInterface.OpenPluginInstallerTo(step.Kind, ProteusRefit.Name);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(step.Tip);
     }
 
     // Starts the card's fit once the card has stayed open BodyFitDwell with the fit wanted and none shown, or one an older
