@@ -10,6 +10,9 @@ Sorcha through tools\Invoke-SorchaHarness.ps1:
                 (arrival opens an installed card's details panel; tryout installs and previews a generated mod from an
                 XIV Mod Archive card; texture and tattoo build a tattoo's loose texture onto the character's skin, a
                 generated one and a real one from XIV Mod Archive; wear shows a test tattoo to nearby sync pairs);
+  -Test fit     fits a clothing mod of the worn look to the character's body through Proteus and holds its chest from
+                the front and both sides (with -Options, the installed mod so named); the test.fit.view lines of the
+                timeline end each two-second view;
   -Test demo    previews hairstyles, outfits and emotes at a readable pace, for the README's recording;
   -Test toggle  sends a plain /sorcha, waits -HoldSeconds, sends /sorcha again; works with any loaded build.
 Writes .tmp\captures\<time>\ containing:
@@ -28,17 +31,18 @@ The game must be running and not minimized; the studio must be closed, outside G
 .\tools\Record-Sorcha.ps1 -Test toggle -HoldSeconds 3
 .\tools\Record-Sorcha.ps1 -Test couple -ModId 16704
 .\tools\Record-Sorcha.ps1 -Test couple -ModId 16704 -Options '3 2 place 0 0 0.45 180 1 view 90'
+.\tools\Record-Sorcha.ps1 -Test fit -Options 'laced in leather'
 #>
 #Requires -Version 7.0
 param(
-    [ValidateSet('open', 'presentation', 'recipe', 'pose', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'tattoo', 'recolor', 'wear', 'edit', 'emote', 'animation', 'idle', 'pair', 'parts', 'duet', 'couple', 'bust', 'demo', 'toggle')]
+    [ValidateSet('open', 'presentation', 'recipe', 'pose', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'tattoo', 'fit', 'recolor', 'wear', 'edit', 'emote', 'animation', 'idle', 'pair', 'parts', 'duet', 'couple', 'bust', 'demo', 'toggle')]
     [string]$Test = 'open',
     [ValidateRange(1, 30)]
     [int]$HoldSeconds = 3,
     # With -Test pair or couple, the XIV Mod Archive mod to try (Invoke-SorchaHarness.ps1's -ModId).
     [ValidatePattern('^\d+$')]
     [string]$ModId,
-    # With -Test couple and -ModId, what to try (Invoke-SorchaHarness.ps1's -Options).
+    # With -Test couple and -ModId, what to try; with -Test fit, the mod to fit (Invoke-SorchaHarness.ps1's -Options).
     [string]$Options,
     # Scene-change score (0-1) above which a frame counts as a visible change.
     [ValidateRange(0.001, 1)]
@@ -117,14 +121,11 @@ try {
             Start-Sleep -Seconds $HoldSeconds
             & $harness -Test toggle
         }
-        elseif ($Options) {
-            & $harness -Test $Test -ModId $ModId -Options $Options
-        }
-        elseif ($ModId) {
-            & $harness -Test $Test -ModId $ModId
-        }
         else {
-            & $harness -Test $Test
+            $run = @{ Test = $Test }
+            if ($ModId) { $run.ModId = $ModId }
+            if ($Options) { $run.Options = $Options }
+            & $harness @run
         }
     }
     catch {

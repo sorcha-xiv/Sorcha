@@ -12,6 +12,9 @@ namespace Sorcha;
 // size is reused. A worn look without such a layer ends the test after the survey. /sorcha test fit <name> first
 // previews the installed clothing mod whose name holds <name> over the worn look and fits only that one, so a look
 // without it fails the test with why it was passed; a fit of it an older Proteus made comes off first, as on its card.
+// A fit drawn on the actor is then held on the chest from the front and from each side at three quarters, the views of the
+// fork's corpus gate, long enough to record (tools\Record-Sorcha.ps1 -Test fit): the files on the actor do not prove
+// the drawing, and skin through the cloth shows only in the picture.
 internal sealed partial class SorchaWindow
 {
     private enum FitTestStep
@@ -22,6 +25,7 @@ internal sealed partial class SorchaWindow
         WaitingForBody,
         WaitingForFit,
         WaitingForFiles,
+        Holding,
         WaitingForExit,
     }
 
@@ -45,6 +49,11 @@ internal sealed partial class SorchaWindow
     private static readonly TimeSpan FitTestGearLoad = TimeSpan.FromSeconds(10);
     private string fitTestLayer = string.Empty;
     private string fitTestOutcome = string.Empty;
+    private static readonly TimeSpan FitTestViewHold = TimeSpan.FromSeconds(2);
+    // Each view and the turn that brings the stage to it from the one before (50 degrees to a side).
+    private static readonly (string Name, float Turn)[] FitTestViews = [("from the front", 0f), ("turned to one side", 0.873f), ("turned to the other side", -1.746f)];
+    private int fitTestView;
+    private long fitTestViewStarted;
 
     public void StartFitTest() => StartFitTest(string.Empty);
 
@@ -222,6 +231,27 @@ internal sealed partial class SorchaWindow
                 }
                 Trace("test.fit.files", true, $"The fit layer shows {files} file(s) on the actor.");
                 fitTestOutcome = $"{fitTestSource!.Name} was fitted to {fitTestBody}, previewed above the original and drawn on the actor.";
+                brio.Frame(CameraFrame.UpperBody);
+                fitTestView = 0;
+                fitTestViewStarted = Stopwatch.GetTimestamp();
+                fitTestStep = FitTestStep.Holding;
+                break;
+
+            case FitTestStep.Holding:
+                if (Stopwatch.GetElapsedTime(fitTestViewStarted) < FitTestViewHold)
+                    return;
+                Trace("test.fit.view", true, $"The fit's chest was held {FitTestViewHold.TotalSeconds:0} s {FitTestViews[fitTestView].Name}.");
+                if (++fitTestView < FitTestViews.Length)
+                {
+                    if (!brio.Rotate(FitTestViews[fitTestView].Turn))
+                    {
+                        FailFitTest($"The actor could not be turned: {brio.Status}");
+                        return;
+                    }
+                    fitTestViewStarted = Stopwatch.GetTimestamp();
+                    return;
+                }
+                // Exit puts the actor's facing back.
                 Close();
                 fitTestStep = FitTestStep.WaitingForExit;
                 break;

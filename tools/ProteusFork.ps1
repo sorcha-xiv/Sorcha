@@ -21,8 +21,9 @@ function Invoke-Fork {
 }
 
 # Refuses a fork that is not clean on its branch (a rebase in progress has no branch), or one that lacks a commit pushed
-# to origin from elsewhere. git cherry compares by content, so commits an earlier run rebased without pushing still count
-# as held.
+# to origin from elsewhere. A trial merge of origin's branch compares content, so commits an earlier run rebased without
+# pushing still count as held, even when upstream changed the lines around them (git cherry's patch ids differ then).
+# A conflict counts as lacking.
 function Assert-ProteusForkReady {
     if (-not (Test-Path -LiteralPath (Join-Path $script:proteusFork '.git'))) {
         throw "No Proteus fork checkout at $script:proteusFork."
@@ -34,7 +35,8 @@ function Assert-ProteusForkReady {
         throw 'The Proteus fork has local changes. Commit them or wait for them to be committed first.'
     }
     $null = Invoke-Fork fetch -q --no-tags origin $script:proteusBranch
-    if (Invoke-Fork cherry HEAD "origin/$script:proteusBranch" | Where-Object { $_.StartsWith('+') }) {
+    $merged = & git -C $script:proteusFork merge-tree --write-tree HEAD "origin/$script:proteusBranch" | Select-Object -First 1
+    if ($LASTEXITCODE -ne 0 -or $merged -ne (Invoke-Fork rev-parse 'HEAD^{tree}')) {
         throw "origin/$script:proteusBranch has fork commits this checkout lacks. Pull them first."
     }
 }
