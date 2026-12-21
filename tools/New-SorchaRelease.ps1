@@ -105,7 +105,7 @@ if ($Refit.Manifest.InternalName -ne 'SorchaRefit' -or -not $Refit.Download.Ends
 }
 $refitDescription = "$($Refit.Manifest.Description) Covered by the Proteus Licence 2.0, including Part 1, section B: " +
     "$($Refit.Repo)/blob/$($Refit.Tag)/LICENSE"
-$refitListing = New-Listing $Refit.Manifest $Refit.Manifest.Name $refitDescription $Refit.Repo $icon $Refit.Download
+$refitListing = New-Listing $Refit.Manifest $Refit.Manifest.Name $refitDescription $Refit.Repo $Refit.Manifest.IconUrl $Refit.Download
 
 ConvertTo-Json -InputObject @($sorcha, $refitListing) -Depth 4 | Set-Content -LiteralPath (Join-Path $root 'repo.json') -Encoding utf8NoBOM
 

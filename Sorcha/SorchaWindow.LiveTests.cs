@@ -35,6 +35,9 @@ internal sealed partial class SorchaWindow
         // Chat 2 is optional: without it the studio opens with no chat, so its absence passes.
         checks.Add(("Chat 2 IPC", true, chatApiAvailable ? (chatVisible ? "visible" : "available, currently hidden") : "not running (optional)"));
 
+        var refitInstalls = refitInstall.Probe();
+        checks.Add(("Sorcha Refit installs", refitInstalls.Reachable, refitInstalls.Detail));
+
         var brioDiagnostics = brio.Diagnose();
         checks.Add((
             "Brio IPC",
@@ -118,6 +121,7 @@ internal sealed partial class SorchaWindow
         new(() => shareTestStep != ShareTestStep.Idle, AdvanceShareTest),
         new(() => commandTestStep != CommandTestStep.Idle, AdvanceCommandTest),
         new(() => fitTestStep != FitTestStep.Idle, AdvanceFitTest),
+        new(() => skinFitTestStep != SkinFitTestStep.Idle, AdvanceSkinFitTest),
     ];
 
     private bool IsTestRunning => Array.Exists(testSteps, static step => step.Running());

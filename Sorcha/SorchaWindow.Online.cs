@@ -215,8 +215,9 @@ internal sealed partial class SorchaWindow
     }
 
     // The listed mods of one site tab for the current part that pass the search and filters: Glamour Dresser's (as their
-    // link reads left them), else every other listing's. XIV Mod Archive's search applies the body mod filter itself.
-    // The part list calls this only when its view or the listings change (SorchaWindow.PartList.cs).
+    // link reads left them, without those an earlier session found holding no file), else every other listing's. XIV Mod
+    // Archive's search applies the body mod filter itself. The part list calls this only when its view or the listings
+    // change (SorchaWindow.PartList.cs).
     private IReadOnlyList<OnlineEntry> OnlineMatches(bool glamourDresserTab)
     {
         if (selectedSection < 0)
@@ -224,7 +225,8 @@ internal sealed partial class SorchaWindow
         var bodyMod = glamourDresserTab && BodyMods.AppliesTo(CurrentCategory.Category) ? onlineBodyMod : string.Empty;
         var filter = new OnlineFilter(CompanionQuery(partSearch), onlineBody, onlineRace, bodyMod);
         return online.Entries
-            .Where(entry => (entry.Mod.Source == ModSources.GlamourDresser) == glamourDresserTab && OnlineCatalog.Matches(entry.Mod, CurrentCategory.Category, filter))
+            .Where(entry => (entry.Mod.Source == ModSources.GlamourDresser) == glamourDresserTab && OnlineCatalog.Matches(entry.Mod, CurrentCategory.Category, filter)
+                && !(glamourDresserTab && glamourDresser.IsLeftOut(entry)))
             .Select(entry => glamourDresserTab ? glamourDresser.Current(entry) : entry)
             .ToArray();
     }

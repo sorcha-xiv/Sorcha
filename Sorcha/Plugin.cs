@@ -1,6 +1,7 @@
 using Dalamud.Game.Command;
 using Dalamud.IoC;
 using Dalamud.Plugin;
+using Dalamud.Plugin.Ipc;
 using Dalamud.Plugin.Services;
 
 namespace Sorcha;
@@ -8,6 +9,9 @@ namespace Sorcha;
 public sealed class Plugin : IDalamudPlugin
 {
     private const string CommandName = "/sorcha";
+
+    /// <summary>Opens the studio like its Open button; Sorcha Refit's installer buttons call it (its RefitPlugin).</summary>
+    private const string OpenLabel = "Sorcha.Open";
 
     [PluginService]
     private static IDalamudPluginInterface PluginInterface { get; set; } = null!;
@@ -50,6 +54,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly GlamourerPreview glamourer;
     private readonly PenumbraPreview preview;
     private readonly SorchaWindow window;
+    private readonly ICallGateProvider<object> openProvider;
     // Every live test by its /sorcha test name, in the order the help lists them; tools\Invoke-SorchaHarness.ps1 runs
     // them by these names.
     private readonly (string Name, Action Start)[] tests;
@@ -65,7 +70,7 @@ public sealed class Plugin : IDalamudPlugin
         chatTwo = new ChatTwoBridge(PluginInterface, CommandManager, Log);
         glamourer = new GlamourerPreview(PluginInterface, DataManager, Log);
         preview = new PenumbraPreview(PluginInterface, DataManager, Log);
-        window = new SorchaWindow(PluginInterface, preview, glamourer, brio, chatTwo, ObjectTable, TextureProvider, TextureReadback, ChatGui, KeyState, DataManager, Log);
+        window = new SorchaWindow(PluginInterface, preview, glamourer, brio, chatTwo, ObjectTable, TextureProvider, TextureReadback, ChatGui, CommandManager, KeyState, DataManager, Log);
         tests = PluginInterface.IsDev ?
         [
             ("presentation", window.StartPresentationTest),
@@ -125,6 +130,8 @@ public sealed class Plugin : IDalamudPlugin
         Framework.Update += window.Update;
         PluginInterface.UiBuilder.OpenConfigUi += window.Open;
         PluginInterface.UiBuilder.OpenMainUi += window.Open;
+        openProvider = PluginInterface.GetIpcProvider<object>(OpenLabel);
+        openProvider.RegisterAction(window.Open);
         warmup = CodeWarmup.Start(Log, warmupCancellation.Token);
         Log.Information("Sorcha loaded.");
     }
@@ -146,6 +153,7 @@ public sealed class Plugin : IDalamudPlugin
         Framework.Update -= window.Update;
         PluginInterface.UiBuilder.OpenConfigUi -= window.Open;
         PluginInterface.UiBuilder.OpenMainUi -= window.Open;
+        openProvider.UnregisterAction();
         CommandManager.RemoveHandler(CommandName);
         window.Dispose();
         preview.Dispose();
@@ -221,6 +229,8 @@ public sealed class Plugin : IDalamudPlugin
             return () => window.StartCoupleTest(coupleOptions);
         if (name.StartsWith("fit ", StringComparison.Ordinal))
             return () => window.StartFitTest(name["fit ".Length..].Trim());
+        if (name.StartsWith("skinfit ", StringComparison.Ordinal))
+            return () => window.StartSkinFitTest(name["skinfit ".Length..].Trim());
         return tests.FirstOrDefault(test => test.Name == name).Start;
     }
 

@@ -90,7 +90,8 @@ With -Test couple and -ModId, what to try after the id (Sorcha's CoupleTestOptio
 [hold <seconds>] [relook] (the partner comes back as a copy of the player after the hold, and is checked again).
 For example '3 2 place 0 0 0.45 180 1 view 90 hold 20'. Sorcha refuses anything else, and the run then times out.
 With -Test fit, part of an installed clothing mod's name ('laced in leather'): the studio previews that mod over
-the worn look and fits it alone.
+the worn look and fits it alone. With -Test skinfit (run only this way), part of an installed Tattoos mod's name
+('love womb'): the studio previews it over the worn look and fits it to the character's skin.
 
 .PARAMETER WaitForReloadAfter
 A dalamud.log length captured before a Release build. The harness first waits until the reloaded Sorcha logs
@@ -98,7 +99,7 @@ after that point that its code is compiled ([Warmup]), so the checks run against
 first frames are not spent compiling it.
 #>
 param(
-    [ValidateSet('doctor', 'presentation', 'recipe', 'pose', 'open', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'dawntrail', 'ears', 'outfit', 'tattoo', 'xma', 'required', 'heliosphere', 'mega', 'drive', 'patreon', 'hosts', 'files', 'clone', 'height', 'fit', 'recolor', 'wear', 'edit', 'command', 'clothes', 'clothes2', 'emote', 'companions', 'animation', 'idle', 'pair', 'parts', 'duet', 'couple', 'bust', 'demo', 'share', 'shareon', 'shareoff', 'sharecheck', 'toggle', 'audit', 'all')]
+    [ValidateSet('doctor', 'presentation', 'recipe', 'pose', 'open', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'dawntrail', 'ears', 'outfit', 'tattoo', 'xma', 'required', 'heliosphere', 'mega', 'drive', 'patreon', 'hosts', 'files', 'clone', 'height', 'fit', 'skinfit', 'recolor', 'wear', 'edit', 'command', 'clothes', 'clothes2', 'emote', 'companions', 'animation', 'idle', 'pair', 'parts', 'duet', 'couple', 'bust', 'demo', 'share', 'shareon', 'shareoff', 'sharecheck', 'toggle', 'audit', 'all')]
     [string]$Test = 'doctor',
     [ValidateRange(10, 600)]
     [int]$TimeoutSeconds = 120,
@@ -145,6 +146,9 @@ function Get-SorchaTestSpec([string]$Name) {
     elseif ($Name -eq 'fit') {
         $spec.MinimumTimeout = 720
     }
+    elseif ($Name -eq 'skinfit') {
+        $spec.MinimumTimeout = 420
+    }
     elseif ($Name -eq 'emote') {
         # Nearby players see the wave. The studio must not loop it.
         $spec.Before = '/wave'
@@ -160,8 +164,11 @@ function Get-SorchaTestSpec([string]$Name) {
 if ($ModId -and $Test -notin 'pair', 'couple', 'required') {
     throw '-ModId works only with -Test pair, couple or required.'
 }
-if ($Options -and $Test -ne 'fit' -and -not ($Test -eq 'couple' -and $ModId)) {
-    throw '-Options works only with -Test couple and -ModId, or with -Test fit.'
+if ($Options -and $Test -notin 'fit', 'skinfit' -and -not ($Test -eq 'couple' -and $ModId)) {
+    throw '-Options works only with -Test couple and -ModId, or with -Test fit or skinfit.'
+}
+if ($Test -eq 'skinfit' -and -not $Options) {
+    throw '-Test skinfit needs -Options with part of a Tattoos mod''s name.'
 }
 $all = @('doctor', 'presentation', 'recipe', 'pose', 'open', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'dawntrail', 'outfit')
 $traceLine = [regex]'\[Sorcha\] \[Trace \d+\] (?<step>.+?) (?<outcome>PASS|FAIL): (?<detail>.*)$'

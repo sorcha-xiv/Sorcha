@@ -21,11 +21,14 @@ internal sealed partial class PenumbraPreview
     // still the current one.
     private void PublishRequirements(
         IReadOnlyCollection<KeyValuePair<string, ModFiles>> files,
-        IReadOnlyDictionary<string, (string Path, string Image)> packages)
+        IReadOnlyDictionary<string, (string Path, string Image)> packages,
+        IReadOnlyList<ModChoice> published)
     {
+        var bodies = published.Where(mod => (mod.Categories & ModCategory.Body) != 0).Select(mod => mod.Directory).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var found = ModRequirements.Find(files, GameHas,
             directory => packages.TryGetValue(directory, out var package) ? ModRequirements.ReadMaterialTextures(package.Path) : [],
-            directory => packages.TryGetValue(directory, out var package) ? ModRequirements.ReadModelMaterials(package.Path) : []);
+            directory => packages.TryGetValue(directory, out var package) ? ModRequirements.ReadModelMaterials(package.Path) : [],
+            bodies.Contains);
         if (!ReferenceEquals(files, Volatile.Read(ref modFiles)))
             return;
         Volatile.Write(ref requirements, found);
@@ -37,7 +40,7 @@ internal sealed partial class PenumbraPreview
     public IReadOnlyList<HeliosphereLink> OriginalsOf(ModChoice mod) => FilesOf(mod).Originals;
 
     // Lumina reads the game's file index; a path it cannot parse counts as the game's, so it never raises a warning.
-    private bool GameHas(string path)
+    public bool GameHas(string path)
     {
         try
         {

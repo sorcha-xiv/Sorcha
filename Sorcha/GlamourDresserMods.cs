@@ -11,7 +11,8 @@ namespace Sorcha;
 // A mod behind a Mega, Drive or Patreon link names no file until the link is read, so the cards of the page on screen are
 // read one at a time (Check, shown as the card's checking spinner, as on XIV Mod Archive's tab), and a click on one not
 // read yet reads it first (ResolveAsync). What a read finds is kept for the plugin's lifetime (Chosen): the file a click
-// installs, or none, and then the card opens the mod on Glamour Dresser.
+// installs, or none, and then the card opens the mod on Glamour Dresser, and later sessions leave the mod out
+// (GlamourDresserLeftOut).
 internal sealed class GlamourDresserMods : IDisposable
 {
     public const string LoadFailed = "Glamour Dresser's mods could not be loaded. Try again later.";
@@ -23,6 +24,7 @@ internal sealed class GlamourDresserMods : IDisposable
     private readonly OnlineLibrary library;
     private readonly IPluginLog log;
     private readonly CancellationTokenSource stop = new();
+    private readonly GlamourDresserLeftOut leftOut;
     // Link reads by mod key, started by a check or a click. A failed read stays, so checks do not ask its host again this
     // session; a click replaces it.
     private readonly Dictionary<string, Task<OnlineEntry>> reads = new(StringComparer.Ordinal);
@@ -40,6 +42,7 @@ internal sealed class GlamourDresserMods : IDisposable
         this.library = library;
         this.log = log;
         Folder = Path.Combine(library.Root, ModSources.GlamourDresser.Key);
+        leftOut = new GlamourDresserLeftOut(Folder);
     }
 
     public string Folder { get; }
@@ -66,6 +69,9 @@ internal sealed class GlamourDresserMods : IDisposable
 
     // The entry as its link read left it, or as listed.
     public OnlineEntry Current(OnlineEntry entry) => Chosen.TryGetValue(entry.Mod.Key, out var read) ? read : entry;
+
+    // Whether an earlier session's read found this version of the mod holding no file, so the tab leaves it out.
+    public bool IsLeftOut(OnlineEntry entry) => leftOut.Contains(entry.Mod);
 
     public bool IsChecking(OnlineEntry entry)
     {
@@ -134,6 +140,15 @@ internal sealed class GlamourDresserMods : IDisposable
     private async Task FetchAsync()
     {
         var path = Path.Combine(Folder, "listing.json");
+        // Before the tab's cards are fixed, which waits for this fetch (IsLoading).
+        try
+        {
+            leftOut.Load();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            log.Warning("Sorcha could not read the Glamour Dresser mods it left out ({ErrorType}).", exception.GetType().Name);
+        }
         try
         {
             if (File.Exists(path) && DateTime.UtcNow - File.GetLastWriteTimeUtc(path) < MaxAge)
@@ -164,14 +179,27 @@ internal sealed class GlamourDresserMods : IDisposable
                 : DriveLink.Parse(url) is { } drive ? await clients.Drive.ChooseAsync(drive, stop.Token).ConfigureAwait(false)
                 : PatreonLink.Parse(url) is { } patreon ? await clients.Patreon.ChooseAsync(patreon, stop.Token).ConfigureAwait(false)
                 : null;
-            var read = (pick is null ? null : LinkedFiles.FileFor(entry.Mod.Name, pick)) is { } file
-                ? library.Entry(entry.Folder, entry.Mod with { File = file })
-                : OpensOnSite(entry);
+            var file = pick is null ? null : LinkedFiles.FileFor(entry.Mod.Name, pick);
+            var read = file is null ? OpensOnSite(entry) : library.Entry(entry.Folder, entry.Mod with { File = file });
             Keep(entry.Mod.Key, read);
+            if (file is null)
+                Remember(entry.Mod);
             return read;
         });
 
     private void Keep(string key, OnlineEntry read) => ImmutableInterlocked.Update(ref chosen, known => known.SetItem(key, read));
+
+    private void Remember(OnlineMod mod)
+    {
+        try
+        {
+            leftOut.Remember(mod);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            log.Warning("Sorcha could not save a Glamour Dresser mod it left out ({ErrorType}).", exception.GetType().Name);
+        }
+    }
 
     // A card whose link holds nothing to install: like an XIV Mod Archive card without a file, it opens its page.
     private static OnlineEntry OpensOnSite(OnlineEntry entry)

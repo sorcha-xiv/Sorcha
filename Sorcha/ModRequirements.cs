@@ -8,8 +8,11 @@ namespace Sorcha;
 // materials name, never the game's. Neither Penumbra's mod format nor XIV Mod Archive records what a mod needs, and
 // descriptions name it in free text, so the files decide. A mod whose replaced files are all textures
 // (ModFiles.OnlyTextures), at least one of which the game does not have, is a recolor: those textures load only where
-// another mod's material names them. Its bases are the installed mods whose .mtrl files name one of them. A material
-// keeps its texture paths as plain zero-terminated ASCII, so finding them needs no parsing of the format.
+// another mod's material names them. Its bases are the installed mods whose .mtrl files name one of them. A body's skin
+// textures are shared paths ("chara/bibo_raen_base.tex") that skins and tattoos replace for that body, and that a whole
+// skin with its own materials names too: on a path a body mod's material names, only body mods are bases, so such a
+// skin competes with the others and is never kept under them. A material keeps its texture paths as plain
+// zero-terminated ASCII, so finding them needs no parsing of the format.
 // The other way round: a mod that replaces gear models and no gear material, whose models name a gear material that
 // neither the game nor the mod has, needs the mod it reshapes, which holds that material ("model only, download the
 // original"). Its bases are the installed mods replacing that material in any material set. A model keeps its material
@@ -35,14 +38,15 @@ internal static partial class ModRequirements
     // Mod directory -> the directories of the installed mods it needs (empty when none is installed). gameHas answers
     // whether the game itself has a file; materialTextures lists the texture paths a mod's materials name, and is asked
     // only when some mod is a recolor; modelMaterials lists the material names a mod's models hold, and is asked only for
-    // a mod that replaces gear models and no gear material.
+    // a mod that replaces gear models and no gear material. isBody tells a body mod by its directory.
     public static Dictionary<string, string[]> Find(
         IReadOnlyCollection<KeyValuePair<string, ModFiles>> mods,
         Func<string, bool> gameHas,
         Func<string, IEnumerable<string>> materialTextures,
-        Func<string, IEnumerable<string>> modelMaterials)
+        Func<string, IEnumerable<string>> modelMaterials,
+        Func<string, bool> isBody)
     {
-        var found = FindRecolors(mods, gameHas, materialTextures);
+        var found = FindRecolors(mods, gameHas, materialTextures, isBody);
         foreach (var (directory, bases) in FindModelOnly(mods, gameHas, modelMaterials))
             found[directory] = bases;
         return found;
@@ -109,7 +113,8 @@ internal static partial class ModRequirements
     private static Dictionary<string, string[]> FindRecolors(
         IReadOnlyCollection<KeyValuePair<string, ModFiles>> mods,
         Func<string, bool> gameHas,
-        Func<string, IEnumerable<string>> materialTextures)
+        Func<string, IEnumerable<string>> materialTextures,
+        Func<string, bool> isBody)
     {
         var recolored = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (directory, files) in mods)
@@ -130,6 +135,11 @@ internal static partial class ModRequirements
                     namedBy[path] = directories = [];
                 directories.Add(directory);
             }
+        foreach (var directories in namedBy.Values)
+        {
+            if (directories.Any(isBody))
+                directories.RemoveAll(directory => !isBody(directory));
+        }
 
         return recolored.ToDictionary(
             pair => pair.Key,
@@ -233,12 +243,22 @@ internal static partial class ModRequirements
             ["Other"] = [vanilla],
             ["Crimmas"] = [sweater],
         };
-        var found = Find(mods, path => path == vanilla, directory => materials.GetValueOrDefault(directory) ?? [], _ => []);
+        var found = Find(mods, path => path == vanilla, directory => materials.GetValueOrDefault(directory) ?? [], _ => [], _ => false);
         if (found.Count != 2 || !found["crimmas"].SequenceEqual(["Yawn"]) || found["Lonely"].Length != 0 || found.ContainsKey("Tattoo"))
             throw new InvalidOperationException("Recolor requirement matching failed.");
 
+        // Love womb tattoo: a whole Bibo+ skin whose material names the shared skin textures that Sinful Nun's tattoo
+        // replaces alone and Rue+'s material names too. Rue+ is the tattoo's base; Love womb only competes with it.
+        const string raenBase = "chara/bibo_raen_base.tex";
+        var skins = Find([new("Sinful Nun", ModFiles.None with { OnlyTextures = [raenBase] }), new("Rue+", ModFiles.None), new("Love womb", ModFiles.None)],
+            _ => false, directory => directory == "Sinful Nun" ? [] : [raenBase], _ => [], directory => directory == "Rue+");
+        var noBody = Find([new("Sinful Nun", ModFiles.None with { OnlyTextures = [raenBase] }), new("Love womb", ModFiles.None)],
+            _ => false, directory => directory == "Sinful Nun" ? [] : [raenBase], _ => [], _ => false);
+        if (!skins["Sinful Nun"].SequenceEqual(["Rue+"]) || !noBody["Sinful Nun"].SequenceEqual(["Love womb"]))
+            throw new InvalidOperationException("On a body's skin texture, only body mods may be a recolor's bases.");
+
         var asked = false;
-        if (Find([mods[2], mods[3]], _ => true, _ => { asked = true; return []; }, _ => { asked = true; return []; }).Count != 0 || asked)
+        if (Find([mods[2], mods[3]], _ => true, _ => { asked = true; return []; }, _ => { asked = true; return []; }, _ => false).Count != 0 || asked)
             throw new InvalidOperationException("Materials and models must be read only when a mod may need another.");
 
         // Koneko's Spring Ribbon Rue+ YAS: one female top model naming the original's "b" material and a skin material;
@@ -266,9 +286,9 @@ internal static partial class ModRequirements
             "Refit" => ["/mt_c0201e6072_top_a.mtrl"],
             _ => throw new InvalidOperationException("Only a mod with models and no gear material may have its models read."),
         };
-        var needs = Find(gear, gameFiles.Contains, _ => [], Named);
+        var needs = Find(gear, gameFiles.Contains, _ => [], Named, _ => false);
         if (needs.Count != 1 || !needs["koneko yas"].SequenceEqual(["Koneko"])
-            || !Find([gear[0]], gameFiles.Contains, _ => [], Named)["Koneko YAS"].SequenceEqual(Array.Empty<string>()))
+            || !Find([gear[0]], gameFiles.Contains, _ => [], Named, _ => false)["Koneko YAS"].SequenceEqual(Array.Empty<string>()))
             throw new InvalidOperationException("A model-only mod must need the installed mods holding the gear materials the game lacks.");
         if (ReadMaterialTextures(Path.Combine(Path.GetTempPath(), "sorcha-missing-mod-" + Guid.NewGuid())).Count != 0)
             throw new InvalidOperationException("A missing mod folder must name no textures.");

@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using Dalamud.Bindings.ImGui;
-using Dalamud.Interface;
 using static Sorcha.StudioTheme;
 
 namespace Sorcha;
@@ -11,9 +10,10 @@ namespace Sorcha;
 // while the fit shows or is on its way, off once the player switched it off or the fit failed (for the session); switched
 // on again, the fit starts at once. A missing source body is got first, behind the same switch
 // (SorchaWindow.BodyFitSource.cs). Without the refit or a body mod Sorcha cannot get, the card says what the mod was
-// made for and why it cannot be fitted; when Sorcha Refit is what is missing, one button opens Dalamud's installer on it
-// (ProteusStep). Sorcha Refit is listed in Sorcha's own repository under its own internal name, so the installer
-// offers it whatever Proteus the player has.
+// made for and why it cannot be fitted; when Sorcha Refit is what stands in the way, one button clears it from the studio
+// (SorchaWindow.RefitSetup.cs). Sorcha Refit is listed in Sorcha's own repository under its own internal name, so the
+// installer offers it whatever Proteus the player has. A tattoo made for another skin gets the same switch, "Fit to Gen3
+// skin" (SorchaWindow.SkinFit.cs).
 // Keep this look waits for a running fit (QueueKeepLook), so a kept look holds the fit the player saw. The stack shows a
 // fit and its original as one row (SorchaWindow.CurrentLook.cs).
 internal sealed partial class SorchaWindow
@@ -34,6 +34,7 @@ internal sealed partial class SorchaWindow
         bodyFitSourceTried.Clear();
         bodyFitWaiting = null;
         keepAfterFit = null;
+        ResetRefitSetup();
     }
 
     // Under a previewed mod's gear rows, after Wear it alone.
@@ -43,8 +44,8 @@ internal sealed partial class SorchaWindow
             return;
         var running = bodyFit is { } job && IsSelectedMod(job.Source.Directory, mod.Directory) ? job : null;
         var declined = bodyFitDeclined.Contains(mod.Directory);
-        var getting = plan.Bodies is null && GettingSourceBody(plan.SourceBody);
-        if (plan.Bodies is null && plan.Fit is null && !plan.GetsSource && !getting)
+        var getting = !plan.CanFit && GettingSourceBody(plan.SourceBody);
+        if (!plan.CanFit && plan.Fit is null && !plan.GetsSource && !getting)
         {
             ImGui.Spacing();
             WrappedText(Warning, $"Made for {plan.SourceBody}, with no {plan.Body} version.");
@@ -59,7 +60,7 @@ internal sealed partial class SorchaWindow
         var on = plan.Fit is not null || running is not null || getting || !declined;
         // Switching on refits, which needs Proteus and both body mods (or getting the source body); another mod's fit, or a
         // body being got for one, blocks it too.
-        ImGui.BeginDisabled(!CanEdit || !on && (plan.Bodies is null && !plan.GetsSource || bodyFit is not null || bodyFitSource is not null));
+        ImGui.BeginDisabled(!CanEdit || !on && (!plan.CanFit && !plan.GetsSource || bodyFit is not null || bodyFitSource is not null));
         if (ImGui.Checkbox($"Fit to {plan.Body}##BodyFit", ref on))
         {
             var fit = plan.Fit;
@@ -69,8 +70,9 @@ internal sealed partial class SorchaWindow
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
         {
             ImGui.SetTooltip(plan.Fit is { } shown
-                ? $"Refitted to {BodyFit.FittedTo(shown.ModName, mod.Name)} with {ProteusRefit.Name}"
-                : plan.Bodies is null ? $"Gets {plan.SourceBody}, left off, for {ProteusRefit.Name} to refit from"
+                ? BodyFit.FittedTo(shown.ModName, mod.Name) is { } onto && SkinFit.IsOnto(onto) ? $"Fitted to your {onto}" : $"Refitted to {BodyFit.FittedTo(shown.ModName, mod.Name)} with {ProteusRefit.Name}"
+                : plan.Skin is { } skin ? skin.Converts ? $"Moves its skin onto your body's layout with {ProteusRefit.Name}" : "Gives its skin the textures your body mod keeps elsewhere"
+                : !plan.CanFit ? $"Gets {plan.SourceBody}, left off, for {ProteusRefit.Name} to refit from"
                 : $"Refits its {plan.From} model to your body with {ProteusRefit.Name}");
         }
         if (running is not null || getting)
@@ -80,35 +82,12 @@ internal sealed partial class SorchaWindow
         }
     }
 
-    // What stands in the way of a refit, as the card's tooltip says it, and the installer button that clears it.
-    // Tip is the button's tooltip.
-    private static (string Blocker, string Action, string Tip, PluginInstallerOpenKind Kind) ProteusStep(ProteusRefit.Status status) => status switch
-    {
-        ProteusRefit.Status.Missing => ($"{ProteusRefit.Name} is not installed", $"Install {ProteusRefit.Name}",
-            $"Opens {ProteusRefit.Name} in the plugin installer", PluginInstallerOpenKind.AllPlugins),
-        ProteusRefit.Status.Stopped => ($"{ProteusRefit.Name} is installed but not running", $"Enable {ProteusRefit.Name}",
-            $"Opens {ProteusRefit.Name} in your installed plugins", PluginInstallerOpenKind.InstalledPlugins),
-        ProteusRefit.Status.Old => ($"{ProteusRefit.Name} is too old", $"Update {ProteusRefit.Name}",
-            $"Opens {ProteusRefit.Name} in your installed plugins", PluginInstallerOpenKind.InstalledPlugins),
-        _ => (string.Empty, string.Empty, string.Empty, PluginInstallerOpenKind.AllPlugins),
-    };
-
-    private void DrawProteusStep(ProteusRefit.Status status)
-    {
-        var step = ProteusStep(status);
-        ImGui.Spacing();
-        if (SecondaryButton($"{step.Action}##ProteusStep", ButtonHeight.Row, FitWidth(step.Action)))
-            pluginInterface.OpenPluginInstallerTo(step.Kind, ProteusRefit.Name);
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(step.Tip);
-    }
-
     // Starts the card's fit once the card has stayed open BodyFitDwell with the fit wanted and none shown, or one an older
     // Proteus made shown, which comes off first (TakeOffOutdatedFit). Deferred like the switch: a start reads the actor's
     // models, and the fit changes the stack.
     private void WaitToFit(ModChoice mod, BodyFitPlan plan, bool declined)
     {
-        if (declined || plan.Bodies is null && !plan.GetsSource || plan.Fit is not null && !plan.FitOutdated || bodyFit is not null || bodyFitSource is not null || !CanEdit)
+        if (declined || !plan.CanFit && !plan.GetsSource || plan.Fit is not null && !plan.FitOutdated || bodyFit is not null || bodyFitSource is not null || !CanEdit)
         {
             bodyFitWaiting = null;
             return;
@@ -123,7 +102,7 @@ internal sealed partial class SorchaWindow
             return;
         bodyFitWaiting = null;
         requestedAction = plan.Fit is { } outdated ? () => TakeOffOutdatedFit(outdated)
-            : plan.Bodies is null ? () => StartBodyFitSource(mod, plan.SourceBody) : () => StartBodyFit(mod);
+            : !plan.CanFit ? () => StartBodyFitSource(mod, plan.SourceBody) : () => StartBodyFit(mod);
     }
 
     private void SwitchBodyFitOn(ModChoice mod)

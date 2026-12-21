@@ -35,7 +35,7 @@ internal sealed class XmaClient : IDisposable
         browser = new XmaBrowser(browserProfileFolder, pluginFolder, log);
         Mega = new MegaClient(web);
         Drive = new DriveClient(web);
-        Patreon = new PatreonClient(web);
+        Patreon = new PatreonClient(web, Mega, Drive);
         Account = new XmaAccount(this, accountFile, log);
         BrowserOnly = Account.Remembered;
     }

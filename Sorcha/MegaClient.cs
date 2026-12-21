@@ -41,8 +41,10 @@ internal sealed class MegaClient(OnlineWeb web)
             ? await ChooseAsync(file, cancellation).ConfigureAwait(false) : null;
 
     // What a click on this link would install, or null when it holds nothing Sorcha installs or leads nowhere. Throws
-    // what LinkedFiles.IsReadFailure accepts when Mega does not answer.
-    public async Task<LinkedPick?> ChooseAsync(MegaLink link, CancellationToken cancellation)
+    // what LinkedFiles.IsReadFailure accepts when Mega does not answer. titled: the mod's own name where the link may be
+    // a creator's whole archive (a Patreon post's "Download here"); when exactly one folder in it bears that name, only
+    // that folder's single installable file counts. No bundle is offered there, since a bundle downloads the whole link.
+    public async Task<LinkedPick?> ChooseAsync(MegaLink link, CancellationToken cancellation, string titled = "")
     {
         try
         {
@@ -54,7 +56,10 @@ internal sealed class MegaClient(OnlineWeb web)
                     && LinkedFiles.Choose([new MegaFile(link.Handle, name, size, link.KeyBytes)]) is [_]
                     ? new LinkedPick(name, size, link.Address, false) : null;
             }
-            return LinkedFiles.Choose(await ListAsync(link, cancellation).ConfigureAwait(false)) switch
+            var files = await ListAsync(link, cancellation).ConfigureAwait(false);
+            if (titled.Length > 0 && UnderOnlyFolderNamed(files, titled) is { } titledFiles)
+                return LinkedFiles.Choose(titledFiles) is [var only] ? new LinkedPick(only.Name, only.Size, link.WithNode(only.Handle).Address, false) : null;
+            return LinkedFiles.Choose(files) switch
             {
                 null => null,
                 [var one] => new LinkedPick(one.Name, one.Size, link.WithNode(one.Handle).Address, false),
@@ -125,6 +130,21 @@ internal sealed class MegaClient(OnlineWeb web)
         if (!answer.TryGetProperty("f", out var nodes) || nodes.ValueKind != JsonValueKind.Array)
             throw new JsonException("Mega's folder listing has no nodes.");
         return ReadNodes(nodes, link);
+    }
+
+    // The files under the one folder of a listing named name (at any depth, case and outer spaces ignored), or null when
+    // no folder or several bear it.
+    internal static IReadOnlyList<MegaFile>? UnderOnlyFolderNamed(IReadOnlyList<MegaFile> files, string name)
+    {
+        var folders = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in files)
+        {
+            var parts = file.Path.Split('/');
+            for (var index = 0; index < parts.Length - 1; index++)
+                if (parts[index].Trim().Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))
+                    folders.Add(string.Join('/', parts[..(index + 1)]) + "/");
+        }
+        return folders.Count == 1 ? [.. files.Where(file => file.Path.StartsWith(folders.First(), StringComparison.Ordinal))] : null;
     }
 
     internal static IReadOnlyList<MegaFile> ReadNodes(JsonElement nodes, MegaLink link)
@@ -286,6 +306,15 @@ internal sealed class MegaClient(OnlineWeb web)
             || !Paths(ReadNodes(listing.RootElement, link.WithNode("FILEBBBB"))).SequenceEqual(["B.pmp"])
             || ReadNodes(listing.RootElement, link with { Key = new MegaLink(true, "BbsXkRRD", "_hsF-gsqWhDxhHloIlzCSA").Key }).Count != 0)
             throw new InvalidOperationException("A Mega folder's files must be the ones under its own folder that its key decrypts.");
+
+        // A creator's archive: one mod's folder per year, some names reused across years.
+        static MegaFile File(string path) => new("FILEFILE", path, 10, new byte[32]);
+        MegaFile[] archive = [File("2021/Mocha Shine.7z"), File("2022/Valeria/Valeria.png"), File("2022/Valeria/Imeris - Valeria.ttmp2"),
+            File("2022/Ghaleon/Ghaleon.rar"), File("2023/Ghaleon/Ghaleon.rar"), File("2023/Valeriana/Valeriana.pmp")];
+        if (!Paths(UnderOnlyFolderNamed(archive, " valeria")).SequenceEqual(["2022/Valeria/Valeria.png", "2022/Valeria/Imeris - Valeria.ttmp2"])
+            || UnderOnlyFolderNamed(archive, "Ghaleon") is not null || UnderOnlyFolderNamed(archive, "Mocha Shine.7z") is not null
+            || UnderOnlyFolderNamed(archive, "2022/Valeria") is not null)
+            throw new InvalidOperationException("A mod's own folder in an archive must be the only folder bearing its name.");
     }
 #endif
 }

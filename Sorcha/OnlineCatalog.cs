@@ -451,7 +451,9 @@ internal static class OnlineCatalog
         if (DisplayText("[DVNO] 5：15") != "[DVNO] 5:15" || DisplayText("snapdragon ⚘ horns") != "snapdragon horns"
             || DisplayText("⁺cerobi") != "+cerobi" || DisplayText("[☀️DT] Lipstick") != "[DT] Lipstick" || DisplayText("🅺🅰🆉") != string.Empty)
             throw new InvalidOperationException("Site text must be reduced to characters the game font draws.");
-        if (Size(1005) != "1 KB" || Size(112_813_852) != "112.8 MB" || Size(2_000_000_000) != "2.0 GB"
+        // Sizes use the player's decimal separator, so the expected text does too.
+        var point = CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator;
+        if (Size(1005) != "1 KB" || Size(112_813_852) != $"112{point}8 MB" || Size(2_000_000_000) != $"2{point}0 GB"
             || RaceSummary([]) != "Races not listed" || RaceSummary(Races) != "All races" || RaceSummary(["Au Ra"]) != "Au Ra" || RaceSummary(Races[..5]) != "5 races")
             throw new InvalidOperationException("Online card text is wrong.");
         if (BodyFor(0) != "Male" || BodyFor(1) != "Female" || BodyFor(null) != string.Empty

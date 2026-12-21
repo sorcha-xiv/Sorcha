@@ -201,6 +201,14 @@ internal sealed partial class PenumbraPreview
     public void ForgetWornMod(string directory)
         => wornLayers = wornLayers.Where(layer => !layer.ModDirectory.Equals(directory, StringComparison.OrdinalIgnoreCase)).ToArray();
 
+    // A worn mod made again under its folder (an outdated fit, SorchaWindow.BodyFitRenew.cs): the worn look still holds
+    // it, so nothing changes to save, but the player keeps drawing the old files until redrawn, which Cancel then does.
+    public void OweRedrawForReplacedMod(string directory)
+    {
+        if (wornLayers.Any(layer => layer.ModDirectory.Equals(directory, StringComparison.OrdinalIgnoreCase)))
+            playerRedrawOwed = true;
+    }
+
     // Loaded files on the player's character from each worn layer, or null if Penumbra cannot say.
     public int[]? WornFilesOnPlayer() => CountLayerFiles(PlayerObjectIndex, wornLayers);
 

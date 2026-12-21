@@ -30,8 +30,13 @@ internal sealed partial class SorchaWindow
     // refit (Proteus says what stands in the way), or a body mod is missing. GetsSource: the missing body is the source, which
     // Sorcha has not tried to get this session (SorchaWindow.BodyFitSource.cs). Fit is the layer of a fit of the mod shown
     // over it, else null; FitOutdated: an older Proteus made it, so the card makes it again (SorchaWindow.BodyFitRenew.cs).
+    // A tattoo's plan (SorchaWindow.SkinFit.cs) names skins ("Gen3 skin") as its bodies and carries Skin, what its fit
+    // changes, in place of Bodies.
     private sealed record BodyFitPlan(string Body, string SourceBody, string From, BodyFitBodies? Bodies, RecipeLayer? Fit, string Blocker = "",
-        bool GetsSource = false, ProteusRefit.Status Proteus = ProteusRefit.Status.Ready, bool FitOutdated = false);
+        bool GetsSource = false, ProteusRefit.Status Proteus = ProteusRefit.Status.Ready, bool FitOutdated = false, SkinFit.Plan? Skin = null)
+    {
+        public bool CanFit => Bodies is not null || Skin is not null;
+    }
 
     // The installed body mods' folders, and the character's body mod's options.
     private sealed record BodyFitBodies(string SourceFolder, string TargetFolder, Dictionary<string, List<string>> TargetChosen);
@@ -56,8 +61,9 @@ internal sealed partial class SorchaWindow
     private readonly ProteusRefit proteusRefit;
     private BodyFitJob? bodyFit;
     // The plan for the selected mod, made again only when the mod, its options, the stack, the library, the character's
-    // body mod or Proteus's availability changes, since the card asks every frame and a plan reads Penumbra settings.
-    private (string Directory, object Groups, object Layers, object Mods, string Body, ProteusRefit.Status Proteus)? bodyFitPlannedFor;
+    // body mod, Proteus's availability or the skin fits' read changes, since the card asks every frame and a plan reads
+    // Penumbra settings.
+    private (string Directory, object Groups, object Layers, object Mods, string Body, ProteusRefit.Status Proteus, int Skins, bool ConvertsSkin)? bodyFitPlannedFor;
     private BodyFitPlan? bodyFitPlan;
     // Mod descriptions the plan read (BodyFit.SourceBody's last resort), by mod directory: read from disk once a session.
     private readonly Dictionary<string, string> bodyFitDescriptions = new(StringComparer.OrdinalIgnoreCase);
@@ -66,16 +72,18 @@ internal sealed partial class SorchaWindow
     {
         var body = CharacterBodyMod;
         var proteus = proteusRefit.Check(pluginInterface.UiBuilder.FrameCount);
-        (string, object, object, object, string, ProteusRefit.Status) key = (mod.Directory, modOptionGroups, preview.ActiveLayers, preview.Mods, body, proteus);
+        var convertsSkin = (mod.Categories & ModCategory.Tattoos) != 0 && proteusRefit.ConvertsSkinTextures;
+        (string, object, object, object, string, ProteusRefit.Status, int, bool) key
+            = (mod.Directory, modOptionGroups, preview.ActiveLayers, preview.Mods, body, proteus, skinFitNeedsVersion, convertsSkin);
         if (bodyFitPlannedFor == key)
             return bodyFitPlan;
         bodyFitPlannedFor = key;
-        return bodyFitPlan = body.Length > 0 ? PlanBodyFit(mod, body, proteus) : null;
+        return bodyFitPlan = PlanBodyFit(mod, body, proteus, convertsSkin);
     }
 
     // Null when the mod is not a clothing layer of the stack made for one other body mod, or it has an option named for
-    // the character's.
-    private BodyFitPlan? PlanBodyFit(ModChoice mod, string body, ProteusRefit.Status proteus)
+    // the character's; a Tattoos layer is planned as a skin fit (SorchaWindow.SkinFit.cs).
+    private BodyFitPlan? PlanBodyFit(ModChoice mod, string body, ProteusRefit.Status proteus, bool convertsSkin)
     {
         var layers = preview.ActiveLayers;
         var at = -1;
@@ -84,7 +92,11 @@ internal sealed partial class SorchaWindow
             if (layers[index].Enabled && IsSelectedMod(layers[index].ModDirectory, mod.Directory))
                 at = index;
         }
-        if ((mod.Categories & ClothingParts) == 0 || at < 0 || BodyFit.HasVersion(modOptionGroups.SelectMany(group => group.Options), body))
+        if (at < 0)
+            return null;
+        if ((mod.Categories & ClothingParts) == 0)
+            return (mod.Categories & ModCategory.Tattoos) != 0 ? PlanSkinFit(mod, layers, at, proteus, convertsSkin) : null;
+        if (body.Length == 0 || BodyFit.HasVersion(modOptionGroups.SelectMany(group => group.Options), body))
             return null;
         var layer = layers[at];
         var description = ModDescription(mod.Directory);
@@ -155,6 +167,11 @@ internal sealed partial class SorchaWindow
     {
         if (bodyFit is not null)
             return;
+        if (BodyFitPlanFor(mod) is { Skin: { } skin })
+        {
+            StartSkinFit(mod, skin);
+            return;
+        }
         if (BodyFitPlanFor(mod) is not { Bodies: { } bodies } plan || brio.Actor is not { } actor)
         {
             DeclineBodyFit(mod.Directory);
@@ -364,7 +381,7 @@ internal sealed partial class SorchaWindow
             Trace("fit.refit", false, $"{skip} It shows as made.");
         foreach (var keep in outcome.Kept)
             Trace("fit.refit", true, keep);
-        Trace("fit.install", true, $"{outcome.Models} model(s) refitted; Penumbra queued the fit.");
+        Trace("fit.install", true, $"{outcome.Models} file(s) fitted; Penumbra queued the fit.");
     }
 
     // Called by AdvanceArrivals with the mods that just arrived: the fit being installed is recorded, filed and shown over

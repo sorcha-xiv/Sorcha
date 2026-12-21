@@ -167,7 +167,7 @@ internal sealed partial class BrioPreview
     private bool IsInView(Vector3 position)
         => gameGui.WorldToScreen(position, out _, out var inView) && inView;
 
-    public bool ShowNativeUi() => SetNativeUiVisible();
+    public bool ShowNativeUi() => SetNativeUiVisibility(true);
 
     // ChatTwoHudCheck hides the HUD for a few frames before an actor connects. Stop shows it again if the session ends
     // first (restoreNativeUi); the after-exit keeper is left off, because in the player's own GPose CompleteGposeExit

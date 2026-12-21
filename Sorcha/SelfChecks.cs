@@ -56,8 +56,10 @@ internal static class SelfChecks
         ModSources.SelfCheck();
         OnlineCatalog.SelfCheck();
         GlamourDresserIndex.SelfCheck();
+        GlamourDresserLeftOut.SelfCheck();
         BodyMods.SelfCheck();
         BodyFit.SelfCheck();
+        SkinFit.SelfCheck();
         BareBodyFiles.SelfCheck();
         XmaSearch.SelfCheck();
         XmaAccount.SelfCheck();

@@ -190,7 +190,7 @@ internal static class BodyFit
         if (on <= 0)
             return null;
         var onto = inner[(on + " on ".Length)..];
-        return BodyMods.Labels.Any(label => onto.StartsWith(label + " ", StringComparison.Ordinal)) ? onto : null;
+        return BodyMods.Labels.Any(label => onto.StartsWith(label + " ", StringComparison.Ordinal)) || SkinFit.IsOnto(onto) ? onto : null;
     }
 
     // For each layer name, the index of the layer it is a fit of (FittedTo), else -1.
@@ -243,13 +243,20 @@ internal static class BodyFit
             outfitTop = IsAccessory(garment.Slot) ? outfitTop : null,
         });
 
-    // A Penumbra modpack whose only content is the models, each at its game path, in the layout TattooBuilder.WritePack
-    // uses (meta.json and default_mod.json), written whole or not at all. stamp (Stamp) is its version.
+    // A Penumbra modpack whose only content is the models, each at its game path. stamp (Stamp) is its version.
     public static void WritePack(string packPath, string modName, string description, string stamp, IReadOnlyList<(string GamePath, byte[] Model)> models)
     {
         if (models.Count == 0 || models.Any(model => !GearModel.IsMatch(model.GamePath) || model.Model.Length == 0)
             || models.DistinctBy(model => model.GamePath, StringComparer.OrdinalIgnoreCase).Count() != models.Count)
             throw new InvalidDataException("The fitted models could not be saved as a mod.");
+        WriteFiles(packPath, modName, description, stamp,
+            [.. models.Select((model, index) => (model.GamePath, $"models/{index}.mdl", (Action<Stream>)(stream => stream.Write(model.Model))))]);
+    }
+
+    // A fit mod (a clothing fit's or a skin fit's, SkinFit.WritePack): each file at its game path from its entry, written by
+    // its writer, in the layout TattooBuilder.WritePack uses (meta.json and default_mod.json), written whole or not at all.
+    internal static void WriteFiles(string packPath, string modName, string description, string stamp, IReadOnlyList<(string GamePath, string Entry, Action<Stream> Write)> files)
+    {
         Directory.CreateDirectory(Path.GetDirectoryName(packPath)!);
         var partial = packPath + ".part";
         try
@@ -271,14 +278,14 @@ internal static class BodyFit
                 {
                     Name = string.Empty,
                     Description = string.Empty,
-                    Files = models.Select((model, index) => (model.GamePath, Index: index)).ToDictionary(model => model.GamePath, model => $"models\\{model.Index}.mdl"),
+                    Files = files.ToDictionary(file => file.GamePath, file => file.Entry.Replace('/', '\\')),
                     FileSwaps = new Dictionary<string, string>(),
                     Manipulations = Array.Empty<object>(),
                 });
-                for (var index = 0; index < models.Count; index++)
+                foreach (var file in files)
                 {
-                    using var stream = archive.CreateEntry($"models/{index}.mdl", CompressionLevel.Fastest).Open();
-                    stream.Write(models[index].Model);
+                    using var stream = archive.CreateEntry(file.Entry, CompressionLevel.Fastest).Open();
+                    file.Write(stream);
                 }
             }
             File.Move(partial, packPath, overwrite: true);

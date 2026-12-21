@@ -6,7 +6,8 @@ namespace Sorcha;
 // tryout still in "Sorcha tryouts", TryoutRemovalBlocker); one the player moved out is kept as it is. Shown over its
 // original, it comes off when the card would start a fit (WaitToFit), so the actor draws the original's models for the
 // refit; the finished refit then deletes it through Penumbra and installs the new fit under the same name, so its folder,
-// and the saved looks that hold it, stay the same.
+// and the saved looks that hold it, stay the same. A worn look then has nothing to save, and the player is redrawn when
+// the studio's preview ends so the character shows the new fit.
 internal sealed partial class SorchaWindow
 {
     // Each fit's mod version by mod directory, read from its meta.json once; forgotten when the fit is deleted.
@@ -22,7 +23,8 @@ internal sealed partial class SorchaWindow
                 return false;
             stamp = fitStamps[fit.Directory] = SlowStep.Measure(log, "studio.fit-stamp", () => BodyFit.Version(folder));
         }
-        return BodyFit.MadeByOlderProteus(stamp, current);
+        // A skin fit is no refit, so no Proteus makes it outdated (SkinFit.Stamp).
+        return stamp != SkinFit.Stamp && BodyFit.MadeByOlderProteus(stamp, current);
     }
 
     // The names of the source's installed fits an older Proteus made, which a fit replaces rather than reuses.
@@ -44,6 +46,7 @@ internal sealed partial class SorchaWindow
         if (TryoutRemovalBlocker(fit) is not null || IsPreviewed(fit) && !RemoveMod(fit.Directory) || !preview.RemoveFromLibrary(fit))
             return false;
         fitStamps.Remove(fit.Directory);
+        preview.OweRedrawForReplacedMod(fit.Directory);
         // Penumbra raised its deletion during the call: the ledger forgets the directory now, before the new fit arrives
         // under it and is recorded.
         AdvanceTryoutLedger();

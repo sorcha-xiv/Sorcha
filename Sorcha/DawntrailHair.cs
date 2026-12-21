@@ -33,7 +33,7 @@ internal static class DawntrailHair
     private const uint NormalSampler = 0x0C5EC1F1;
     private const uint MaskSampler = 0x8A4E82B6;
     // Penumbra's MtrlFile.Texture.DX11: the game loads the file name with "--" in front.
-    private const ushort Dx11Flag = 0x8000;
+    internal const ushort Dx11Flag = 0x8000;
     private const int HeaderBytes = 16;
 
     internal readonly record struct Constant(uint Id, ushort Offset, ushort Size);

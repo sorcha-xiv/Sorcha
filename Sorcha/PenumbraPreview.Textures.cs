@@ -6,7 +6,8 @@ using Penumbra.Api.IpcSubscribers;
 namespace Sorcha;
 
 // What a tattoo built from a loose texture needs from Penumbra (TattooBuilder): the body skin textures on the actor,
-// and Penumbra's own texture conversion.
+// and Penumbra's own texture conversion; and what a skin fit reads (SorchaWindow.SkinFit.cs): the body skin materials on
+// the actor and their files.
 internal sealed partial class PenumbraPreview
 {
     // The shader package of every skin material, and its base colour sampler (Penumbra names a texture after its
@@ -38,6 +39,54 @@ internal sealed partial class PenumbraPreview
         {
             log.Warning("Sorcha could not read the actor's skin textures from Penumbra ({ErrorType}).", exception.GetType().Name);
             return [];
+        }
+    }
+
+    // The body skin materials on the actor: each one's game path and the file Penumbra serves it from (a mod's file on
+    // disk, or a game path). Empty when Penumbra cannot say. Runs on the framework thread (Penumbra walks the actor's
+    // resource tree without names, as cheap as MeasureVisibleFiles), once per settled change.
+    public IReadOnlyList<(string GamePath, string File)> BodySkinMaterials(IGameObject actor)
+    {
+        try
+        {
+            if (getResourceTrees.Invoke(false, [actor.ObjectIndex]) is not [{ } tree])
+                return [];
+            var found = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var node in tree.Nodes)
+                CollectMaterials(node, found, 0);
+            return [.. found.Select(pair => (pair.Key, pair.Value))];
+        }
+        catch (Exception exception)
+        {
+            log.Warning("Sorcha could not read the actor's skin materials from Penumbra ({ErrorType}).", exception.GetType().Name);
+            return [];
+        }
+    }
+
+    private static void CollectMaterials(ResourceNodeDto node, Dictionary<string, string> found, int depth)
+    {
+        if (depth > MaxTreeDepth || node.Children is not { } children)
+            return;
+        if (node.Type == ResourceType.Mtrl && IsBodySkin(node, children) && node.GamePath is { Length: > 0 } gamePath && node.ActualPath is { Length: > 0 } actualPath)
+            found.TryAdd(gamePath.ToLowerInvariant(), actualPath);
+        foreach (var child in children)
+            CollectMaterials(child, found, depth + 1);
+    }
+
+    // A material's bytes, from a file on disk or the game's data; null when it cannot be read or is larger than a
+    // material can be (its header holds its size in 16 bits).
+    public byte[]? ReadMaterial(string file)
+    {
+        try
+        {
+            if (!Path.IsPathFullyQualified(file))
+                return dataManager.GetFile(file)?.Data is { Length: <= ushort.MaxValue } data ? data : null;
+            var info = new FileInfo(file);
+            return info.Exists && info.Length <= ushort.MaxValue ? File.ReadAllBytes(file) : null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
         }
     }
 

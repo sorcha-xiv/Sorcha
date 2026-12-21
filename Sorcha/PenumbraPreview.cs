@@ -336,7 +336,7 @@ internal sealed partial class PenumbraPreview
             {
                 foreach (var (directory, package) in packages)
                     files.TryAdd(directory, ReshapedModels.Read(package.Path));
-                PublishRequirements(files, packages);
+                PublishRequirements(files, packages, published);
                 IReadOnlyList<ModChoice> withThumbnails = published
                     .Select(mod => packages.TryGetValue(mod.Directory, out var package)
                         ? mod with

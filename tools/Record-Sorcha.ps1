@@ -13,6 +13,7 @@ Sorcha through tools\Invoke-SorchaHarness.ps1:
   -Test fit     fits a clothing mod of the worn look to the character's body through Sorcha Refit and holds its chest from
                 the front and both sides (with -Options, the installed mod so named); the test.fit.view lines of the
                 timeline end each two-second view;
+  -Test skinfit fits the installed Tattoos mod named in -Options to the character's skin and holds the upper body;
   -Test demo    previews hairstyles, outfits and emotes at a readable pace, for the README's recording;
   -Test toggle  sends a plain /sorcha, waits -HoldSeconds, sends /sorcha again; works with any loaded build.
 Writes .tmp\captures\<time>\ containing:
@@ -32,17 +33,18 @@ The game must be running and not minimized; the studio must be closed, outside G
 .\tools\Record-Sorcha.ps1 -Test couple -ModId 16704
 .\tools\Record-Sorcha.ps1 -Test couple -ModId 16704 -Options '3 2 place 0 0 0.45 180 1 view 90'
 .\tools\Record-Sorcha.ps1 -Test fit -Options 'laced in leather'
+.\tools\Record-Sorcha.ps1 -Test skinfit -Options 'love womb'
 #>
 #Requires -Version 7.0
 param(
-    [ValidateSet('open', 'presentation', 'recipe', 'pose', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'tattoo', 'fit', 'recolor', 'wear', 'edit', 'emote', 'animation', 'idle', 'pair', 'parts', 'duet', 'couple', 'bust', 'demo', 'toggle')]
+    [ValidateSet('open', 'presentation', 'recipe', 'pose', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'tattoo', 'fit', 'skinfit', 'recolor', 'wear', 'edit', 'emote', 'animation', 'idle', 'pair', 'parts', 'duet', 'couple', 'bust', 'demo', 'toggle')]
     [string]$Test = 'open',
     [ValidateRange(1, 30)]
     [int]$HoldSeconds = 3,
     # With -Test pair or couple, the XIV Mod Archive mod to try (Invoke-SorchaHarness.ps1's -ModId).
     [ValidatePattern('^\d+$')]
     [string]$ModId,
-    # With -Test couple and -ModId, what to try; with -Test fit, the mod to fit (Invoke-SorchaHarness.ps1's -Options).
+    # With -Test couple and -ModId, what to try; with -Test fit or skinfit, the mod to fit (Invoke-SorchaHarness.ps1's -Options).
     [string]$Options,
     # Scene-change score (0-1) above which a frame counts as a visible change.
     [ValidateRange(0.001, 1)]

@@ -50,6 +50,8 @@ internal sealed partial class SorchaWindow
     private readonly IDataManager dataManager;
     private readonly IPluginLog log;
     private readonly EmoteMotions emotes;
+    // Penumbra's texture reading and writing, for built tattoos, Dawntrail updates and skin fits.
+    private readonly PenumbraTextureCodec textureCodec;
     private bool isOpen;
     private int selectedSection;
     private int selectedCategory;
@@ -107,6 +109,7 @@ internal sealed partial class SorchaWindow
         ITextureProvider textureProvider,
         ITextureReadbackProvider textureReadback,
         IChatGui chatGui,
+        ICommandManager commandManager,
         IKeyState keyState,
         IDataManager dataManager,
         IPluginLog log)
@@ -133,7 +136,7 @@ internal sealed partial class SorchaWindow
         xmaSearch = new XmaSearch(xma, online, online.Root, log);
         glamourDresser = new GlamourDresserMods(web, xma, online, log);
         tryoutLedger = new TryoutLedger(pluginInterface.GetPluginConfigDirectory());
-        var textureCodec = new PenumbraTextureCodec(preview, log);
+        textureCodec = new PenumbraTextureCodec(preview, log);
         tattooBuilder = new TattooBuilder(textureCodec, log);
         dawntrailUpgrade = new DawntrailUpgrade(textureCodec, log);
         if (tryoutLedger.Problem.Length > 0)
@@ -142,7 +145,8 @@ internal sealed partial class SorchaWindow
         if (posePlacements.Problem.Length > 0)
             log.Warning("Sorcha starts with every pose partner where its files put it: {Problem}", posePlacements.Problem);
         butt = new CustomizePlusButt(pluginInterface, log);
-        proteusRefit = new ProteusRefit(pluginInterface, log);
+        proteusRefit = new ProteusRefit(pluginInterface, commandManager, log);
+        refitInstall = new SorchaRefitInstall(log);
         wear = new RecipeWear(pluginInterface, objectTable, preview, butt, recipeStore, log);
         lookShare = new LookShare(objectTable, dataManager, preview, settings, log);
         this.textureProvider = textureProvider;
@@ -438,6 +442,7 @@ internal sealed partial class SorchaWindow
         audit.Lap("visible-files");
         AdvanceTattooFit();
         audit.Lap("tattoo-fit");
+        AdvanceRefitSetup();
         AdvanceDownloads();
         audit.Lap("downloads");
         EnsureBoostMods();

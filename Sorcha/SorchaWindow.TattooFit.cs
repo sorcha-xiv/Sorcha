@@ -7,7 +7,8 @@ namespace Sorcha;
 // with the outfit hidden as Tattoos shows it (SorchaWindow.BareBody.cs), since some bodies load their torso skin only
 // bare. Sorcha knows a mod's textures only when textures are all it replaces (ModFiles.OnlyTextures), so a tattoo that
 // also replaces anything else stays listed. A tattoo in the stack or opened from elsewhere stays listed too. The others
-// wait behind one button under the list.
+// wait behind one button under the list. The same settled read plans the skin fits of the stack's tattoos
+// (SorchaWindow.SkinFit.cs).
 internal sealed partial class SorchaWindow
 {
     // The Tattoos mods that replace only textures the actor does not load, from the last read; empty until the first.
@@ -26,6 +27,7 @@ internal sealed partial class SorchaWindow
         tattooFitReadFor = null;
         showOtherBodyTattoos = false;
         tattooFitVersion++;
+        ResetSkinFit();
     }
 
     // Called every frame from Update; reads Penumbra's loaded files (about as cheap as the visible-files measurement)
@@ -40,6 +42,7 @@ internal sealed partial class SorchaWindow
         var loaded = SlowStep.Measure(log, "studio.tattoo-fit", () => preview.LoadedGamePaths(actor));
         if (loaded.Count == 0)
             return;
+        ReadSkinFit(actor);
         var others = preview.Mods
             .Where(mod => (mod.Categories & ModCategory.Tattoos) != 0 && FitsBody(mod, loaded) == false)
             .Select(mod => mod.Directory)

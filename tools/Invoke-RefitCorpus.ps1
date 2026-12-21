@@ -11,7 +11,8 @@ cloth against the author's own model on Rue+:
 This builds the fork's tests into bin\refit-qa, so the Proteus build the game has loaded stays untouched, runs the
 gates one after the other, and leaves in .tmp\refit-corpus\<time>-<fork commit>-<full|quick|some>\:
   corpus.tsv   the tops, one line per fit: result (ok, FAIL or refused), mod, file, chest, skin pixels shown, the
-               author's, and the seconds the refit took, a hash of the fitted model and the seconds of each stage;
+               author's, and the seconds the refit took, a hash of the fitted model, its creases and teeth (below)
+               and the seconds of each stage;
   bottoms.tsv  the bottoms, the same with legs for chest, then the pose the counts are of and every pose's count
                beside the author's;
   *.png        one sheet per garment: its author's model on Rue+, then its fit onto each size (skin pink, cloth
@@ -20,12 +21,17 @@ gates one after the other, and leaves in .tmp\refit-corpus\<time>-<fork commit>-
                with FAIL-. Read these for what a count cannot tell: a nipple pressed into a pit, or a breast the
                cloth leaves bare;
   test.log     the test run's own output.
-The whole corpus leaves about 300 MB of sheets, so every run deletes the sheets of runs over a week old; their result
-files stay to compare with.
-It then compares each gate with the newest earlier run that holds every fit of this one, and lists the fits that
-newly fail, are fixed, are now refused or no longer are, or show over 20 px more or less skin, and says how many fitted
-models differ: none, for a change meant to leave every fit as it was. Without such a run it lists the failing fits. The
-exit code is 1 when a fit newly fails, got worse or is now refused.
+The whole corpus leaves about 300 MB of sheets, so every run deletes the sheets of any checkout's runs over a week old;
+their result files stay to compare with.
+The skin count misses a panel the refit crumpled over skin it still covers, so each fit also counts its creases (cloth
+edges bent over 45 degrees more than as authored) and its teeth (hem corners sharpened over 45 degrees).
+It then compares each gate with the newest earlier run sharing the most fits with this one (every fit while the
+library is unchanged), and lists the fits that newly fail, are fixed, are now refused or no longer are, show over 20 px
+more or less skin, or gained over 10 creases or teeth and over 5% (more creased, more teeth: read their sheets), and
+the garments installed since that fail; it says how many fitted models differ: none, for a change meant to leave every
+fit as it was. An earlier run without the crease columns compares the skin alone. Without such a run it lists the
+failing fits. The exit code is 1 when a fit newly fails, got worse, is now refused, or is more
+creased or toothed.
 
 .PARAMETER ModDirectory
 Penumbra's mod directory, where the garments and both body mods are installed. Defaults to PROTEUS_MODS.
@@ -47,7 +53,7 @@ The earlier run to compare with (a folder of .tmp\refit-corpus, by name or path)
 .PARAMETER Fork
 Another checkout of the fork to test, such as a worktree, instead of .tmp\proteus-fork. Its runs go to
 .tmp\refit-corpus-<its folder's name>, so a run of the fork itself never takes one of them to compare with; name a run of
-the fork with -Against and its full path.
+the fork with -Against and its full path. Naming .tmp\proteus-fork itself is the same as leaving -Fork out.
 
 .PARAMETER AtOnce
 How many fits run at once (the gate's PROTEUS_CORPUS_PARALLEL) instead of three quarters of the processors.
@@ -77,10 +83,15 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$fork = if ($Fork) { (Resolve-Path -LiteralPath $Fork).Path } else { Join-Path $root '.tmp\proteus-fork' }
-$runs = Join-Path $root ('.tmp\refit-corpus' + $(if ($Fork) { '-' + (Split-Path $fork -Leaf) }))
+$ownFork = Join-Path $root '.tmp\proteus-fork'
+$fork = if ($Fork) { [IO.Path]::TrimEndingDirectorySeparator((Resolve-Path -LiteralPath $Fork).Path) } else { $ownFork }
+$runs = Join-Path $root ('.tmp\refit-corpus' + $(if ($fork -ne $ownFork) { '-' + (Split-Path $fork -Leaf) }))
 # The gates' own tolerance: a fit fails more than this many skin pixels past its author's model.
 $tolerance = 20
+# A fit's creases or teeth count as risen past both of these: a crumpled panel adds tens, and a change to the refit
+# moves a smooth fit's count by a few.
+$creaseTolerance = 10
+$creaseShare = 0.05
 # Each gate's test class, its result file and that file's size column.
 $gates = @{
     Tops    = @{ Test = 'RueTopsCorpusLocalTests'; File = 'corpus.tsv'; Size = 'chest' }
@@ -151,6 +162,10 @@ function Compare-RefitRuns([object[]]$Before, [object[]]$After, [string]$Size) {
     foreach ($row in $After) {
         $was = $earlier[(Get-RowKey $row $Size)]
         if (-not $was) {
+            # A garment installed since the earlier run has nothing to compare with, but its failure still shows.
+            if ($row.result -eq 'FAIL') {
+                [pscustomobject]@{ Change = 'new and failing'; Before = ''; After = $row.shown; Unit = 'px'; Fit = Get-FitName $row $Size }
+            }
             continue
         }
         $change = if ($row.result -eq $was.result) {
@@ -167,18 +182,36 @@ function Compare-RefitRuns([object[]]$Before, [object[]]$After, [string]$Size) {
                 Change = $change
                 Before = $was.shown
                 After  = $row.shown
+                Unit   = 'px'
                 Fit    = Get-FitName $row $Size
+            }
+        }
+        # Runs from before the crease columns hold none to compare.
+        foreach ($count in @(@{ Column = 'creases'; Change = 'more creased'; Unit = 'edges' }, @{ Column = 'teeth'; Change = 'more teeth'; Unit = 'corners' })) {
+            $then = $was.($count.Column)
+            $now = $row.($count.Column)
+            if ($then -match '^\d+$' -and $now -match '^\d+$' -and [int]$now - [int]$then -gt $creaseTolerance -and
+                [int]$now - [int]$then -gt [int]$then * $creaseShare) {
+                [pscustomobject]@{
+                    Change = $count.Change
+                    Before = $then
+                    After  = $now
+                    Unit   = $count.Unit
+                    Fit    = Get-FitName $row $Size
+                }
             }
         }
     }
 }
 
 if ($SelfCheck) {
-    $row = { param($result, $file, $shown) [pscustomobject]@{ result = $result; mod = 'm'; file = "$file/chara/x.mdl"; chest = 'Puffy'; shown = $shown; author = 0 } }
-    $before = @((& $row 'ok' 'a' 0), (& $row 'FAIL' 'b' 100), (& $row 'FAIL' 'c' 100), (& $row 'ok' 'd' 5), (& $row 'FAIL' 'e' 90), (& $row 'refused' 'f' ''), (& $row 'FAIL' 'g' 90), (& $row 'ok' 'h' 0))
-    $after = @((& $row 'FAIL' 'a' 40), (& $row 'ok' 'b' 3), (& $row 'FAIL' 'c' 130), (& $row 'ok' 'd' 9), (& $row 'refused' 'e' ''), (& $row 'ok' 'f' 2), (& $row 'FAIL' 'g' 60), (& $row 'ok' 'i' 0))
+    $row = { param($result, $file, $shown, $creases = '', $teeth = '') [pscustomobject]@{ result = $result; mod = 'm'; file = "$file/chara/x.mdl"; chest = 'Puffy'; shown = $shown; author = 0; creases = $creases; teeth = $teeth } }
+    $before = @((& $row 'ok' 'a' 0), (& $row 'FAIL' 'b' 100), (& $row 'FAIL' 'c' 100), (& $row 'ok' 'd' 5), (& $row 'FAIL' 'e' 90), (& $row 'refused' 'f' ''), (& $row 'FAIL' 'g' 90), (& $row 'ok' 'h' 0),
+        (& $row 'ok' 'j' 0 391 68), (& $row 'ok' 'k' 0 100 10), (& $row 'ok' 'l' 0 400 70), (& $row 'ok' 'n' 0 '' ''))
+    $after = @((& $row 'FAIL' 'a' 40), (& $row 'ok' 'b' 3), (& $row 'FAIL' 'c' 130), (& $row 'ok' 'd' 9), (& $row 'refused' 'e' ''), (& $row 'ok' 'f' 2), (& $row 'FAIL' 'g' 60), (& $row 'ok' 'i' 0),
+        (& $row 'ok' 'j' 0 419 73), (& $row 'ok' 'k' 0 105 22), (& $row 'ok' 'l' 0 415 75), (& $row 'ok' 'n' 0 500 90), (& $row 'FAIL' 'o' 50))
     $got = (Compare-RefitRuns $before $after 'chest' | ForEach-Object { '{0}={1}' -f ($_.Fit -replace '^m / | -> Puffy$'), $_.Change }) -join ', '
-    $want = 'a=newly failing, b=fixed, c=worse, e=now refused, f=no longer refused, g=better'
+    $want = 'a=newly failing, b=fixed, c=worse, e=now refused, f=no longer refused, g=better, j=more creased, k=more teeth, o=new and failing'
     if ($got -ne $want) {
         throw "Compare-RefitRuns gave '$got' instead of '$want'."
     }
@@ -202,7 +235,9 @@ $commit = & git -C $fork rev-parse --short=8 HEAD
 $changed = if (& git -C $fork status --porcelain) { '+changes' } else { '' }
 $run = Join-Path $runs ('{0}-{1}{2}-{3}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $commit, $changed, $scope)
 $null = New-Item -ItemType Directory -Path $run -Force
-Get-ChildItem -LiteralPath $runs -Directory | Where-Object LastWriteTime -lt (Get-Date).AddDays(-7) |
+# Every checkout's runs, since a removed worktree's folder never gets another run to clean it.
+Get-ChildItem -LiteralPath (Join-Path $root '.tmp') -Directory -Filter 'refit-corpus*' | Get-ChildItem -Directory |
+    Where-Object LastWriteTime -lt (Get-Date).AddDays(-7) |
     ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Filter '*.png' | Remove-Item -Force }
 $log = Join-Path $run 'test.log'
 $started = Get-Date
@@ -255,18 +290,20 @@ foreach ($name in $Gate) {
         Get-Item -LiteralPath ($(if ([IO.Path]::IsPathRooted($Against)) { $Against } else { Join-Path $runs $Against }))
     }
     else {
+        # Sharing the most fits rather than all of them: a garment installed since every earlier run would otherwise leave
+        # the rest uncompared. A quick or partial run shares fewer, so a whole run wins over a newer partial one.
         $keys = @($rows | ForEach-Object { Get-RowKey $_ $size })
-        Get-ChildItem -LiteralPath $runs -Directory | Where-Object FullName -ne $run | Sort-Object Name -Descending | Where-Object {
-            $earlier = Join-Path $_.FullName $file
-            if (-not (Test-Path -LiteralPath $earlier)) {
-                return $false
-            }
-            $held = [System.Collections.Generic.HashSet[string]]::new([string[]]@(Import-Csv -LiteralPath $earlier -Delimiter "`t" | ForEach-Object { Get-RowKey $_ $size }))
-            -not ($keys | Where-Object { -not $held.Contains($_) })
-        } | Select-Object -First 1
+        Get-ChildItem -LiteralPath $runs -Directory | Where-Object { $_.FullName -ne $run -and (Test-Path -LiteralPath (Join-Path $_.FullName $file)) } |
+            ForEach-Object {
+                $held = [System.Collections.Generic.HashSet[string]]::new([string[]]@(Import-Csv -LiteralPath (Join-Path $_.FullName $file) -Delimiter "`t" | ForEach-Object { Get-RowKey $_ $size }))
+                [pscustomobject]@{ Run = $_; Shared = @($keys | Where-Object { $held.Contains($_) }).Count }
+            } |
+            Where-Object Shared -gt 0 |
+            Sort-Object -Property @{ Expression = 'Shared'; Descending = $true }, @{ Expression = { $_.Run.Name }; Descending = $true } |
+            Select-Object -First 1 -ExpandProperty Run
     }
     if (-not $baseline -or -not (Test-Path -LiteralPath (Join-Path $baseline.FullName $file))) {
-        Write-Output '  No earlier run holds these fits, so nothing is compared; the failing fits follow.'
+        Write-Output '  No earlier run shares a fit with this one, so nothing is compared; the failing fits follow.'
         $failing | ForEach-Object { '  {0}: {1} px [author {2} px]' -f (Get-FitName $_ $size), $_.shown, $_.author }
         continue
     }
@@ -284,12 +321,12 @@ foreach ($name in $Gate) {
     }
     $changes = @(Compare-RefitRuns $before $rows $size)
     if ($changes.Count -eq 0) {
-        Write-Output "  Against $($baseline.Name): no fit changed its result or moved by more than $tolerance px.$differ"
+        Write-Output "  Against $($baseline.Name): no fit changed its result, moved by more than $tolerance px or gained creases.$differ"
         continue
     }
     Write-Output "  Against $($baseline.Name):$differ"
-    $changes | Sort-Object Change, Fit | ForEach-Object { '  {0,-17} {1,4} -> {2,4} px  {3}' -f $_.Change, $_.Before, $_.After, $_.Fit }
-    if ($changes | Where-Object Change -in 'newly failing', 'worse', 'now refused') {
+    $changes | Sort-Object Change, Fit | ForEach-Object { '  {0,-17} {1,4} -> {2,4} {3,-7}  {4}' -f $_.Change, $_.Before, $_.After, $_.Unit, $_.Fit }
+    if ($changes | Where-Object Change -in 'newly failing', 'worse', 'now refused', 'more creased', 'more teeth') {
         $regressed = $true
     }
 }
