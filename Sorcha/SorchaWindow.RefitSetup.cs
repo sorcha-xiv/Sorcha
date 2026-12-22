@@ -8,7 +8,8 @@ namespace Sorcha;
 // The clothing card's one button for a Sorcha Refit that cannot fit (SorchaWindow.BodyFitAuto.cs), cleared without
 // leaving the studio. Turned off: Sorcha turns it on (ProteusRefit.TurnOn). Not installed or too old: Sorcha installs or
 // updates it in place (SorchaRefitInstall). When that is not offered or fails, the card opens Dalamud's installer on Sorcha
-// Refit instead. Dalamud draws its windows only while the game's UI shows, which the studio hides
+// Refit instead, or says Sorcha's repository is missing when Dalamud does not read it, since nothing lists Sorcha Refit
+// then. Dalamud draws its windows only while the game's UI shows, which the studio hides
 // (BrioPreview.ShowHudForDalamud), so the studio shows the game's UI while that installer is open and hides it again once
 // Sorcha Refit runs, the player leaves the card, or goes back to the studio. Once Sorcha Refit runs, the card's fit starts
 // on its own (WaitToFit).
@@ -103,8 +104,11 @@ internal sealed partial class SorchaWindow
                 refitSetupProblem = $"Dalamud did not take the command to turn on {ProteusRefit.Name}.";
             return;
         }
-        if (refitInstall.Start(update: status == ProteusRefit.Status.Old) is { } install)
+        var update = status == ProteusRefit.Status.Old;
+        if (refitInstall.Start(update) is { } install)
             refitSetup = new(status, RefitSetupStep.Installing, now, Install: install);
+        else if (!refitInstall.RepositoryAdded())
+            refitSetupProblem = $"To {(update ? "update" : "install")} {ProteusRefit.Name}, add Sorcha's repository to Dalamud's custom plugin repositories.";
         else
             OpenRefitInstaller(status);
     }

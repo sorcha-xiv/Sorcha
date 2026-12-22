@@ -48,6 +48,7 @@ internal static class SelfChecks
         MegaLink.SelfCheck();
         MegaCrypto.SelfCheck();
         MegaClient.SelfCheck();
+        MegaFolder.SelfCheck();
         LinkedFiles.SelfCheck();
         DriveLink.SelfCheck();
         DriveClient.SelfCheck();

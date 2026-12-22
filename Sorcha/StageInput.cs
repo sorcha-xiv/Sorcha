@@ -37,6 +37,10 @@ internal static class StageInput
         return (WrapAngle(yaw - drag.X * rate), newPitch);
     }
 
+    // The direction from the point the camera orbits to the camera, from its yaw and pitch (their senses: Orbit).
+    public static Vector3 OrbitDirection(float yaw, float pitch)
+        => new(MathF.Sin(yaw) * MathF.Cos(pitch), -MathF.Sin(pitch), MathF.Cos(yaw) * MathF.Cos(pitch));
+
     // The pitch that brings the camera to targetElevation (radians above the horizon, seen from the point it looks at)
     // from its elevation now, within the game's limits. A lower pitch raises the camera by about as much (the stage test
     // orbits to its angles by the same rule), so this lands near the target rather than exactly on it.
@@ -85,6 +89,10 @@ internal static class StageInput
             throw new InvalidOperationException("Camera yaw must wrap and ignore invalid input.");
         if (MathF.Abs(WrapAngle(MathF.Tau + 0.25f) - 0.25f) > 0.0001f || MathF.Abs(WrapAngle(-MathF.PI) - MathF.PI) > 0.0001f)
             throw new InvalidOperationException("Angle wrapping is wrong.");
+
+        if (Vector3.Distance(OrbitDirection(0f, 0f), Vector3.UnitZ) > 0.0001f || Vector3.Distance(OrbitDirection(MathF.PI / 2f, 0f), Vector3.UnitX) > 0.0001f
+            || OrbitDirection(1f, -0.5f).Y <= 0f || MathF.Abs(OrbitDirection(1f, -0.5f).Length() - 1f) > 0.0001f)
+            throw new InvalidOperationException("The camera must stand along its yaw, and above its orbit point at a negative pitch.");
 
         if (Zoom(5f, 1f, 1.5f, 20f) >= 5f || Zoom(5f, -1f, 1.5f, 20f) <= 5f
             || Zoom(1.5f, 3f, 1.5f, 20f) != 1.5f || Zoom(19.9f, -3f, 1.5f, 20f) != 20f

@@ -29,21 +29,19 @@ internal sealed class MegaClient(OnlineWeb web)
     private const int OverQuotaCode = -17; // EOVERQUOTA
     private int sequence = Random.Shared.Next(1, int.MaxValue / 2);
 
-    // One file of a link: its handle, its path under the link's folder ('/' separated, the file's own name last), its
-    // size and its 32-byte key.
-    internal sealed record MegaFile(string Handle, string Path, long Size, byte[] Key) : ILinkedFile
+    // Folders run from the linked folder's children down to the file's parent. Keep their handles so a bundle
+    // selected inside an archive can be fetched by its own subfolder link.
+    internal sealed record MegaFile(string Handle, string Name, long Size, byte[] Key, IReadOnlyList<MegaFolder> Folders) : ILinkedFile
     {
-        public string Name => LinkedFiles.Name(this);
+        public string Path { get; } = string.Join('/', Folders.Select(folder => folder.Name).Append(Name));
     }
 
     public async Task<LinkedPick?> ChooseAsync(TrelloCard card, CancellationToken cancellation)
         => await card.ReadFileAsync(web, cancellation).ConfigureAwait(false) is { } file
             ? await ChooseAsync(file, cancellation).ConfigureAwait(false) : null;
 
-    // What a click on this link would install, or null when it holds nothing Sorcha installs or leads nowhere. Throws
-    // what LinkedFiles.IsReadFailure accepts when Mega does not answer. titled: the mod's own name where the link may be
-    // a creator's whole archive (a Patreon post's "Download here"); when exactly one folder in it bears that name, only
-    // that folder's single installable file counts. No bundle is offered there, since a bundle downloads the whole link.
+    // A post's title can narrow a shared archive to the mod's own folder. A missing package or link returns null.
+    // A host failure throws what LinkedFiles.IsReadFailure accepts so the caller can try again.
     public async Task<LinkedPick?> ChooseAsync(MegaLink link, CancellationToken cancellation, string titled = "")
     {
         try
@@ -53,18 +51,10 @@ internal sealed class MegaClient(OnlineWeb web)
                 var info = await CallAsync(new { a = "g", p = link.Handle }, null, cancellation).ConfigureAwait(false);
                 var size = Size(info);
                 return Text(info, "at") is { } attributes && MegaCrypto.Name(link.KeyBytes, attributes) is { } name
-                    && LinkedFiles.Choose([new MegaFile(link.Handle, name, size, link.KeyBytes)]) is [_]
+                    && LinkedFiles.Choose([new MegaFile(link.Handle, name, size, link.KeyBytes, [])]) is [_]
                     ? new LinkedPick(name, size, link.Address, false) : null;
             }
-            var files = await ListAsync(link, cancellation).ConfigureAwait(false);
-            if (titled.Length > 0 && UnderOnlyFolderNamed(files, titled) is { } titledFiles)
-                return LinkedFiles.Choose(titledFiles) is [var only] ? new LinkedPick(only.Name, only.Size, link.WithNode(only.Handle).Address, false) : null;
-            return LinkedFiles.Choose(files) switch
-            {
-                null => null,
-                [var one] => new LinkedPick(one.Name, one.Size, link.WithNode(one.Handle).Address, false),
-                var several => new LinkedPick(string.Empty, several.Sum(file => file.Size), link.Address, true),
-            };
+            return MegaFolder.Choose(link, await ListAsync(link, cancellation).ConfigureAwait(false), titled);
         }
         catch (GoneException)
         {
@@ -132,21 +122,6 @@ internal sealed class MegaClient(OnlineWeb web)
         return ReadNodes(nodes, link);
     }
 
-    // The files under the one folder of a listing named name (at any depth, case and outer spaces ignored), or null when
-    // no folder or several bear it.
-    internal static IReadOnlyList<MegaFile>? UnderOnlyFolderNamed(IReadOnlyList<MegaFile> files, string name)
-    {
-        var folders = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var file in files)
-        {
-            var parts = file.Path.Split('/');
-            for (var index = 0; index < parts.Length - 1; index++)
-                if (parts[index].Trim().Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))
-                    folders.Add(string.Join('/', parts[..(index + 1)]) + "/");
-        }
-        return folders.Count == 1 ? [.. files.Where(file => file.Path.StartsWith(folders.First(), StringComparison.Ordinal))] : null;
-    }
-
     internal static IReadOnlyList<MegaFile> ReadNodes(JsonElement nodes, MegaLink link)
     {
         if (nodes.GetArrayLength() > MaxNodes)
@@ -163,9 +138,11 @@ internal sealed class MegaClient(OnlineWeb web)
             var isFolder = kind == 1;
             if (decrypted.Key.Length != (isFolder ? 16 : 32))
                 continue;
-            read[handle] = (parent, isFolder, decrypted.Name, isFolder ? 0 : Size(node), decrypted.Key);
+            read[handle] = (parent, isFolder, decrypted.Name.Replace('/', '_').Replace('\\', '_'), isFolder ? 0 : Size(node), decrypted.Key);
         }
         // The link's own folder: the subfolder it names, else the folder no other listed folder holds.
+        if (link.Subfolder.Length > 0 && (!read.TryGetValue(link.Subfolder, out var selected) || !selected.IsFolder))
+            return [];
         var tops = link.Subfolder.Length > 0 ? new HashSet<string>(StringComparer.Ordinal) { link.Subfolder }
             : read.Where(node => node.Value.IsFolder && !read.ContainsKey(node.Value.Parent)).Select(node => node.Key).ToHashSet(StringComparer.Ordinal);
         var files = new List<MegaFile>();
@@ -173,15 +150,17 @@ internal sealed class MegaClient(OnlineWeb web)
         {
             if (node.IsFolder || link.Node.Length > 0 && handle != link.Node)
                 continue;
-            var parts = new List<string> { node.Name };
+            var folders = new List<MegaFolder>();
             var current = node.Parent;
             for (var depth = 0; depth <= MaxDepth && !tops.Contains(current) && read.TryGetValue(current, out var folder); depth++)
             {
-                parts.Insert(0, folder.Name);
+                if (!folder.IsFolder)
+                    break;
+                folders.Insert(0, new MegaFolder(current, folder.Name));
                 current = folder.Parent;
             }
             if (tops.Contains(current))
-                files.Add(new MegaFile(handle, string.Join('/', parts), node.Size, node.Key));
+                files.Add(new MegaFile(handle, node.Name, node.Size, node.Key, folders));
         }
         return files;
     }
@@ -282,7 +261,7 @@ internal sealed class MegaClient(OnlineWeb web)
 #if DEBUG
     public static void SelfCheck()
     {
-        static string[] Paths(IReadOnlyList<MegaFile>? files) => files is null ? [] : [.. files.Select(file => file.Path)];
+        static string[] Paths(IReadOnlyList<MegaFile> files) => [.. files.Select(file => file.Path)];
         // A folder tree like the real one, encrypted under a folder key: root > modpack > two files, and a stray node.
         var folderKey = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16);
         var link = new MegaLink(true, "BbsXkRRD", Convert.ToBase64String(folderKey).TrimEnd('=').Replace('+', '-').Replace('/', '_'));
@@ -301,20 +280,14 @@ internal sealed class MegaClient(OnlineWeb web)
         using var listing = JsonDocument.Parse($"[{Node("ROOTROOT", "SHARESHA", "Lashes", true)}, {Node("PACKPACK", "ROOTROOT", "modpack", true)},"
             + $"{Node("FILEAAAA", "PACKPACK", "A.pmp", false)}, {Node("FILEBBBB", "ROOTROOT", "B.pmp", false)}, {Node("STRAYSTR", "ELSEWHER", "C.pmp", false)},"
             + """{ "h": "BADKEYBA", "p": "ROOTROOT", "t": 0, "s": 10, "a": "AAAA", "k": "ROOTROOT:AAAA" }]""");
-        if (!ReadNodes(listing.RootElement, link).Select(file => file.Path).Order(StringComparer.Ordinal).SequenceEqual(["B.pmp", "modpack/A.pmp"])
+        var files = ReadNodes(listing.RootElement, link);
+        if (!files.Select(file => file.Path).Order(StringComparer.Ordinal).SequenceEqual(["B.pmp", "modpack/A.pmp"])
+            || MegaFolder.Choose(link, files, "modpack")?.Url != link.WithNode("FILEAAAA").Address
+            || ReadNodes(listing.RootElement, link with { Subfolder = "MISSING1" }).Count != 0
             || !Paths(ReadNodes(listing.RootElement, link with { Subfolder = "PACKPACK" })).SequenceEqual(["A.pmp"])
             || !Paths(ReadNodes(listing.RootElement, link.WithNode("FILEBBBB"))).SequenceEqual(["B.pmp"])
             || ReadNodes(listing.RootElement, link with { Key = new MegaLink(true, "BbsXkRRD", "_hsF-gsqWhDxhHloIlzCSA").Key }).Count != 0)
             throw new InvalidOperationException("A Mega folder's files must be the ones under its own folder that its key decrypts.");
-
-        // A creator's archive: one mod's folder per year, some names reused across years.
-        static MegaFile File(string path) => new("FILEFILE", path, 10, new byte[32]);
-        MegaFile[] archive = [File("2021/Mocha Shine.7z"), File("2022/Valeria/Valeria.png"), File("2022/Valeria/Imeris - Valeria.ttmp2"),
-            File("2022/Ghaleon/Ghaleon.rar"), File("2023/Ghaleon/Ghaleon.rar"), File("2023/Valeriana/Valeriana.pmp")];
-        if (!Paths(UnderOnlyFolderNamed(archive, " valeria")).SequenceEqual(["2022/Valeria/Valeria.png", "2022/Valeria/Imeris - Valeria.ttmp2"])
-            || UnderOnlyFolderNamed(archive, "Ghaleon") is not null || UnderOnlyFolderNamed(archive, "Mocha Shine.7z") is not null
-            || UnderOnlyFolderNamed(archive, "2022/Valeria") is not null)
-            throw new InvalidOperationException("A mod's own folder in an archive must be the only folder bearing its name.");
     }
 #endif
 }

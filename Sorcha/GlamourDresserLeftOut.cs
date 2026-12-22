@@ -4,14 +4,15 @@ using System.Text.Json;
 namespace Sorcha;
 
 // The Glamour Dresser mods whose link a read found holding no file Sorcha installs (GlamourDresserMods), kept in
-// online\gd\not-one-click.json as { id: the mod's updated date }. Later sessions leave them out of the tab, as XIV Mod
+// online\gd\not-one-click-2.json as { id: the mod's updated date }. Later sessions leave them out of the tab, as XIV Mod
 // Archive's tab leaves out its mods without a one-click file (XmaSearch); the session that found one keeps its card in
 // place, opening the mod on Glamour Dresser, so the page does not drift. A mod the site updates since is listed and
 // read again. Only an answer counts: a host that did not answer is not recorded. When link reads learn to install more,
 // the file takes a new name (retiring the old one), so every left-out mod is read once more.
 internal sealed class GlamourDresserLeftOut(string folder)
 {
-    private const string FileName = "not-one-click.json";
+    // The first list can include posts whose Mega subfolders are now installable.
+    private const string FileName = "not-one-click-2.json";
     private const int MaxIdLength = 12;
     private readonly object sync = new();
     // Every mod left out so far, read from the disk on first use; null until then.

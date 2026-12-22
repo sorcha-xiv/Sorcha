@@ -71,9 +71,10 @@ internal sealed partial class SorchaWindow
     private const int StageTestCloseUpNotches = 20;
     // At least the length of a wheel notch's glide (BrioPreview.CameraGlideFrames).
     private const ulong CameraGlideFramesForTest = 20;
-    // Where the character is checked: the camera's elevation and whether a card's details panel shows.
+    // Where the character is checked: the camera's elevation and whether a card's details panel shows. The first starts
+    // from the closest zoom, whose orbit upward leads to where the game would hide the character.
     private static readonly (string Name, float Elevation, bool Details)[] StageTestPanSteps =
-        [("level, nothing open", 0f, false), ("level, details open", 0f, true), ("above, details open", 0.75f, true), ("above, details closed", 0.75f, false)];
+        [("above, close up", 0.75f, false), ("level, nothing open", 0f, false), ("level, details open", 0f, true), ("above, details open", 0.75f, true), ("above, details closed", 0.75f, false)];
     // How far from the free space's middle the character may stand, as a share of the screen width.
     private const float StageTestPanTolerance = 0.02f;
     // Longer than a category glide with its full-body correction, which opening a card's part may start.
@@ -305,9 +306,10 @@ internal sealed partial class SorchaWindow
         return (placed, $"{span.Bottom - span.Top:P0} of the height from {span.Top:P0} to {span.Bottom:P0}, off the middle by {across:P0} across and {down:P0} down");
     }
 
-    // From the face close-up, one wheel notch in at a time until the studio's closest zoom. Phase 0: the notch's glide
-    // is over; wait for the pan to aim. Phase 1: each notch must bring the camera nearer the face and show it larger,
-    // drawn and centered, and the closest zoom must be below the game's GPose limit.
+    // From the face close-up, one wheel notch in at a time until the studio's closest zoom, or the zoom where the game
+    // would hide the character (IsZoomHeld). Phase 0: the notch's glide is over; wait for the pan to aim. Phase 1: each
+    // notch must bring the camera nearer the face and show it larger, drawn and centered, and the closest zoom must be
+    // below the game's GPose limit.
     private void AdvanceStageCloseUp(ulong frame)
     {
         if (frame < stageTestNextFrame || brio.IsCameraGliding)
@@ -324,7 +326,8 @@ internal sealed partial class SorchaWindow
         var (placed, place) = DescribeStageFraming(whole: false);
         var shown = brio.IsLocalActorModelShown() == true;
         stageTestCloseUp += $"{(stageTestCloseUp.Length > 0 ? "; " : string.Empty)}zoom {camera?.Distance ?? float.NaN:0.00}, pan {camera?.Pan.Y ?? float.NaN:0.00} pitch {camera?.Pitch ?? float.NaN:0.00}, face {face?.Distance ?? float.NaN:0.00} m away, {place}";
-        var nearer = stageTestCloseUpLast is not { } last
+        // A notch that starts where the camera is already held leaves it there.
+        var nearer = brio.IsZoomHeld || stageTestCloseUpLast is not { } last
             || (face is { } now && now.Distance < last.Distance - 0.005f && now.Bottom - now.Top > last.Bottom - last.Top);
         if (camera is not { } reading || face is not { } measured || !shown || !placed || !nearer || ++stageTestCloseUpNotch > StageTestCloseUpNotches)
         {
@@ -332,19 +335,19 @@ internal sealed partial class SorchaWindow
             return;
         }
         stageTestCloseUpLast = measured;
-        if (reading.Distance > reading.MinimumDistance + 0.01f)
+        if (reading.Distance > reading.MinimumDistance + 0.01f && !brio.IsZoomHeld)
         {
             brio.ZoomCamera(1f);
             stageTestPhase = 0;
             stageTestNextFrame = frame + 2;
             return;
         }
-        if (reading.MinimumDistance >= 1f)
+        if (reading.Distance >= 1f)
         {
             FailStageTest($"The closest zoom stayed at the game's GPose limit ({stageTestCloseUp}).");
             return;
         }
-        Trace("test.stage.closeup", true, $"The wheel brought the camera to the face: {stageTestCloseUp}.");
+        Trace("test.stage.closeup", true, $"The wheel brought the camera to the face{(brio.IsZoomHeld ? ", as near as the game draws the character" : string.Empty)}: {stageTestCloseUp}.");
         stageTestPanStep = 0;
         stageTestPans = string.Empty;
         BeginStagePanStep(frame);
@@ -395,6 +398,11 @@ internal sealed partial class SorchaWindow
         if (details != (ShownDetails() is not null))
         {
             FailStageTest($"The details panel did not {(details ? "open" : "close")} ({name}).");
+            return;
+        }
+        if (brio.IsLocalActorModelShown() != true)
+        {
+            FailStageTest($"The game hid the character ({name}).");
             return;
         }
         var result = $"{name}: character at {(landed - viewport.Pos.X) / viewport.Size.X:P0}, free space middle at {(wanted - viewport.Pos.X) / viewport.Size.X:P0}";

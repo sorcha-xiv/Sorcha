@@ -32,6 +32,8 @@ the garments installed since that fail; it says how many fitted models differ: n
 fit as it was. An earlier run without the crease columns compares the skin alone. Without such a run it lists the
 failing fits. The exit code is 1 when a fit newly fails, got worse, is now refused, or is more
 creased or toothed.
+A worker PC runs the corpus through Invoke-RefitCorpusWorker.ps1; its run, copied into .tmp\refit-corpus here, is
+compared with -Compare, since the earlier runs live on this PC.
 
 .PARAMETER ModDirectory
 Penumbra's mod directory, where the garments and both body mods are installed. Defaults to PROTEUS_MODS.
@@ -53,10 +55,15 @@ The earlier run to compare with (a folder of .tmp\refit-corpus, by name or path)
 .PARAMETER Fork
 Another checkout of the fork to test, such as a worktree, instead of .tmp\proteus-fork. Its runs go to
 .tmp\refit-corpus-<its folder's name>, so a run of the fork itself never takes one of them to compare with; name a run of
-the fork with -Against and its full path. Naming .tmp\proteus-fork itself is the same as leaving -Fork out.
+the fork with -Against and its full path. Naming .tmp\proteus-fork itself is the same as leaving -Fork out. A checkout
+outside .tmp keeps its runs beside it, in refit-corpus.
 
 .PARAMETER AtOnce
 How many fits run at once (the gate's PROTEUS_CORPUS_PARALLEL) instead of three quarters of the processors.
+
+.PARAMETER Compare
+A run made elsewhere and copied into .tmp\refit-corpus, by name or path: runs nothing and compares that run with the
+earlier ones as if it had just run here.
 
 .PARAMETER SelfCheck
 Checks the comparison on made-up rows and runs nothing.
@@ -66,6 +73,7 @@ Checks the comparison on made-up rows and runs nothing.
 .\tools\Invoke-RefitCorpus.ps1 -ModDirectory D:\mods
 .\tools\Invoke-RefitCorpus.ps1 -ModDirectory D:\mods -Only 'lotus dust'
 .\tools\Invoke-RefitCorpus.ps1 -ModDirectory D:\mods -Only 'ivette' -Gate Bottoms
+.\tools\Invoke-RefitCorpus.ps1 -Compare 20261221-150000-23fcfc6a-full
 #>
 #Requires -Version 7.0
 param(
@@ -78,6 +86,7 @@ param(
     [string]$Against,
     [string]$Fork,
     [int]$AtOnce,
+    [string]$Compare,
     [switch]$SelfCheck
 )
 
@@ -85,7 +94,11 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $ownFork = Join-Path $root '.tmp\proteus-fork'
 $fork = if ($Fork) { [IO.Path]::TrimEndingDirectorySeparator((Resolve-Path -LiteralPath $Fork).Path) } else { $ownFork }
-$runs = Join-Path $root ('.tmp\refit-corpus' + $(if ($fork -ne $ownFork) { '-' + (Split-Path $fork -Leaf) }))
+# A fork outside this checkout (a worker PC's) keeps its runs beside it: a worker runs this script from a deep folder,
+# where the sheets' paths would pass Windows' 260 characters.
+$runs = if ($fork -eq $ownFork) { Join-Path $root '.tmp\refit-corpus' }
+elseif ($fork.StartsWith((Join-Path $root '.tmp\'), [StringComparison]::OrdinalIgnoreCase)) { Join-Path $root ('.tmp\refit-corpus-' + (Split-Path $fork -Leaf)) }
+else { Join-Path (Split-Path $fork -Parent) 'refit-corpus' }
 # The gates' own tolerance: a fit fails more than this many skin pixels past its author's model.
 $tolerance = 20
 # A fit's creases or teeth count as risen past both of these: a crumpled panel adds tens, and a change to the refit
@@ -219,54 +232,66 @@ if ($SelfCheck) {
     return
 }
 
-if ($Quick -and $Only) {
-    throw 'Use -Quick or -Only, not both.'
-}
-if (-not (Test-Path -LiteralPath (Join-Path $fork '.git'))) {
-    throw "No Proteus fork checkout at $fork."
-}
-if (-not $ModDirectory -or -not (Test-Path -LiteralPath $ModDirectory)) {
-    throw "Pass Penumbra's mod directory as -ModDirectory, or set PROTEUS_MODS to it."
-}
-
-$filter = if ($Quick) { $reference -join '|' } else { $Only }
-$scope = if ($Quick) { 'quick' } elseif ($Only) { 'some' } else { 'full' }
-$commit = & git -C $fork rev-parse --short=8 HEAD
-$changed = if (& git -C $fork status --porcelain) { '+changes' } else { '' }
-$run = Join-Path $runs ('{0}-{1}{2}-{3}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $commit, $changed, $scope)
-$null = New-Item -ItemType Directory -Path $run -Force
-# Every checkout's runs, since a removed worktree's folder never gets another run to clean it.
-Get-ChildItem -LiteralPath (Join-Path $root '.tmp') -Directory -Filter 'refit-corpus*' | Get-ChildItem -Directory |
-    Where-Object LastWriteTime -lt (Get-Date).AddDays(-7) |
-    ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Filter '*.png' | Remove-Item -Force }
-$log = Join-Path $run 'test.log'
-$started = Get-Date
-$saved = $env:PROTEUS_MODS, $env:PROTEUS_RENDERS, $env:PROTEUS_CORPUS_MODS, $env:PROTEUS_CORPUS_PARALLEL, $env:DOTNET_gcServer
-try {
-    # Many refits at once allocate into one heap: with the default collector they spent over a third of their time
-    # stopped for each other's collections (45 fits, 12 at once: 1099 s of refits, 671 s with the server collector).
-    $env:DOTNET_gcServer = '1'
-    $env:PROTEUS_MODS = $ModDirectory
-    $env:PROTEUS_RENDERS = $run
-    $env:PROTEUS_CORPUS_MODS = $filter
-    if ($AtOnce -gt 0) {
-        $env:PROTEUS_CORPUS_PARALLEL = $AtOnce
+if ($Compare) {
+    $run = [IO.Path]::TrimEndingDirectorySeparator((Get-Item -LiteralPath ($(if ([IO.Path]::IsPathRooted($Compare)) { $Compare } else { Join-Path $runs $Compare }))).FullName)
+    $log = Join-Path $run 'test.log'
+    # A run of one gate holds only that gate's result file.
+    $Gate = @($Gate | Where-Object { Test-Path -LiteralPath (Join-Path $run $gates[$_].File) })
+    if ($Gate.Count -eq 0) {
+        throw "$run holds no result file."
     }
-    Push-Location -LiteralPath $fork
+}
+else {
+    if ($Quick -and $Only) {
+        throw 'Use -Quick or -Only, not both.'
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $fork '.git'))) {
+        throw "No Proteus fork checkout at $fork."
+    }
+    if (-not $ModDirectory -or -not (Test-Path -LiteralPath $ModDirectory)) {
+        throw "Pass Penumbra's mod directory as -ModDirectory, or set PROTEUS_MODS to it."
+    }
+
+    $filter = if ($Quick) { $reference -join '|' } else { $Only }
+    $scope = if ($Quick) { 'quick' } elseif ($Only) { 'some' } else { 'full' }
+    $commit = & git -C $fork rev-parse --short=8 HEAD
+    $changed = if (& git -C $fork status --porcelain) { '+changes' } else { '' }
+    $run = Join-Path $runs ('{0}-{1}{2}-{3}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $commit, $changed, $scope)
+    $null = New-Item -ItemType Directory -Path $run -Force
+    # Every checkout's runs, since a removed worktree's folder never gets another run to clean it. A worker's checkout
+    # has no .tmp, and its runs are copied back.
+    Get-ChildItem -LiteralPath (Join-Path $root '.tmp') -Directory -Filter 'refit-corpus*' -ErrorAction Ignore | Get-ChildItem -Directory |
+        Where-Object LastWriteTime -lt (Get-Date).AddDays(-7) |
+        ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Filter '*.png' | Remove-Item -Force }
+    $log = Join-Path $run 'test.log'
+    $started = Get-Date
+    $saved = $env:PROTEUS_MODS, $env:PROTEUS_RENDERS, $env:PROTEUS_CORPUS_MODS, $env:PROTEUS_CORPUS_PARALLEL, $env:DOTNET_gcServer
     try {
-        # A gate fails while any fit fails, so the outcome is read from its result file, not from the exit code.
-        $tests = ($Gate | ForEach-Object { "FullyQualifiedName~$($gates[$_].Test)" }) -join '|'
-        & dotnet test Proteus.Tests/Proteus.Tests.csproj -c Release '-p:BaseOutputPath=bin\refit-qa\' --filter $tests *> $log
+        # Many refits at once allocate into one heap: with the default collector they spent over a third of their time
+        # stopped for each other's collections (45 fits, 12 at once: 1099 s of refits, 671 s with the server collector).
+        $env:DOTNET_gcServer = '1'
+        $env:PROTEUS_MODS = $ModDirectory
+        $env:PROTEUS_RENDERS = $run
+        $env:PROTEUS_CORPUS_MODS = $filter
+        if ($AtOnce -gt 0) {
+            $env:PROTEUS_CORPUS_PARALLEL = $AtOnce
+        }
+        Push-Location -LiteralPath $fork
+        try {
+            # A gate fails while any fit fails, so the outcome is read from its result file, not from the exit code.
+            $tests = ($Gate | ForEach-Object { "FullyQualifiedName~$($gates[$_].Test)" }) -join '|'
+            & dotnet test Proteus.Tests/Proteus.Tests.csproj -c Release '-p:BaseOutputPath=bin\refit-qa\' --filter $tests *> $log
+        }
+        finally {
+            Pop-Location
+        }
     }
     finally {
-        Pop-Location
+        $env:PROTEUS_MODS, $env:PROTEUS_RENDERS, $env:PROTEUS_CORPUS_MODS, $env:PROTEUS_CORPUS_PARALLEL, $env:DOTNET_gcServer = $saved
     }
-}
-finally {
-    $env:PROTEUS_MODS, $env:PROTEUS_RENDERS, $env:PROTEUS_CORPUS_MODS, $env:PROTEUS_CORPUS_PARALLEL, $env:DOTNET_gcServer = $saved
-}
 
-Write-Output ('The run took {0:0.0} min. Sheets and results are in {1}' -f ((Get-Date) - $started).TotalMinutes, $run)
+    Write-Output ('The run took {0:0.0} min. Sheets and results are in {1}' -f ((Get-Date) - $started).TotalMinutes, $run)
+}
 $regressed = $false
 foreach ($name in $Gate) {
     $file = $gates[$name].File

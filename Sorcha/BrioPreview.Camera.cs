@@ -42,7 +42,8 @@ internal sealed partial class BrioPreview
     // The closest the studio lets the camera come to the point it orbits, for face close-ups: the game's GPose limit
     // (1.5) stops short of the face, so the studio lowers the limit as Brio's unlocked camera does, and Exit puts the
     // game's back. At 0.4 the face fills the screen height; nearer, the look-at point (well below the face) needs
-    // more pan than MaximumPan to keep the face in view.
+    // more pan than MaximumPan to keep the face in view. A character the game would hide sooner stops the camera sooner
+    // (BrioPreview.CameraHold.cs).
     private const float ClosestDistance = 0.4f;
 
     // Category changes reframe the camera. Writing the new zoom at once would cut from a face close-up to the full body
@@ -143,6 +144,8 @@ internal sealed partial class BrioPreview
     private void StartGlide(CameraGlide? glide)
     {
         cameraGlide = glide;
+        if (glide is not null)
+            IsZoomHeld = false;
         fitCheckFrames = 0;
         fitCheckGlide = null;
         levelCheckFrames = 0;
@@ -161,7 +164,10 @@ internal sealed partial class BrioPreview
                 LogFit();
         }
         if (cameraGlide is not { } glide)
+        {
+            HoldCameraDrawn();
             return;
+        }
         var camera = GetActiveCamera();
         if (camera == null || !IsActive || !IsGPosing)
         {
@@ -170,9 +176,7 @@ internal sealed partial class BrioPreview
         }
         glide.Frame++;
         var (distance, pitch) = glide.At(Math.Min(1f, glide.Frame / (float)glide.Frames));
-        camera->Distance = distance;
-        camera->InterpDistance = distance;
-        camera->SavedDistance = distance;
+        WriteDistance(camera, DrawnDistance(camera, distance));
         if (pitch is { } angle)
             camera->DirV = angle;
         else if (glide.HoldElevation is { } hold && SubjectElevation(camera->SceneCamera.Position) is { } elevation)

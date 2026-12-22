@@ -10,7 +10,8 @@ namespace Sorcha;
 // manager downloads the package, checks its internal name, version and paths, and loads it. Dalamud has no public API for
 // this, so its plugin manager is reached by reflection, and only Sorcha Refit as listed in Sorcha's own repository is ever
 // installed. When Dalamud's internals do not match (an update renamed them) or that listing is missing, Start returns null
-// and the card opens Dalamud's installer instead (SorchaWindow.RefitSetup.cs).
+// and the card opens Dalamud's installer instead (SorchaWindow.RefitSetup.cs), unless Dalamud does not read Sorcha's
+// repository at all (RepositoryAdded), since then its installer cannot list Sorcha Refit either.
 internal sealed class SorchaRefitInstall(IPluginLog log)
 {
     // The repository Sorcha and Sorcha Refit are published in; a listing from anywhere else is never installed.
@@ -43,13 +44,28 @@ internal sealed class SorchaRefitInstall(IPluginLog log)
             var manager = PluginManager(out var managerType);
             InstallMethod(managerType, managerType.Assembly.GetType(ManifestType, throwOnError: true)!);
             UpdateMethod(managerType, managerType.Assembly.GetType(UpdateType, throwOnError: true)!);
+            var repository = Items(manager, "Repos").Any(IsSorchaRepository);
             var listed = Items(manager, "AvailablePlugins").Any(IsSorchaRefit);
             var update = Items(manager, "UpdatablePlugins").Any(item => IsSorchaRefit(Value(item, "UpdateManifest")));
-            return (true, $"Dalamud's plugin manager answers; {(listed ? "listed to install" : update ? "an update is listed" : "nothing to install or update")}");
+            return (true, $"Dalamud's plugin manager answers; {(!repository ? "Sorcha's repository is not added" : listed ? "listed to install" : update ? "an update is listed" : "nothing to install or update")}");
         }
         catch (Exception exception)
         {
             return (false, $"Dalamud's plugin manager does not answer ({exception.GetType().Name}); cards open Dalamud's installer instead");
+        }
+    }
+
+    // Whether Dalamud reads Sorcha's repository (its Repos holds only enabled ones). True when Dalamud's plugin manager
+    // does not answer, so the card still falls back to Dalamud's installer.
+    public bool RepositoryAdded()
+    {
+        try
+        {
+            return Items(PluginManager(out _), "Repos").Any(IsSorchaRepository);
+        }
+        catch (Exception)
+        {
+            return true;
         }
     }
 
@@ -117,7 +133,10 @@ internal sealed class SorchaRefitInstall(IPluginLog log)
     // The internal name is compared first, so only Sorcha Refit's listings are read further.
     private static bool IsSorchaRefit(object manifest)
         => (string)Value(manifest, "InternalName") == ProteusRefit.InternalName
-           && string.Equals((string)Value(Value(manifest, "SourceRepo"), "PluginMasterUrl"), RepositoryUrl, StringComparison.OrdinalIgnoreCase);
+           && IsSorchaRepository(Value(manifest, "SourceRepo"));
+
+    private static bool IsSorchaRepository(object repository)
+        => string.Equals((string)Value(repository, "PluginMasterUrl"), RepositoryUrl, StringComparison.OrdinalIgnoreCase);
 
     private static IEnumerable<object> Items(object owner, string property) => ((IEnumerable)Value(owner, property)).Cast<object>();
 

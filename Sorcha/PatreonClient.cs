@@ -10,8 +10,8 @@ namespace Sorcha;
 //     gives its attachments with their names and sizes, and LinkedFiles.Choose decides what a click installs. A post
 //     with no installable attachment whose text links exactly one Mega or Google Drive address ("Download here") is
 //     read through that host instead, so the pick, and the click's download, are that host's. Such a Mega folder may be
-//     the creator's whole archive, so the folder named like the post's title is looked for first (MegaClient). A post the visitor may
-//     not see (members only: current_user_can_view false, no attachments given) or one Patreon no longer has (404)
+//     the creator's whole archive. MegaFolder uses the post title to select the package or a scoped version bundle.
+//     A post the visitor may not see (members only: current_user_can_view false) or one Patreon no longer has (404)
 //     holds nothing, and the mod is left out like any mod without a one-click file.
 //   DownloadAsync, on the click: the post is read again, since its download addresses are signed and expire, then the
 //     chosen attachment, or every modpack of the post packed into one stored .zip, downloads like any file.
