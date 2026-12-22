@@ -64,7 +64,8 @@ internal sealed partial class SorchaWindow
         var kept = slots.Where(slot => !selectedEquipment.ContainsKey(slot)).ToArray();
         var required = RequiredHairstyle(mod);
         var earShape = RequiredEarShape(mod);
-        var captured = CaptureSwitch(mod, slots, required, earShape);
+        var leftovers = LeftoverGear(mod, gear, slots);
+        var captured = CaptureSwitch(mod, [.. slots, .. leftovers.Select(left => left.Slot)], required, earShape);
         var status = string.Empty;
         var previewed = RunPreview(() =>
         {
@@ -77,6 +78,13 @@ internal sealed partial class SorchaWindow
             foreach (var item in gear)
             {
                 if (glamourer.Preview(item))
+                    continue;
+                status = glamourer.Status;
+                return false;
+            }
+            foreach (var left in leftovers)
+            {
+                if (glamourer.PutBack(left))
                     continue;
                 status = glamourer.Status;
                 return false;
@@ -102,7 +110,7 @@ internal sealed partial class SorchaWindow
         }, () => status);
         if (previewed)
         {
-            RememberSwitch(mod, captured, gear);
+            RememberSwitch(mod, captured, gear, leftovers);
             QueueModEmote(mod);
         }
         return previewed;

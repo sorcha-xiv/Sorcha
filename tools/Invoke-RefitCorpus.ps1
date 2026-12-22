@@ -15,11 +15,12 @@ gates one after the other, and leaves in .tmp\refit-corpus\<time>-<fork commit>-
                and the seconds of each stage;
   bottoms.tsv  the bottoms, the same with legs for chest, then the pose the counts are of and every pose's count
                beside the author's;
-  *.png        one sheet per garment: its author's model on Rue+, then its fit onto each size (skin pink, cloth
-               blue). A top's row is its chest from three angles; a bottom's is its crotch from the front, from
-               underneath and from behind, pose after pose, the counted skin in red. A failing garment's name starts
-               with FAIL-. Read these for what a count cannot tell: a nipple pressed into a pit, or a breast the
-               cloth leaves bare;
+  *.png        one sheet per garment, with the author's model on Rue+ above its fit onto each size. The body is
+               grey and cloth blue. Yellow through red marks increasing overlap depth, and red also marks enclosed
+               spots without a depth reading. Tops show three angles and highlight the whole view. Only the area
+               near the tips counts toward the tops gate. Bottoms show the counted pixels from the front, below
+               and behind in each pose. Names starting with FAIL- flag failures. Check the sheets for dents and
+               openings too wide for the pixel count to catch.
   test.log     the test run's own output.
 The whole corpus leaves about 300 MB of sheets, so every run deletes the sheets of any checkout's runs over a week old;
 their result files stay to compare with.
@@ -33,7 +34,8 @@ fit as it was. An earlier run without the crease columns compares the skin alone
 failing fits. The exit code is 1 when a fit newly fails, got worse, is now refused, or is more
 creased or toothed.
 A worker PC runs the corpus through Invoke-RefitCorpusWorker.ps1; its run, copied into .tmp\refit-corpus here, is
-compared with -Compare, since the earlier runs live on this PC.
+compared with -Compare, since the earlier runs live on this PC. Several PCs share one run with -Share, joined and
+compared by Merge-RefitCorpusShares.ps1.
 
 .PARAMETER ModDirectory
 Penumbra's mod directory, where the garments and both body mods are installed. Defaults to PROTEUS_MODS.
@@ -61,6 +63,10 @@ outside .tmp keeps its runs beside it, in refit-corpus.
 .PARAMETER AtOnce
 How many fits run at once (the gate's PROTEUS_CORPUS_PARALLEL) instead of three quarters of the processors.
 
+.PARAMETER Share
+This PC's share of the garments (the gate's PROTEUS_CORPUS_SHARE), as first-last/of: '0-5/10' takes the first six of
+every ten and '6-9/10' the rest. Every PC must run the same fork commit on the same staged mods folder.
+
 .PARAMETER Compare
 A run made elsewhere and copied into .tmp\refit-corpus, by name or path: runs nothing and compares that run with the
 earlier ones as if it had just run here.
@@ -86,6 +92,8 @@ param(
     [string]$Against,
     [string]$Fork,
     [int]$AtOnce,
+    [ValidatePattern('^\d+-\d+/\d+$')]
+    [string]$Share,
     [string]$Compare,
     [switch]$SelfCheck
 )
@@ -256,8 +264,22 @@ else {
     $scope = if ($Quick) { 'quick' } elseif ($Only) { 'some' } else { 'full' }
     $commit = & git -C $fork rev-parse --short=8 HEAD
     $changed = if (& git -C $fork status --porcelain) { '+changes' } else { '' }
-    $run = Join-Path $runs ('{0}-{1}{2}-{3}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $commit, $changed, $scope)
+    $run = Join-Path $runs ('{0}-{1}{2}-{3}{4}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $commit, $changed, $scope, $(if ($Share) { '-share' + $Share.Replace('/', 'of') }))
     $null = New-Item -ItemType Directory -Path $run -Force
+    if ($Share) {
+        # What Merge-RefitCorpusShares.ps1 checks before it joins the shares.
+        [int[]]$part = $Share -split '[-/]'
+        [ordered]@{
+            commit   = "$commit$changed"
+            mods     = Split-Path $ModDirectory -Leaf
+            scope    = $scope
+            garments = "$filter"
+            gates    = ($Gate | ForEach-Object { $gates[$_].File }) -join ','
+            first    = $part[0]
+            last     = $part[1]
+            of       = $part[2]
+        } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $run 'share.json')
+    }
     # Every checkout's runs, since a removed worktree's folder never gets another run to clean it. A worker's checkout
     # has no .tmp, and its runs are copied back.
     Get-ChildItem -LiteralPath (Join-Path $root '.tmp') -Directory -Filter 'refit-corpus*' -ErrorAction Ignore | Get-ChildItem -Directory |
@@ -265,7 +287,7 @@ else {
         ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Filter '*.png' | Remove-Item -Force }
     $log = Join-Path $run 'test.log'
     $started = Get-Date
-    $saved = $env:PROTEUS_MODS, $env:PROTEUS_RENDERS, $env:PROTEUS_CORPUS_MODS, $env:PROTEUS_CORPUS_PARALLEL, $env:DOTNET_gcServer
+    $saved = $env:PROTEUS_MODS, $env:PROTEUS_RENDERS, $env:PROTEUS_CORPUS_MODS, $env:PROTEUS_CORPUS_SHARE, $env:PROTEUS_CORPUS_PARALLEL, $env:DOTNET_gcServer
     try {
         # Many refits at once allocate into one heap: with the default collector they spent over a third of their time
         # stopped for each other's collections (45 fits, 12 at once: 1099 s of refits, 671 s with the server collector).
@@ -273,6 +295,7 @@ else {
         $env:PROTEUS_MODS = $ModDirectory
         $env:PROTEUS_RENDERS = $run
         $env:PROTEUS_CORPUS_MODS = $filter
+        $env:PROTEUS_CORPUS_SHARE = $Share
         if ($AtOnce -gt 0) {
             $env:PROTEUS_CORPUS_PARALLEL = $AtOnce
         }
@@ -287,7 +310,7 @@ else {
         }
     }
     finally {
-        $env:PROTEUS_MODS, $env:PROTEUS_RENDERS, $env:PROTEUS_CORPUS_MODS, $env:PROTEUS_CORPUS_PARALLEL, $env:DOTNET_gcServer = $saved
+        $env:PROTEUS_MODS, $env:PROTEUS_RENDERS, $env:PROTEUS_CORPUS_MODS, $env:PROTEUS_CORPUS_SHARE, $env:PROTEUS_CORPUS_PARALLEL, $env:DOTNET_gcServer = $saved
     }
 
     Write-Output ('The run took {0:0.0} min. Sheets and results are in {1}' -f ((Get-Date) - $started).TotalMinutes, $run)

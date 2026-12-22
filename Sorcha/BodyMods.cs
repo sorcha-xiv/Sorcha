@@ -9,7 +9,8 @@ namespace Sorcha;
 // tbse 2,898 (male); hr3 finds only 76 and is not offered, and an unknown tag finds none. RueXB+, LaRue (LavaBod+'s Rue
 // option), Neolithe, Tre and Eve (a gen3-layout body; its clothes name it in their options, "Default Eve Chest") are
 // less common but popular bodies; their tags (ruexb, larue, neolithe, tre, eve) follow mod titles and were not counted.
-// Eve's name skips Christmas Eve and New Year's Eve. A mod tagged for several bodies
+// Eve's name skips Christmas Eve and New Year's Eve. Tight&Firm is a Gen3 body whose clothes
+// often name only it ("TightAndFirm-Lingerie-3-2-1"), so its name reads as Gen3. A mod tagged for several bodies
 // matches each; one that names its body only in its title or description is missed. Only parts whose mods are made per
 // body take the filter (AppliesTo): Body is where a body mod is chosen, so it lists every body, skins included.
 internal static class BodyMods
@@ -22,7 +23,7 @@ internal static class BodyMods
     public static readonly BodyMod[] All =
     [
         new("Bibo+", "bibo", "Female", Pattern(@"\bbibo")),
-        new("Gen3", "gen3", "Female", Pattern(@"\bgen ?3\b")),
+        new("Gen3", "gen3", "Female", Pattern(@"\bgen ?3(?:body)?\b|\btight ?(?:&|and) ?firm\b")),
         new("Eve", "eve", "Female", Pattern(@"(?<!christmas |year'?s )\beve\b")),
         new("RUE+", "rue", "Female", Pattern(@"\brue\b")),
         new("YAB", "yab", "Female", Pattern(@"\byab\b|\byet another body")),
@@ -137,7 +138,8 @@ internal static class BodyMods
             || Detect(["Yet Another Body+"], "Female") != "YAB" || Detect(["True Colors", "Treasure"], "Female") != string.Empty
             || Detect(["LaRue Upscale"], "Female") != "LaRue" || Detect(["RUEXB+"], "Female") != "RueXB+" || Detect(["Rue+", "RUEXB+"], "Female") != "RueXB+" || Detect(["Rue+", "RUEXB+", "YAB"], "Female") != string.Empty
             || Detect(["[YAS] Tre 5.3.3"], "Female") != "Tre" || Detect(["♡ Neolithe"], "Female") != "Neolithe" || Detect([], "Female") != string.Empty
-            || Detect(["Eve"], "Female") != "Eve" || Detect(["Christmas Eve Dress", "New Year's Eve", "Everyday"], "Female") != string.Empty)
+            || Detect(["Eve"], "Female") != "Eve" || Detect(["Christmas Eve Dress", "New Year's Eve", "Everyday"], "Female") != string.Empty
+            || Detect(["Tight&Firm-Gen3Body-Installer"], "Female") != "Gen3" || Detect(["Tight Firmament", "Gen30"], "Female") != string.Empty)
             throw new InvalidOperationException("The body filter must start on the one body mod of the character's gender, else Any.");
         if (TagFor("RUE+") != "rue" || TagFor("RueXB+") != "ruexb" || TagFor(string.Empty) != string.Empty || TagFor("Unknown") != string.Empty
             || !AppliesTo(ModCategory.Clothing) || AppliesTo(ModCatalog.BodyParts) || AppliesTo(ModCategory.Hair))

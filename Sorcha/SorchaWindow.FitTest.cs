@@ -14,7 +14,9 @@ namespace Sorcha;
 // without it fails the test with why it was passed; a fit of it an older Proteus made comes off first, as on its card.
 // A fit drawn on the actor is then held on the chest from the front and from each side at three quarters, the views of the
 // fork's corpus gate, long enough to record (tools\Record-Sorcha.ps1 -Test fit): the files on the actor do not prove
-// the drawing, and skin through the cloth shows only in the picture.
+// the drawing, and skin through the cloth shows only in the picture. The fit then comes off as its card's switch takes it
+// off, and the original is held in the same views from the same camera, so what the author made is told from what the
+// refit did.
 internal sealed partial class SorchaWindow
 {
     private enum FitTestStep
@@ -26,6 +28,7 @@ internal sealed partial class SorchaWindow
         WaitingForFit,
         WaitingForFiles,
         Holding,
+        WaitingForOriginal,
         WaitingForExit,
     }
 
@@ -50,10 +53,14 @@ internal sealed partial class SorchaWindow
     private string fitTestLayer = string.Empty;
     private string fitTestOutcome = string.Empty;
     private static readonly TimeSpan FitTestViewHold = TimeSpan.FromSeconds(2);
-    // Each view and the turn that brings the stage to it from the one before (50 degrees to a side).
-    private static readonly (string Name, float Turn)[] FitTestViews = [("from the front", 0f), ("turned to one side", 0.873f), ("turned to the other side", -1.746f)];
+    // Each view and the stage's angle in it, from the front (50 degrees to a side). tools\Record-Sorcha.ps1 pairs the
+    // fit's frame with the original's by the names in the test.fit.view traces.
+    private static readonly (string Name, float Angle)[] FitTestViews = [("from the front", 0f), ("turned to one side", 0.873f), ("turned to the other side", -0.873f)];
     private int fitTestView;
     private long fitTestViewStarted;
+    // Whether the views show the original, the fit taken off, and when that began.
+    private bool fitTestOriginal;
+    private long fitTestOriginalShown;
 
     public void StartFitTest() => StartFitTest(string.Empty);
 
@@ -107,6 +114,7 @@ internal sealed partial class SorchaWindow
         fitTestSource = null;
         fitTestOverBody = string.Empty;
         fitTestOutfitShown = 0;
+        fitTestOriginal = false;
         fitTestStarted = Stopwatch.GetTimestamp();
         fitTestStep = FitTestStep.WaitingForStudio;
         Open();
@@ -240,20 +248,49 @@ internal sealed partial class SorchaWindow
             case FitTestStep.Holding:
                 if (Stopwatch.GetElapsedTime(fitTestViewStarted) < FitTestViewHold)
                     return;
-                Trace("test.fit.view", true, $"The fit's chest was held {FitTestViewHold.TotalSeconds:0} s {FitTestViews[fitTestView].Name}.");
-                if (++fitTestView < FitTestViews.Length)
+                Trace("test.fit.view", true, $"The {(fitTestOriginal ? "original" : "fit")}'s chest was held {FitTestViewHold.TotalSeconds:0} s {FitTestViews[fitTestView].Name}.");
+                var next = (fitTestView + 1) % FitTestViews.Length;
+                if (next == 0 && fitTestOriginal)
                 {
-                    if (!brio.Rotate(FitTestViews[fitTestView].Turn))
-                    {
-                        FailFitTest($"The actor could not be turned: {brio.Status}");
-                        return;
-                    }
-                    fitTestViewStarted = Stopwatch.GetTimestamp();
+                    // Exit puts the actor's facing back.
+                    Close();
+                    fitTestStep = FitTestStep.WaitingForExit;
                     return;
                 }
-                // Exit puts the actor's facing back.
-                Close();
-                fitTestStep = FitTestStep.WaitingForExit;
+                if (!brio.Rotate(FitTestViews[next].Angle - FitTestViews[fitTestView].Angle))
+                {
+                    FailFitTest($"The actor could not be turned: {brio.Status}");
+                    return;
+                }
+                fitTestView = next;
+                fitTestViewStarted = Stopwatch.GetTimestamp();
+                if (next != 0)
+                    return;
+                // Declined first, or the open card fits it again.
+                DeclineBodyFit(fitTestSource!.Directory);
+                if (!RemoveMod(fitTestLayer))
+                {
+                    FailFitTest($"The fit did not come off the original: {FailedActionStatus ?? "no reason given"}");
+                    return;
+                }
+                fitTestOriginalShown = Stopwatch.GetTimestamp();
+                fitTestStep = FitTestStep.WaitingForOriginal;
+                break;
+
+            case FitTestStep.WaitingForOriginal:
+                if (Stopwatch.GetElapsedTime(fitTestOriginalShown) > FitTestGearLoad)
+                {
+                    FailFitTest("The actor did not draw the original's models once the fit was off.");
+                    return;
+                }
+                if (preview.NeedsVisibleFiles || !brio.IsModelDrawn
+                    || brio.Actor is not { } bared || preview.GarmentsFrom(bared, fitTestSource!.Directory).Length == 0)
+                {
+                    return;
+                }
+                fitTestOriginal = true;
+                fitTestViewStarted = Stopwatch.GetTimestamp();
+                fitTestStep = FitTestStep.Holding;
                 break;
 
             case FitTestStep.WaitingForExit:

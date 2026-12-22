@@ -11,8 +11,8 @@ Sorcha through tools\Invoke-SorchaHarness.ps1:
                 XIV Mod Archive card; texture and tattoo build a tattoo's loose texture onto the character's skin, a
                 generated one and a real one from XIV Mod Archive; wear shows a test tattoo to nearby sync pairs);
   -Test fit     fits a clothing mod of the worn look to the character's body through Sorcha Refit and holds its chest from
-                the front and both sides (with -Options, the installed mod so named); the test.fit.view lines of the
-                timeline end each two-second view;
+                the front and both sides, then the original's in the same views (with -Options, the installed mod so
+                named); compare\ gets one picture per view, the original on the left and the fit on the right;
   -Test skinfit fits the installed Tattoos mod named in -Options to the character's skin and holds the upper body;
   -Test demo    previews hairstyles, outfits and emotes at a readable pace, for the README's recording;
   -Test toggle  sends a plain /sorcha, waits -HoldSeconds, sends /sorcha again; works with any loaded build.
@@ -21,7 +21,8 @@ Writes .tmp\captures\<time>\ containing:
   timeline.txt    Sorcha's trace, [Slow] and Dalamud [HITCH] lines and every visible change, on the video clock,
                   so each change can be matched to the step that caused it;
   changes\*.png   one frame per visible change (a flash of even one frame shows up here), named by video time;
-  sheets\*.png    every frame in order, 8 x 6 per sheet (0.8 s at 60 fps), for drift and timing.
+  sheets\*.png    every frame in order, 8 x 6 per sheet (0.8 s at 60 fps), for drift and timing;
+  compare\*.png   with -Test fit, the original beside its fit, one picture per view.
 tools\Export-CaptureFrames.ps1 then pulls every frame of any time window from the timeline.
 Delete a capture once its findings are read (each is about 0.3 to 1 GB); every run also deletes captures older than a day.
 The game must be running and not minimized; the studio must be closed, outside GPose, like the live tests.
@@ -228,6 +229,26 @@ else {
     'ffmpeg reported no progress, so only visible changes are listed.'
 }
 @($header) + @($timeline | Sort-Object Time | ForEach-Object { '{0,8:0.000}  {1}' -f $_.Time, $_.Text }) | Set-Content -LiteralPath $timelinePath
+
+if ($Test -eq 'fit') {
+    # Each trace ends a two-second view; half a second before it the picture is still.
+    $views = @{}
+    foreach ($entry in $timeline) {
+        if ($entry.Text -match "test\.fit\.view PASS: The (?<shown>fit|original)'s chest was held \d+ s (?<view>[\w ]+)\.") {
+            $views["$($Matches.shown)|$($Matches.view)"] = ($entry.Time - 0.5).ToString('0.000', [cultureinfo]::InvariantCulture)
+        }
+    }
+    $compare = Join-Path $output 'compare'
+    foreach ($key in @($views.Keys) -like 'original|*') {
+        $view = $key.Split('|')[1]
+        $null = New-Item -ItemType Directory -Path $compare -Force
+        # The stage alone, between the studio's panels, with no chat in the picture.
+        & $FFmpeg -hide_banner -loglevel error -ss $views[$key] -i $video -ss $views["fit|$view"] -i $video -filter_complex '[0:v]crop=iw*0.32:ih:iw*0.17:0[a];[1:v]crop=iw*0.32:ih:iw*0.17:0[b];[a][b]hstack' -frames:v 1 (Join-Path $compare "$view.png")
+    }
+    if (Test-Path -LiteralPath $compare) {
+        Write-Output "The original (left) beside its fit (right), one picture per view, in $compare"
+    }
+}
 
 $duration = [double](& (Join-Path (Split-Path $FFmpeg) 'ffprobe.exe') -v error -show_entries format=duration -of csv=p=0 $video)
 Write-Output ("Recorded {0:0.0} s to {1}" -f $duration, $output)

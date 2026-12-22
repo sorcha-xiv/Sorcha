@@ -17,6 +17,7 @@ internal sealed partial class SorchaWindow
         WaitingAfterHairPick,
         WaitingAfterHairReplacement,
         WaitingAfterGearPreview,
+        WaitingAfterOutfitPreview,
         WaitingAfterRotation,
         WaitingAfterPreview,
         WaitingForExit,
@@ -255,7 +256,8 @@ internal sealed partial class SorchaWindow
                 break;
 
             case PresentationTestStep.WaitingAfterIdentityPreview:
-                if (frame < presentationTestNextFrame)
+                // A race change on a look of many mods redraws for seconds.
+                if (frame < presentationTestNextFrame || !brio.IsModelDrawn)
                     return;
 
                 if (glamourer.ActorValue("Race") != presentationExpectedRace ||
@@ -466,15 +468,12 @@ internal sealed partial class SorchaWindow
                     return;
                 }
 
-                if (!brio.Rotate(RotationStep))
-                {
-                    FailPresentationTest("Brio rejected the rotation probe.");
-                    return;
-                }
+                StartOutfitProbe(frame);
+                break;
 
-                Trace("test.presentation.rotate", true, "Local actor rotated through Brio.");
-                presentationTestStep = PresentationTestStep.WaitingAfterRotation;
-                presentationTestNextFrame = frame + TestPreviewFrames;
+            case PresentationTestStep.WaitingAfterOutfitPreview:
+                if (frame >= presentationTestNextFrame)
+                    AdvanceOutfitProbe(frame);
                 break;
 
             case PresentationTestStep.WaitingAfterRotation:
@@ -556,6 +555,19 @@ internal sealed partial class SorchaWindow
                     : "The hair picker reapplied unchanged layers. The session was restored.");
                 break;
         }
+    }
+
+    private void StartRotationProbe(ulong frame)
+    {
+        if (!brio.Rotate(RotationStep))
+        {
+            FailPresentationTest("Brio rejected the rotation probe.");
+            return;
+        }
+
+        Trace("test.presentation.rotate", true, "Local actor rotated through Brio.");
+        presentationTestStep = PresentationTestStep.WaitingAfterRotation;
+        presentationTestNextFrame = frame + TestPreviewFrames;
     }
 
     // Any installed clothing mod whose gear the actor is not wearing; the first by folder keeps the pick stable for one

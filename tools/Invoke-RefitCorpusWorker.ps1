@@ -8,7 +8,8 @@ and Dalamud's dev files in appdata\XIVLauncher\addon\Hooks\dev. It brings the fo
 the bundle's commit (its submodules fetched from their public origins, its Git LFS files left as pointers) and runs
 Invoke-RefitCorpus.ps1 on it with the sent mods. The run lands beside the fork in <Tools>\corpus\refit-corpus\, in the
 folder its last line names. Copy that folder into .tmp\refit-corpus on the player's PC and compare it there with
-Invoke-RefitCorpus.ps1 -Compare, since the earlier runs live there.
+Invoke-RefitCorpus.ps1 -Compare, since the earlier runs live there; the shares of a run split over several workers with
+-Share are joined and compared there with Merge-RefitCorpusShares.ps1.
 The worker keeps one run: each run first deletes the earlier ones (already copied back) and any other mods folder in
 <Tools>\corpus, and deletes the bundle once fetched.
 
@@ -22,6 +23,7 @@ The fork bundle Export-RefitCorpusInputs.ps1 made, as copied to the worker. With
 .PARAMETER Only
 .PARAMETER Gate
 .PARAMETER AtOnce
+.PARAMETER Share
 As for Invoke-RefitCorpus.ps1.
 
 .PARAMETER Tools
@@ -41,6 +43,7 @@ param(
     [ValidateSet('Tops', 'Bottoms')]
     [string[]]$Gate = @('Tops', 'Bottoms'),
     [int]$AtOnce,
+    [string]$Share,
     [string]$Tools = (Join-Path $HOME 'JanusTools')
 )
 
@@ -90,6 +93,9 @@ if ($Only) {
 }
 if ($AtOnce -gt 0) {
     $pass.AtOnce = $AtOnce
+}
+if ($Share) {
+    $pass.Share = $Share
 }
 # Without earlier runs here the runner lists every failing fit; only its summary lines matter until -Compare.
 & (Join-Path $PSScriptRoot 'Invoke-RefitCorpus.ps1') @pass | Where-Object { $_ -notmatch '^  ' }

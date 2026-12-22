@@ -23,6 +23,7 @@ internal static class SelfChecks
         StageInput.SelfCheck();
         CameraFit.SelfCheck();
         AppearancePlan.SelfCheck();
+        OutfitLeftovers.SelfCheck();
         LayerGroups.SelfCheck();
         ModCatalog.SelfCheck();
         PickerFilter.SelfCheck();

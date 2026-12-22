@@ -334,6 +334,8 @@ internal static class BodyFit
             || SourceBody("Hanzo Dojo - Platforms Rue", [], "RueXB+") != "RUE+" || SourceBody("[Pocky] Aviator Jacket Rue-Yab S-M-L", [], "RueXB+") != string.Empty
             || SourceBody("Plain Dress", ["Red"], "RueXB+") != string.Empty || SourceBody("Dress for YAB", ["Rue+ M"], "RueXB+") != "RUE+"
             || SourceBody("Dress", ["Rue+ M", "YAB heels"], "RueXB+") != string.Empty || SourceBody("Bloodspiller", ["Default Eve Chest"], "RueXB+") != "Eve"
+            || SourceBody("TightAndFirm-Lingerie-3-2-1", [], "RueXB+", "Mod imported from TexTools mod pack.") != "Gen3"
+            || SourceBody("Tight&Firm-Lingerie-HighCut", [], "RueXB+") != "Gen3"
             || SourceBody("[Pocky] Laced in Leather", ["Dress"], "RueXB+", "Fit for RUE M WC | YAS needed!") != "RUE+"
             || SourceBody("Dress", [], "RueXB+", "For Rue+, a YAB port on my page") != string.Empty
             || SourceBody("Dress for YAB", [], "RueXB+", "Fit for Rue+") != "YAB" || SourceBody("Dress", [], "RueXB+", "Made for RueXB+") != string.Empty)

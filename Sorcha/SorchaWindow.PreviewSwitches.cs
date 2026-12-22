@@ -11,7 +11,8 @@ namespace Sorcha;
 // undo history (ClearUndo) and outlive a take-off, so undoing a take-off and taking the mod off again still works.
 // Headgear shown for a hat mod (SorchaWindow.PreviewProblems.cs) is hidden again when the mod comes off, unless the
 // look shows no headgear any more or the player hid it meanwhile. A Gear row switched to Keep your own puts its slot
-// back the same way when the mod is previewed again (PreviewMod).
+// back the same way when the mod is previewed again (PreviewMod). An outfit's first preview also switches the accessories
+// the outfit it replaces leaves behind (LeftoverGear).
 internal sealed partial class SorchaWindow
 {
     private sealed class PreviewSwitch(SlotGear[] gearBefore, int? hairstyleBefore, int? hairstyle, RecipeLayer[] layersBefore,
@@ -45,8 +46,39 @@ internal sealed partial class SorchaWindow
                 earShape is null ? null : glamourer.EarShape,
                 earShape);
 
-    // After the preview succeeded.
-    private void RememberSwitch(ModChoice mod, PreviewSwitch? captured, IReadOnlyList<NativeItem> gear)
+    // What the mod's first preview puts in the accessory slots that a replaced outfit leaves behind (OutfitLeftovers): the
+    // gear the slot had before that outfit when its preview is on record, else Nothing. gear: the items the preview puts on.
+    private SlotGear[] LeftoverGear(ModChoice mod, IReadOnlyList<NativeItem> gear, IReadOnlyCollection<ApiEquipSlot> slots)
+    {
+        if (IsPreviewed(mod))
+            return [];
+        var layers = preview.ActiveLayers.Where(layer => layer.Enabled)
+            .Select(layer => FindInstalled(layer.ModDirectory)).OfType<ModChoice>()
+            .Where(worn => (worn.Categories & ModCategory.Clothing) != 0 && !IsBodyMod(worn))
+            .Select(worn => OutfitLeftovers.Slots.Where(slot => ChangesWornItem(worn, slot)).ToHashSet())
+            .ToArray();
+        var replaced = gear.Where(item => !glamourer.IsSelected(item)).Select(item => item.Slot).ToArray();
+        return [.. OutfitLeftovers.Of(layers, replaced, slots).Select(GearBeforeOutfit)];
+    }
+
+    private bool ChangesWornItem(ModChoice mod, ApiEquipSlot slot)
+        => glamourer.WornItem(slot) is { } worn && mod.EquipmentItemIds.Contains((uint)worn.Id)
+            && (worn.ModelFolder is not { } folder || preview.ReshapedBy(mod).Contains(folder));
+
+    private SlotGear GearBeforeOutfit(ApiEquipSlot slot)
+    {
+        var now = glamourer.GearIn(slot)?.Id;
+        foreach (var layer in preview.ActiveLayers)
+        {
+            if (now is { } id && previewSwitches.TryGetValue(layer.ModDirectory, out var known) && known.ItemsPutOn.Contains(id)
+                && known.GearBefore.FirstOrDefault(before => before.Slot == slot) is { } earlier && earlier.Id != id)
+                return earlier;
+        }
+        return new SlotGear(slot, GlamourerPreview.NothingFor(slot)!.Id, 0, 0);
+    }
+
+    // After the preview succeeded. leftovers: what it put in the slots LeftoverGear named.
+    private void RememberSwitch(ModChoice mod, PreviewSwitch? captured, IReadOnlyList<NativeItem> gear, IReadOnlyList<SlotGear> leftovers)
     {
         if (captured is not null)
         {
@@ -65,7 +97,7 @@ internal sealed partial class SorchaWindow
             previewSwitches[mod.Directory] = captured;
         }
         if (previewSwitches.TryGetValue(mod.Directory, out var known))
-            known.ItemsPutOn.UnionWith(gear.Select(item => item.Id));
+            known.ItemsPutOn.UnionWith([.. gear.Select(item => item.Id), .. leftovers.Select(left => left.Id)]);
     }
 
     // Gear switched for a mod already previewed (Wear it alone): taking the mod off puts these slots back too. A slot the
