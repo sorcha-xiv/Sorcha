@@ -23,6 +23,7 @@ internal sealed class ProteusRefit
     private const int ApiMinor = 2;
     private const int AccessoryMinor = 16;
     private const int EndsByOutfitMinor = 27;
+    private const int PiercingsMinor = 40;
     // How often the status is read again: the card asks every frame, and an IPC tuple allocates.
     private const ulong CheckFrames = 60;
     internal const string InternalName = "SorchaRefit";
@@ -86,6 +87,10 @@ internal sealed class ProteusRefit
     // one refuses the request.
     public static bool ReadsEndsByOutfit((int Major, int Minor)? version) => version is { Major: ApiMajor, Minor: >= EndsByOutfitMinor };
 
+    // Whether the version Check last read moves piercings that come with no outfit onto another body (API 1.40); an older one
+    // refuses them.
+    public bool RefitsPiercings { get; private set; }
+
     // Whether a running Sorcha Refit offers the refit, else why not, read again every CheckFrames frames.
     public Status Check(ulong frame)
     {
@@ -102,6 +107,7 @@ internal sealed class ProteusRefit
     private Status Read()
     {
         var version = Version();
+        RefitsPiercings = version is { Major: ApiMajor, Minor: >= PiercingsMinor };
         if (Offers(version))
             return Status.Ready;
         if (version is not null)

@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Game.ClientState.Objects.Types;
 
 namespace Sorcha;
 
@@ -16,7 +17,8 @@ namespace Sorcha;
 // the middle of the stage, at its share of the screen height where the camera is near level (CameraFit). Then the
 // wheel must bring the camera to the studio's closest zoom with the face still drawn and centered. Last, the
 // character must stand in the middle of the free space between the panels, with a card's details panel shut and
-// open, from level and from above (BrioPreview.FollowStage).
+// open, from level and from above (BrioPreview.FollowStage). The camera bar's move and zoom handles are dragged like the
+// stage, and its Face framing must bring the faces of the actor and a partner beside it into the free space together.
 internal sealed partial class SorchaWindow
 {
     private enum StageTestStep
@@ -28,6 +30,7 @@ internal sealed partial class SorchaWindow
         Framing,
         CloseUp,
         Panning,
+        Faces,
         WaitingForClose,
     }
 
@@ -37,6 +40,8 @@ internal sealed partial class SorchaWindow
         Orbit,
         Zoom,
         Aim,
+        MoveHandle,
+        ZoomHandle,
     }
 
     // What a gesture may change: the actor's facing, the camera, Brio transform repairs (a redraw's symptom) and where
@@ -51,7 +56,7 @@ internal sealed partial class SorchaWindow
     private const ulong StageTestQuietFrames = 30;
     // The studio's panel windows (SorchaWindow.Panels.cs); a renamed panel fails the test as not found.
     private static readonly string[] StagePanelNames =
-        ["Sorcha Categories##Sorcha", "Sorcha Inspector##Sorcha"];
+        ["Sorcha Categories##Sorcha", "Sorcha Inspector##Sorcha", CameraBarWindowName];
     private const float StageTestAngleTolerance = 0.01f;
     // The camera elevations (above the horizon, seen from the look-at point) at which the face and the full body are
     // framed; a right angle is past the pitch limit, so StageInput.Orbit stops the camera there. Below about -0.25 a
@@ -82,6 +87,9 @@ internal sealed partial class SorchaWindow
     private static readonly Vector2 StageTestTurnDrag = new(160f, 0f);
     private static readonly Vector2 StageTestOrbitDrag = new(-96f, 40f);
     private static readonly Vector2 StageTestAimDrag = new(120f, 80f);
+    private static readonly Vector2 StageTestZoomDrag = new(0f, -80f);
+    // Where the partner stands for the faces framing, in the actor's frame: beside it, close enough for one close-up.
+    private static readonly Vector3 StageTestPartnerOffset = new(0.7f, 0f, 0f);
     private static readonly Vector2 NoPointer = new(-float.MaxValue, -float.MaxValue);
 
     private StageTestStep stageTestStep;
@@ -104,6 +112,7 @@ internal sealed partial class SorchaWindow
     private BrioPreview.FramedSpan? stageTestCloseUpLast;
     private int stageTestPanStep;
     private string stageTestPans = string.Empty;
+    private IGameObject? stageTestPartner;
 
     public void StartStageTest()
     {
@@ -165,7 +174,7 @@ internal sealed partial class SorchaWindow
                     FailStageTest(problem);
                     return;
                 }
-                if (stageTestGesture == StageGesture.Aim)
+                if (stageTestGesture == StageGesture.ZoomHandle)
                 {
                     // The player's way back to the part's own framing, which also clears the middle-drag aim.
                     ResetView();
@@ -194,10 +203,14 @@ internal sealed partial class SorchaWindow
                 AdvanceStagePan(frame);
                 break;
 
+            case StageTestStep.Faces:
+                AdvanceStageFaces(frame);
+                break;
+
             case StageTestStep.WaitingForClose:
                 if (isOpen || ExitFadeOpacity > 0f)
                     return;
-                FinishStageTest(true, $"Right drag turned the actor, left drag orbited the camera, the wheel zoomed, middle drag moved the aim, the framings stood centered from {stageTestFramings}, the wheel brought the camera to the face ({stageTestCloseUp}), the character stood in the free space ({stageTestPans}), and the session closed.");
+                FinishStageTest(true, $"Right drag turned the actor, left drag orbited the camera, the wheel zoomed, middle drag moved the aim, the framings stood centered from {stageTestFramings}, the wheel brought the camera to the face ({stageTestCloseUp}), the character stood in the free space ({stageTestPans}), the camera bar moved, zoomed and framed two faces, and the session closed.");
                 break;
         }
     }
@@ -297,7 +310,7 @@ internal sealed partial class SorchaWindow
     private (bool Placed, string Description) DescribeStageFraming(bool whole)
     {
         var viewport = ImGui.GetMainViewport();
-        if (brio.FramedOnScreen() is not { } span || stageCenter is not { } wanted || !(viewport.Size.X > 0f) || !(viewport.Size.Y > 0f))
+        if (brio.FramedOnScreen() is not { } span || StageMiddle is not { } wanted || !(viewport.Size.X > 0f) || !(viewport.Size.Y > 0f))
             return (false, "no measurable place");
         var across = (span.Middle.X - wanted.X) / viewport.Size.X;
         var down = (span.Middle.Y - wanted.Y) / viewport.Size.Y;
@@ -390,7 +403,7 @@ internal sealed partial class SorchaWindow
             return;
         var (name, _, details) = StageTestPanSteps[stageTestPanStep];
         var viewport = ImGui.GetMainViewport();
-        if (stageCenter?.X is not { } wanted || (brio.FramedOnScreen()?.Middle.X ?? brio.CharacterScreenX()) is not { } landed || !(viewport.Size.X > 0f))
+        if (StageMiddle?.X is not { } wanted || (brio.FramedOnScreen()?.Middle.X ?? brio.CharacterScreenX()) is not { } landed || !(viewport.Size.X > 0f))
         {
             FailStageTest($"The character's place on screen could not be measured ({name}).");
             return;
@@ -418,6 +431,50 @@ internal sealed partial class SorchaWindow
             return;
         }
         Trace("test.stage.pan", true, $"The character stood in the middle of the free space: {stageTestPans}.");
+        if (brio.SpawnPartner() is not { } partner)
+        {
+            FailStageTest("No partner came for the faces framing.");
+            return;
+        }
+        brio.PlacePartner(partner, StageTestPartnerOffset, Quaternion.Identity);
+        stageTestPartner = partner;
+        stageTestPhase = 0;
+        stageTestDeadline = frame + PresentationTestTimeoutFrames;
+        stageTestNextFrame = frame + StageTestPanSettleFrames;
+        stageTestStep = StageTestStep.Faces;
+    }
+
+    // Phase 0: once the partner is drawn, frame the faces as the camera bar does. Phase 1: the glide is over; wait for the
+    // pan to aim. Phase 2: both faces must stand inside the free space, around its middle.
+    private void AdvanceStageFaces(ulong frame)
+    {
+        brio.KeepPartnersWithActor();
+        if (frame < stageTestNextFrame || brio.IsCameraGliding || !brio.IsPartnerDrawn(stageTestPartner))
+            return;
+        if (stageTestPhase == 0 && !brio.Frame(CameraFrame.Face, refit: true))
+        {
+            FailStageTest($"The faces framing did not start: {brio.Status}");
+            return;
+        }
+        if (stageTestPhase < 2)
+        {
+            stageTestNextFrame = frame + (stageTestPhase == 0 ? 2 : StageTestAimFrames);
+            stageTestPhase++;
+            return;
+        }
+        var (placed, place) = DescribeStageFraming(whole: true);
+        if (brio.FacesOnScreen() is not { } faces || stageRoom is not { } room)
+        {
+            FailStageTest("The faces could not be measured on screen.");
+            return;
+        }
+        var result = $"{faces.Count} faces from {faces.Low.X:0},{faces.Low.Y:0} to {faces.High.X:0},{faces.High.Y:0} in a free space from {room.Position.X:0} to {room.End.X:0}, {place}";
+        if (faces.Count != 2 || !placed || faces.Low.X < room.Position.X || faces.High.X > room.End.X)
+        {
+            FailStageTest($"The faces framing must bring both faces into the free space ({result}).");
+            return;
+        }
+        Trace("test.stage.faces", true, $"Both faces stood in the free space ({result}).");
         Close();
         stageTestStep = StageTestStep.WaitingForClose;
     }
@@ -433,7 +490,7 @@ internal sealed partial class SorchaWindow
     }
 
     // One input event per frame, as ImGui handles a pointer move and a button change on separate frames anyway:
-    // move to the stage centre, press, drag in steps, release, move away. The wheel gesture scrolls instead.
+    // move to the stage centre (or the camera bar's handle), press, drag in steps, release, move away. The wheel gesture scrolls instead.
     private void AdvanceStageGesture(ulong frame)
     {
         var io = ImGui.GetIO();
@@ -483,7 +540,12 @@ internal sealed partial class SorchaWindow
             stageTestBefore = before;
             var viewport = ImGui.GetMainViewport();
             stageTestViewportWidth = viewport.WorkSize.X;
-            MoveStagePointer(viewport.WorkPos + viewport.WorkSize / 2f);
+            MoveStagePointer(stageTestGesture switch
+            {
+                StageGesture.MoveHandle => moveHandleMiddle,
+                StageGesture.ZoomHandle => zoomHandleMiddle,
+                _ => viewport.WorkPos + viewport.WorkSize / 2f,
+            });
             stageTestPhase = 1;
             return;
         }
@@ -499,7 +561,8 @@ internal sealed partial class SorchaWindow
         var drag = stageTestGesture switch
         {
             StageGesture.Turn => StageTestTurnDrag,
-            StageGesture.Aim => StageTestAimDrag,
+            StageGesture.Aim or StageGesture.MoveHandle => StageTestAimDrag,
+            StageGesture.ZoomHandle => StageTestZoomDrag,
             _ => StageTestOrbitDrag,
         };
         if (stageTestPhase == 1)
@@ -539,8 +602,9 @@ internal sealed partial class SorchaWindow
 
     private void MoveStagePointer(Vector2 position)
     {
-        stageTestPointer = position;
-        ImGui.GetIO().AddMousePosEvent(position.X, position.Y);
+        // ImGui keeps whole pixels, and a pointer it reports elsewhere counts as the real mouse.
+        stageTestPointer = new Vector2(MathF.Floor(position.X), MathF.Floor(position.Y));
+        ImGui.GetIO().AddMousePosEvent(stageTestPointer.X, stageTestPointer.Y);
         HoldInjectedPointer();
     }
 
@@ -640,14 +704,20 @@ internal sealed partial class SorchaWindow
                 Trace("test.stage.orbit", true, $"Left drag orbited the camera against the cursor; the actor stayed ({measured}).");
                 return null;
 
-            case StageGesture.Aim:
+            case StageGesture.Aim or StageGesture.MoveHandle:
                 // The character follows the cursor; the pan turns the view, so the orbit and the zoom stay.
                 var moved = after.Framed is { } to && before.Framed is { } from ? to - from : (Vector2?)null;
                 var aimed = $"{measured}, framing moved {moved?.X ?? float.NaN:0} by {moved?.Y ?? float.NaN:0} px for a {StageTestAimDrag.X:0} by {StageTestAimDrag.Y:0} px drag";
                 if (moved is not { } shift || Vector2.Distance(shift, StageTestAimDrag) > 0.25f * StageTestAimDrag.Length() || !actorStill
                     || MathF.Abs(cameraYaw) > StageTestAngleTolerance || MathF.Abs(cameraPitch) > StageTestAngleTolerance || MathF.Abs(zoom) > 0.01f)
-                    return $"A middle drag must move the character with the cursor and change nothing else ({aimed}).";
-                Trace("test.stage.aim", true, $"Middle drag moved the character with the cursor ({aimed}).");
+                    return $"The {stageTestGesture} drag must move the character with the cursor and change nothing else ({aimed}).";
+                Trace(stageTestGesture == StageGesture.Aim ? "test.stage.aim" : "test.stage.move-handle", true, $"The drag moved the character with the cursor ({aimed}).");
+                return null;
+
+            case StageGesture.ZoomHandle:
+                if (zoom >= 0f || !actorStill || MathF.Abs(cameraYaw) > StageTestAngleTolerance)
+                    return $"Dragging the zoom handle up must zoom in and leave the actor and the camera's direction alone ({measured}).";
+                Trace("test.stage.zoom-handle", true, $"Dragging the zoom handle up zoomed in ({measured}).");
                 return null;
 
             default:
@@ -675,5 +745,6 @@ internal sealed partial class SorchaWindow
         Trace("test.stage.finish", passed, detail);
         chatGui.Print($"[Sorcha stage] {(passed ? "PASS" : "FAIL")} - {detail} See dalamud.log for the sanitized trace.");
         stageTestStep = StageTestStep.Idle;
+        stageTestPartner = null;
     }
 }

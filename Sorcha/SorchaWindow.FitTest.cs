@@ -19,7 +19,8 @@ namespace Sorcha;
 // (tools\Record-Sorcha.ps1 -Test fit): the files on the actor do not prove the drawing, and skin through the cloth or a
 // hole in the crease under a breast shows only in the picture. The fit then comes off as its card's switch takes it
 // off, and the original is held in the same views from the same camera, so what the author made is told from what the
-// refit did.
+// refit did. A piercing mod's fit is held in no view: the outfit goes back on, and the test says whether its solid clothes
+// now hide the fit (CoveredPieces), which they do only where it sits on the body.
 internal sealed partial class SorchaWindow
 {
     private enum FitTestStep
@@ -30,6 +31,7 @@ internal sealed partial class SorchaWindow
         WaitingForBody,
         WaitingForFit,
         WaitingForFiles,
+        WaitingForCover,
         Holding,
         WaitingForOriginal,
         WaitingForExit,
@@ -59,6 +61,9 @@ internal sealed partial class SorchaWindow
     private string fitTestLayer = string.Empty;
     private string fitTestOutcome = string.Empty;
     private static readonly TimeSpan FitTestViewHold = TimeSpan.FromSeconds(2);
+    // When a piercing fit's outfit went back on; the covered check reads a changed look in the background within a second.
+    private long fitTestDressed;
+    private static readonly TimeSpan FitTestCoverWait = TimeSpan.FromSeconds(8);
     // Each view, the stage's angle in it from the front (50 degrees to a side, 130 from behind) and whether the camera
     // looks up from below. tools\Record-Sorcha.ps1 pairs the fit's frame with the original's by the names in the
     // test.fit.view traces.
@@ -122,12 +127,12 @@ internal sealed partial class SorchaWindow
         if (modName.Length > 0)
         {
             // A fit carries its source's name ("[Pocky] Laced in Leather (RUE+ on RueXB+ Small, Gen A)"), so fits are passed.
-            fitTestNamed = preview.Mods.FirstOrDefault(mod => (mod.Categories & ClothingParts) != 0 && !IsBodyMod(mod)
+            fitTestNamed = preview.Mods.FirstOrDefault(mod => IsRefittable(mod) && !IsBodyMod(mod)
                 && mod.Name.Contains(modName, StringComparison.OrdinalIgnoreCase)
                 && !preview.Mods.Any(source => BodyFit.FittedTo(mod.Name, source.Name) is not null));
             if (fitTestNamed is null)
             {
-                FinishFitTest(false, $"No installed clothing mod is named like \"{modName}\".");
+                FinishFitTest(false, $"No installed clothing or piercing mod is named like \"{modName}\".");
                 return;
             }
         }
@@ -179,8 +184,9 @@ internal sealed partial class SorchaWindow
                 break;
 
             case FitTestStep.WaitingForMod:
-                // The game loads the gear's models some frames after the redraw; a mod another layer covers never shows.
-                if (glamourer.IsBare || preview.NeedsVisibleFiles || pluginInterface.UiBuilder.FrameCount < fitTestDueFrame)
+                // The game loads the gear's models some frames after the redraw; a mod another layer covers never shows. A
+                // piercing mod's card hides the outfit (SorchaWindow.BareBody.cs).
+                if (glamourer.IsBare != WantsBareBody || preview.NeedsVisibleFiles || pluginInterface.UiBuilder.FrameCount < fitTestDueFrame)
                     return;
                 fitTestDueFrame = pluginInterface.UiBuilder.FrameCount + 30;
                 // A fit an older Proteus made, shown over the mod (a saved look's), comes off as the card takes it off, so
@@ -191,7 +197,7 @@ internal sealed partial class SorchaWindow
                     fitTestNamedShown = Stopwatch.GetTimestamp();
                     return;
                 }
-                if ((brio.Actor is not { } wearer || preview.GarmentsFrom(wearer, fitTestNamed!.Directory).Length == 0)
+                if ((brio.Actor is not { } wearer || preview.GarmentsFrom(wearer, fitTestNamed!.Directory, IsPiercingMod(fitTestNamed)).Length == 0)
                     && Stopwatch.GetElapsedTime(fitTestNamedShown) < FitTestGearLoad)
                 {
                     return;
@@ -274,10 +280,27 @@ internal sealed partial class SorchaWindow
                 }
                 Trace("test.fit.files", true, $"The fit layer shows {files} file(s) on the actor.");
                 fitTestOutcome = $"{fitTestSource!.Name} was fitted to {fitTestBody}, previewed above the original and drawn on the actor.";
+                if (IsPiercingMod(fitTestSource!))
+                {
+                    ShowPartForCoveredTest(ModCategory.Chest);
+                    fitTestDressed = Stopwatch.GetTimestamp();
+                    fitTestStep = FitTestStep.WaitingForCover;
+                    return;
+                }
                 brio.Frame(CameraFrame.UpperBody);
                 fitTestView = 0;
                 fitTestViewStarted = Stopwatch.GetTimestamp();
                 fitTestStep = FitTestStep.Holding;
+                break;
+
+            case FitTestStep.WaitingForCover:
+                var hides = !glamourer.IsBare && coveredPieces.HidesPiecesOf(preview.FolderOf(fitTestLayer));
+                if (!hides && Stopwatch.GetElapsedTime(fitTestDressed) < FitTestCoverWait)
+                    return;
+                Trace("test.fit.cover", true, hides ? "The outfit hides the fitted piercings." : "The outfit leaves the fitted piercings showing.");
+                fitTestOutcome += hides ? " The outfit hides it." : " The outfit does not cover it.";
+                Close();
+                fitTestStep = FitTestStep.WaitingForExit;
                 break;
 
             case FitTestStep.Holding:
@@ -332,7 +355,7 @@ internal sealed partial class SorchaWindow
                     return;
                 }
                 if (preview.NeedsVisibleFiles || !brio.IsModelDrawn
-                    || brio.Actor is not { } bared || preview.GarmentsFrom(bared, fitTestSource!.Directory).Length == 0)
+                    || brio.Actor is not { } bared || preview.GarmentsFrom(bared, fitTestSource!.Directory, piercings: false).Length == 0)
                 {
                     return;
                 }
@@ -379,7 +402,7 @@ internal sealed partial class SorchaWindow
     {
         foreach (var layer in preview.ActiveLayers.Where(layer => layer.Enabled).ToArray())
         {
-            if (FindInstalled(layer.ModDirectory) is not { } mod || (mod.Categories & ClothingParts) == 0
+            if (FindInstalled(layer.ModDirectory) is not { } mod || !IsRefittable(mod)
                 || (fitTestNamed is { } named && !IsSelectedMod(layer.ModDirectory, named.Directory)))
             {
                 continue;
@@ -388,7 +411,7 @@ internal sealed partial class SorchaWindow
             string reason;
             if (BodyFitPlanFor(mod) is { } plan)
             {
-                var garments = brio.Actor is { } actor ? preview.GarmentsFrom(actor, mod.Directory) : [];
+                var garments = brio.Actor is { } actor ? preview.GarmentsFrom(actor, mod.Directory, IsPiercingMod(mod)) : [];
                 if (fitTestNamed is null ? garments.Any(garment => !BodyFit.IsEnd(garment.Slot)) : garments.Length > 0)
                     return (mod, plan);
                 var loaded = preview.VisibleFiles is { } visible && visible.TryGetValue(mod.Directory, out var count) ? count : -1;

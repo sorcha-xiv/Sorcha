@@ -5,10 +5,11 @@ using GameCamera = FFXIVClientStructs.FFXIV.Client.Game.Camera;
 
 namespace Sorcha;
 
-// The camera's pan aims the view at what the framing shows (CameraFit): the head in a face close-up, the middle of the
-// body otherwise, placed in the middle of the stage's free space (between the left column and the panels on the right,
-// SorchaWindow.StageCenter) and halfway down the screen, so a small character is centered like a tall one and a card's
-// details panel does not cover them. A middle drag on the stage moves that place (MoveAim) until the next framing.
+// The camera's pan aims the view at what the framing shows (CameraFit): the head in a face close-up (the middle of the
+// faces with partners), the middle of the body otherwise, placed in the middle of the stage's free space (between the left column and the panels on the right,
+// above the camera bar, SorchaWindow.Stage.cs), so a small character is centered like a tall one and a card's
+// details panel does not cover them. A middle drag on the stage moves that place (MoveAim), as does
+// the camera bar's move handle, until the next framing.
 // The pan turns the view without moving the camera's orbit, so a drag still orbits around the game's look-at point
 // and the wheel still zooms toward it; the pan follows each frame.
 // FFXIVClientStructs leaves the field unnamed: it is the Vector2 at 0x160 of Client.Game.Camera (horizontal, then
@@ -34,13 +35,17 @@ internal sealed partial class BrioPreview
     private Vector2? originalCameraPan;
     // The player's middle-drag offset from the stage's middle, in pixels; a new framing and Exit clear it.
     private Vector2 aimOffset;
+    // The stage's free width as a share of the screen height, for faces framed together (CameraFit.DepthFor); 0 until
+    // the studio has been drawn.
+    private float stageRoomWidth;
 
-    // Called every studio frame with the point (ImGui's coordinates) where the framed span's middle should stand. It
+    // Called every studio frame with the stage's free room (ImGui's coordinates), in whose middle the framed span's
+    // middle should stand. It
     // turns the pan a share of the way there, measured from where the span stands in the last drawn frame, so it follows
     // category framings, orbits, zooms, poses and redraws without a glide of its own and eases like one. Without a span
     // (the mount, or a redraw's few frames without a model) the character's ground position, raised to the look-at
     // height, keeps its place across the screen and the vertical pan eases back to the player's own.
-    public unsafe void FollowStage(Vector2 stageCenter)
+    public unsafe void FollowStage(StudioPanel room)
     {
         var camera = GetActiveCamera();
         if (camera == null || !IsActive || !IsGPosing || ReadPan(camera) is not { } pan)
@@ -48,13 +53,14 @@ internal sealed partial class BrioPreview
         var viewport = ImGuiHelpers.MainViewport;
         if (!(viewport.Size.X > 0f) || !(viewport.Size.Y > 0f))
             return;
+        stageRoomWidth = room.Size.X / viewport.Size.Y;
         // How far off the view's axis a point at that screen x or y is: its tangent is the point's share of half the
         // screen width (height) times the tangent of half the horizontal (vertical) field of view.
         var halfHeightTangent = HalfFieldTangent(camera);
         var halfWidthTangent = halfHeightTangent * viewport.Size.X / viewport.Size.Y;
         float Across(float x) => MathF.Atan((2f * (x - viewport.Pos.X) / viewport.Size.X - 1f) * halfWidthTangent);
         float Down(float y) => MathF.Atan((2f * (y - viewport.Pos.Y) / viewport.Size.Y - 1f) * halfHeightTangent);
-        var wanted = stageCenter + aimOffset;
+        var wanted = room.Middle + aimOffset;
         var turned = pan;
         if (FramedSubject() is { } subject)
         {
@@ -78,7 +84,7 @@ internal sealed partial class BrioPreview
         WritePan(camera, turned);
     }
 
-    // A middle drag on the stage: the character follows the cursor, within MaximumAimShare of the stage's middle.
+    // A middle drag on the stage or a drag of the move handle: the character follows the cursor, within MaximumAimShare of the stage's middle.
     public bool MoveAim(Vector2 dragPixels, Vector2 viewportSize)
     {
         if (!IsActive || !IsGPosing || !float.IsFinite(dragPixels.X) || !float.IsFinite(dragPixels.Y))

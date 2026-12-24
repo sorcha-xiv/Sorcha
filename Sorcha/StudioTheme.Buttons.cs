@@ -32,6 +32,7 @@ internal enum ButtonHeight
 //   working delay its label fades out as the working mark fades in, alone for an empty working text, else before that
 //   text, and its tooltip names the wait (the working standard, StudioTheme.Working.cs). The caller's own tooltip stays
 //   off meanwhile.
+// - IconHandle is an icon the player holds and drags (the camera bar's); it looks like an IconButton and is gold while held.
 // - PictureIconButton is an IconButton over a picture (the details panel's arrows): round, on a dark backing, so it
 //   reads on any picture.
 internal static partial class StudioTheme
@@ -81,17 +82,39 @@ internal static partial class StudioTheme
     // over it centered on its own shape (DrawIconCentered), which an ImGui label is not.
     internal static bool IconButton(FontAwesomeIcon icon, string tooltip, Vector4? color = null)
     {
+        var clicked = DrawIconSquare(icon, tooltip);
+        DrawIconInItem(icon, color ?? Muted);
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(tooltip);
+        return clicked;
+    }
+
+    // True while the player holds it, wherever the drag has taken the cursor; the caller applies the mouse's movement.
+    internal static bool IconHandle(FontAwesomeIcon icon, string tooltip)
+    {
+        DrawIconSquare(icon, tooltip);
+        var held = ImGui.IsItemActive();
+        DrawIconInItem(icon, held ? AccentGoldBright : Muted);
+        if (held || ImGui.IsItemHovered())
+            ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeAll);
+        if (!held && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(tooltip);
+        return held;
+    }
+
+    private static bool DrawIconSquare(FontAwesomeIcon icon, string tooltip)
+    {
         ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 0f);
         ImGui.PushStyleColor(ImGuiCol.Button, Vector4.Zero);
         var clicked = DrawButton(IconId(icon, tooltip), new Vector2(HeightOf(ButtonHeight.Row)));
         ImGui.PopStyleColor();
         ImGui.PopStyleVar();
-        // GetColorU32 applies the style's alpha, so a disabled icon dims like a disabled button.
-        DrawIconCentered(ImGui.GetWindowDrawList(), icon, (ImGui.GetItemRectMin() + ImGui.GetItemRectMax()) / 2f, ImGui.GetColorU32(color ?? Muted));
-        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip(tooltip);
         return clicked;
     }
+
+    // GetColorU32 applies the style's alpha, so a disabled icon dims like a disabled button.
+    private static void DrawIconInItem(FontAwesomeIcon icon, Vector4 color)
+        => DrawIconCentered(ImGui.GetWindowDrawList(), icon, (ImGui.GetItemRectMin() + ImGui.GetItemRectMax()) / 2f, ImGui.GetColorU32(color));
 
     internal static bool PictureIconButton(FontAwesomeIcon icon, string tooltip)
     {

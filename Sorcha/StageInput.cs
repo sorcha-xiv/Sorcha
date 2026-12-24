@@ -4,9 +4,9 @@ namespace Sorcha;
 
 // Turns mouse input on the stage (the game view behind the panels) into camera and actor changes: left drag orbits
 // the camera, right drag turns the character, the wheel zooms (a middle drag moves the aim, BrioPreview.MoveAim). In
-// both drags the side of the character nearest the
-// camera follows the cursor, as with FFXIV's own camera drag on default settings. SorchaWindow.Stage.cs reads the
-// mouse and BrioPreview.Camera.cs applies the results; /sorcha test stage checks the directions in the game.
+// both drags the side of the character nearest the camera follows the cursor, as with FFXIV's own camera drag on
+// default settings. SorchaWindow.Stage.cs reads the mouse there and SorchaWindow.CameraBar.cs on the bar's handles, and
+// BrioPreview.Camera.cs applies the results; /sorcha test stage checks the directions in the game.
 internal static class StageInput
 {
     // A drag across the whole viewport is one and a half turns; the stage between the panels is about half of it.
@@ -15,6 +15,8 @@ internal static class StageInput
     // small enough for the last steps of a face close-up.
     private const float ZoomStepShare = 0.12f;
     private const float MinimumZoomStep = 0.05f;
+    // A drag of the zoom handle over the whole screen height is this many wheel notches.
+    private const float ZoomNotchesPerViewportHeight = 20f;
 
     public static float RadiansPerPixel(float viewportWidth)
         => viewportWidth > 0f && float.IsFinite(viewportWidth) ? TurnsPerViewportWidth * MathF.Tau / viewportWidth : 0f;
@@ -51,6 +53,10 @@ internal static class StageInput
         var level = pitch + elevation - targetElevation;
         return maximumPitch > minimumPitch ? Math.Clamp(level, minimumPitch, maximumPitch) : level;
     }
+
+    // Wheel notches for a vertical drag of the zoom handle; dragging up zooms in.
+    public static float ZoomNotches(float dragY, float viewportHeight)
+        => viewportHeight > 0f && float.IsFinite(dragY) ? -dragY * ZoomNotchesPerViewportHeight / viewportHeight : 0f;
 
     // New camera distance after wheel notches; a positive notch (wheel forward) zooms in.
     public static float Zoom(float distance, float wheelSteps, float minimumDistance, float maximumDistance)
@@ -98,6 +104,8 @@ internal static class StageInput
             || Zoom(1.5f, 3f, 1.5f, 20f) != 1.5f || Zoom(19.9f, -3f, 1.5f, 20f) != 20f
             || MathF.Abs(Zoom(0.2f, -1f, 0f, 20f) - (0.2f + MinimumZoomStep)) > 0.0001f || Zoom(5f, float.NaN, 1.5f, 20f) != 5f)
             throw new InvalidOperationException("Wheel zoom is wrong.");
+        if (MathF.Abs(ZoomNotches(-108f, 1080f) - 2f) > 0.0001f || !(ZoomNotches(50f, 1080f) < 0f) || ZoomNotches(50f, 0f) != 0f || ZoomNotches(float.NaN, 1080f) != 0f)
+            throw new InvalidOperationException("Dragging the zoom handle up must zoom in.");
 
         // From high above (elevation 0.9 at pitch -0.8) to slightly above (0.1): the pitch grows, so the camera sinks.
         if (MathF.Abs(LevelPitch(-0.8f, 0.9f, 0.1f, -1.4f, 0.7f)) > 0.0001f || LevelPitch(0.5f, 0.6f, 0.1f, -1.4f, 0.7f) != 0.7f

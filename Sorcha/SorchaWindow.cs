@@ -436,7 +436,7 @@ internal sealed partial class SorchaWindow
         audit.Lap("crowd");
         brio.KeepLookingAhead();
         brio.AdvanceCameraGlide();
-        FollowStageCenter();
+        FollowStageMiddle();
         audit.Lap("camera");
         AdvanceBareBody();
         audit.Lap("outfit");
@@ -492,7 +492,7 @@ internal sealed partial class SorchaWindow
     {
         keys.TakeFrame();
         EscapePressed = keys.EscapePressed;
-        stageCenter = null;
+        stageRoom = null;
         if (!isOpen)
         {
             NoteView(StudioView.Closed);
@@ -563,7 +563,8 @@ internal sealed partial class SorchaWindow
         }
 
         NoteView(StudioView.Studio);
-        stageCenter = StageCenter(layout, viewport);
+        var room = StageRoom(layout, viewport);
+        stageRoom = AboveCameraBar(room);
         DrawStage(viewport);
         audit.Lap("stage");
         PushTheme(scale);
@@ -573,6 +574,8 @@ internal sealed partial class SorchaWindow
         {
             if (UsesChatTwo)
                 chatTwo.ApplyStudioLayout(layout.Chat.Position, layout.Chat.Size);
+            DrawCameraBar(room, viewport.WorkSize, scale);
+            audit.Lap("camera-bar");
             // Before the inspector, whose cards and rows open hover previews there.
             cardPanelArea = layout.Details;
             DrawCategories(layout.Navigation.Position, layout.Navigation.Size, scale);

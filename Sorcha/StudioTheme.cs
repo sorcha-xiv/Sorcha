@@ -94,11 +94,12 @@ internal static partial class StudioTheme
     internal static Vector2 PanelPadding => new(StudioSpacing.Panel * ImGuiHelpers.GlobalScale);
 
     // One studio panel (name ends in "##Sorcha"): placed and sized every frame, with PanelPadding and the panel
-    // background. Draw its content only when this returns true, and call EndPanel either way.
-    internal static bool BeginPanel(string name, Vector2 position, Vector2 size)
+    // background. Draw its content only when this returns true, and call EndPanel either way. padding: a smaller step for
+    // a bar of controls (SorchaWindow.CameraBar.cs).
+    internal static bool BeginPanel(string name, Vector2 position, Vector2 size, float padding = StudioSpacing.Panel)
     {
         PreparePanel(position, size);
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, PanelPadding);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(padding * ImGuiHelpers.GlobalScale));
         ImGui.PushStyleColor(ImGuiCol.WindowBg, PanelBackground);
         return ImGui.Begin(name, PanelFlags);
     }
@@ -134,6 +135,20 @@ internal static partial class StudioTheme
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, spacing with { Y = 0f });
         ImGui.Dummy(new Vector2(1f, PanelDividerHeight(space)));
         ImGui.PopStyleVar();
+    }
+
+    // The room RowDivider takes between two items of a row.
+    internal static float RowDividerWidth => 2f * ImGui.GetStyle().ItemSpacing.X + DividerLine;
+
+    // The upright line between two groups of controls in one row; the next item continues the row after it.
+    internal static void RowDivider()
+    {
+        var top = ImGui.GetItemRectMin().Y;
+        var end = ImGui.GetItemRectMax();
+        var inset = StudioSpacing.Tight * ImGuiHelpers.GlobalScale;
+        var x = MathF.Floor(end.X + ImGui.GetStyle().ItemSpacing.X);
+        ImGui.GetWindowDrawList().AddRectFilled(new Vector2(x, top + inset), new Vector2(x + DividerLine, end.Y - inset), ImGui.GetColorU32(ImGuiCol.Separator));
+        ImGui.SameLine(0f, RowDividerWidth);
     }
 
     // The grid of a row that starts with an icon (the navigation's sections, Current look's part labels), from

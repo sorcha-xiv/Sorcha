@@ -18,12 +18,24 @@ namespace Sorcha;
 // where a model-only mod names the mod it needs. ChestFlags are the chest pieces' game flags it sets (Eqp manipulations of
 // the Body slot, by model set, in any option; GearCover reads which other slots they let draw). FirstModels are the
 // choices that turn on its first gear models when its defaults turn on none (FirstOptions; null reads as none).
+// Models are the options that hold its gear models (null reads as unknown).
 // Website is the page meta.json names as the mod's own (untrusted text, never opened as is; empty when none).
 internal sealed record ModFiles(string[] Reshaped, string[] OnlyTextures, IReadOnlyDictionary<string, string[]> Defaults, string[] PoseLoops,
     string[] Materials, AnimationLayout Layout, string[] GearModels, string[] GearMaterials, HeliosphereLink[] Originals,
-    IReadOnlyDictionary<int, ulong>? ChestFlags = null, IReadOnlyDictionary<string, string[]>? FirstModels = null, string Website = "")
+    IReadOnlyDictionary<int, ulong>? ChestFlags = null, IReadOnlyDictionary<string, string[]>? FirstModels = null, string Website = "",
+    ModelOptions? Models = null)
 {
     public static readonly ModFiles None = new([], [], new Dictionary<string, string[]>(), [], [], AnimationLayout.None, [], [], []);
+}
+
+// Where a mod's gear models are: in its default files (ByDefault), and by group in the options that hold one.
+internal sealed record ModelOptions(bool ByDefault, (string Group, int Priority, string[] Options)[] Groups)
+{
+    // The chosen options whose model the game draws, after their group's name since a pack can repeat its options in each
+    // group ("EXQB Nipples Barbell"), else null. Penumbra lets the group of the highest priority win, a later one of equals.
+    public string? Drawn(IReadOnlyDictionary<string, List<string>> chosen)
+        => Groups.Select(group => (group.Group, group.Priority, On: group.Options.Where(option => chosen.TryGetValue(group.Group, out var on) && on.Contains(option, StringComparer.Ordinal)).ToArray()))
+            .Where(group => group.On.Length > 0).Reverse().OrderByDescending(group => group.Priority).FirstOrDefault() is { Group: { } name, On: { } drawn } ? $"{name} {string.Join(", ", drawn)}" : null;
 }
 
 // The models an installed mod reshapes: the gear folders ("e6116", "a0034") and hairstyle folders ("h0164") whose model
@@ -128,21 +140,26 @@ internal static partial class ReshapedModels
         var onlyTextures = true;
         Collect(root, new Found(folders, paths, poseLoops, materials, gearModels, gearMaterials, chestFlags), ref onlyTextures);
         var defaults = Defaults(root);
+        var (byDefault, groups) = ModelGroups(root);
         return new([.. folders], onlyTextures ? [.. paths] : [], defaults, [.. poseLoops], [.. materials], AnimationLayout.Read(root),
-            [.. gearModels], [.. gearMaterials], Originals(root), chestFlags, FirstModels(root, defaults), Website(root));
+            [.. gearModels], [.. gearMaterials], Originals(root), chestFlags,
+            FirstOptions.Of(byDefault, groups.Select(group => group.Group), defaults), Website(root), new(byDefault, [.. groups
+                .Select(group => (group.Group.Name, group.Priority, group.Group.Options.Where(option => option.Has).Select(option => option.Name).ToArray()))
+                .Where(group => group.Item3.Length > 0)]));
     }
 
     private static string Website(JsonElement root)
         => root.ValueKind == JsonValueKind.Object && root.TryGetProperty("Website", out var website) && website.ValueKind == JsonValueKind.String
             ? website.GetString()! : string.Empty;
 
-    // FirstOptions with gear models as the kind. Body-variant outfits put each body's model in an option of a group that
-    // starts on None (Rising Star, XMA 167327: its top and legs groups both do), so their preview showed the game's own gear.
-    private static Dictionary<string, string[]> FirstModels(JsonElement root, IReadOnlyDictionary<string, string[]> defaults)
+    // Whether the default files hold a gear model, and each option group with its options that do, for FirstOptions and
+    // ModelOptions. Body-variant outfits put each body's model in an option of a group that starts on None (Rising Star, XMA
+    // 167327: its top and legs groups both do), so their preview showed the game's own gear.
+    private static (bool ByDefault, List<(FirstOptions.Group Group, int Priority)> Groups) ModelGroups(JsonElement root)
     {
-        var groups = new List<FirstOptions.Group>();
+        var groups = new List<(FirstOptions.Group, int)>();
         if (root.ValueKind != JsonValueKind.Object)
-            return FirstOptions.Of(false, groups, defaults);
+            return (false, groups);
         if (root.TryGetProperty("Groups", out var list) && list.ValueKind == JsonValueKind.Array)
         {
             foreach (var group in list.EnumerateArray())
@@ -152,10 +169,11 @@ internal static partial class ReshapedModels
                     || !group.TryGetProperty("Options", out var options) || options.ValueKind != JsonValueKind.Array)
                     continue;
                 var single = group.TryGetProperty("Type", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() == "Single";
-                groups.Add(new(name.GetString()!, single, [.. options.EnumerateArray().Select(option => (OptionName(option), ReplacesModel(option)))]));
+                var priority = group.TryGetProperty("Priority", out var value) && value.TryGetInt32(out var number) ? number : 0;
+                groups.Add((new(name.GetString()!, single, [.. options.EnumerateArray().Select(option => (OptionName(option), ReplacesModel(option)))]), priority));
             }
         }
-        return FirstOptions.Of(root.TryGetProperty("DefaultData", out var data) && ReplacesModel(data), groups, defaults);
+        return (root.TryGetProperty("DefaultData", out var data) && ReplacesModel(data), groups);
     }
 
     // Whether a container's files or swaps replace a gear model.
@@ -430,6 +448,22 @@ internal static partial class ReshapedModels
             || FromMeta(defaultModelDocument.RootElement).FirstModels is not { Count: 0 }
             || FromMeta(optionsDocument.RootElement).FirstModels is not { Count: 0 })
             throw new InvalidOperationException("A mod whose defaults turn on none of its gear models must get its first ones on.");
+
+        // [TWV] Pierce Me Pretty's groups, trimmed: every nipple shape's group has the same barbells, and Small's wins.
+        using var piercingsDocument = JsonDocument.Parse("""
+            { "Groups": [
+              { "Name": "Metal", "Type": "Single", "Priority": 7, "Options": [ { "Name": "Gold" } ] },
+              { "Name": "Puffy", "Type": "Single", "Options": [ { "Name": "Omit" },
+                { "Name": "Barbell", "Files": { "chara/accessory/a0012/model/c0201a0012_rir.mdl": "p.mdl" } } ] },
+              { "Name": "Small", "Type": "Single", "Priority": 5, "Options": [ { "Name": "Omit" },
+                { "Name": "Barbell", "Files": { "chara/accessory/a0012/model/c0201a0012_rir.mdl": "s.mdl" } },
+                { "Name": "Heart Ring", "Files": { "chara/accessory/a0012/model/c0201a0012_rir.mdl": "h.mdl" } } ] } ] }
+            """, MetaOptions);
+        static Dictionary<string, List<string>> Chosen(string puffy, string small) => new() { ["Metal"] = ["Gold"], ["Puffy"] = [puffy], ["Small"] = [small] };
+        if (FromMeta(piercingsDocument.RootElement).Models is not { ByDefault: false, Groups.Length: 2 } models
+            || models.Drawn(Chosen("Barbell", "Heart Ring")) != "Small Heart Ring" || models.Drawn(Chosen("Barbell", "Omit")) != "Puffy Barbell"
+            || models.Drawn(Chosen("Omit", "Omit")) is not null || FromMeta(defaultModelDocument.RootElement).Models is not { ByDefault: true, Groups.Length: 1 })
+            throw new InvalidOperationException("The option whose gear model shows must be read from the chosen group of the highest priority.");
 
         // [Cyr] Lucia Idle's files, trimmed (its pose01_start plays the loop too), plus a swapped chair pose and a dance.
         const string idle = """

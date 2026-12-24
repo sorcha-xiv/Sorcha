@@ -8,6 +8,8 @@ namespace Sorcha;
 // refit; the finished refit then deletes it through Penumbra and installs the new fit under the same name, so its folder,
 // and the saved looks that hold it, stay the same. A worn look then has nothing to save, and the player is redrawn when
 // the studio's preview ends so the character shows the new fit.
+// A fit made from another variant than the original's options now show (BodyFit.IsFrom) comes off the same way, but stays
+// installed: the new one has its own name.
 internal sealed partial class SorchaWindow
 {
     // Each fit's mod version by mod directory, read from its meta.json once; forgotten when the fit is deleted.
@@ -45,7 +47,7 @@ internal sealed partial class SorchaWindow
     // the card starts the fit again once they do.
     private void TakeOffOutdatedFit(RecipeLayer fit)
     {
-        Trace("fit.outdated", true, "An older Proteus made the fit shown, so it is made again.");
+        Trace("fit.outdated", true, "The fit shown was made by an older Proteus or from another variant, so it is made again.");
         RemoveMod(fit.ModDirectory);
     }
 

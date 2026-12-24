@@ -50,6 +50,9 @@ internal sealed partial class BrioPreview
     // in a single frame, so Frame only sets a target and AdvanceCameraGlide eases there over a quarter second. At open
     // this runs during the black hold (ActorSettleFrames is longer). The wheel zooms through the same glide.
     private const int CameraGlideFrames = 15;
+    // A drag of the zoom handle moves the zoom every frame, and each move starts its glide again, so it is short: over
+    // CameraGlideFrames the camera would hardly move until the drag stopped.
+    private const int DragZoomFrames = 3;
     // A fit is measured from where the camera stands before its glide, and the glide's pitch and the pan's aim move the
     // span's depth a little, so the finished glide is measured again and, when its zoom misses by more than this share,
     // corrected once by a short glide.
@@ -82,8 +85,8 @@ internal sealed partial class BrioPreview
     private CameraGlide? cameraGlide;
     // The framing the camera was last glided to. Choosing a part with the same framing leaves the camera where it is:
     // each glide measures the character afresh and lands a little differently, so the character would shift on every
-    // click. It also keeps the player's own zoom and middle-drag aim between such parts. Reset view and opening the
-    // studio (level) always reframe.
+    // click. It also keeps the player's own zoom and middle-drag aim between such parts. Reset view, opening the studio
+    // (level) and the camera bar's framings (refit) always reframe.
     private CameraFrame? framed;
     // Frames until a finished fitting glide is measured, for its correction or the [Camera] log line; the view matrices
     // that WorldToScreen uses are the last rendered frame's, so the measurement waits for the final zoom to be drawn.
@@ -137,6 +140,8 @@ internal sealed partial class BrioPreview
                 Pitch is { } angles ? angles.From + (angles.To - angles.From) * eased : null);
         }
     }
+
+    public CameraFrame? Framing => framed;
 
     // True until a fitting glide has also been measured, since that measurement may start its correction.
     public bool IsCameraGliding => cameraGlide is not null || fitCheckGlide is not null || levelCheckFrames > 0;
@@ -235,8 +240,9 @@ internal sealed partial class BrioPreview
         return true;
     }
 
-    // level: also glide the pitch to the frame's LevelElevation (opening the studio and reset view).
-    public unsafe bool Frame(CameraFrame frame, bool level = false)
+    // level: also glide the pitch to the frame's LevelElevation (opening the studio and reset view). refit: frame again
+    // from the player's own angle even when the camera already has this framing.
+    public unsafe bool Frame(CameraFrame frame, bool level = false, bool refit = false)
     {
         var camera = GetActiveCamera();
         if (camera == null)
@@ -246,7 +252,7 @@ internal sealed partial class BrioPreview
         }
         if (!IsActive || !IsGPosing)
             return false;
-        if (!level && framed == frame)
+        if (!level && !refit && framed == frame)
             return true;
 
         CaptureCamera();
@@ -269,8 +275,8 @@ internal sealed partial class BrioPreview
 
     // The zoom at which the span fills its share of the screen height, measured from where the camera stands now; null
     // when the span's middle is not in front of the camera.
-    private static unsafe float? FitDistance(GameCamera* camera, CameraSubject subject)
-        => CameraFit.DepthFor(subject.Height, subject.ScreenShare, HalfFieldTangent(camera)) is { } wanted
+    private unsafe float? FitDistance(GameCamera* camera, CameraSubject subject)
+        => CameraFit.DepthFor(subject, HalfFieldTangent(camera), stageRoomWidth) is { } wanted
             ? CameraFit.ZoomFor(camera->Distance, CameraFit.Depth(camera->SceneCamera.Position, camera->SceneCamera.LookAtVector, subject.Center), wanted)
             : null;
 
@@ -313,8 +319,9 @@ internal sealed partial class BrioPreview
         return true;
     }
 
-    // Wheel notches on the stage. Notches add up: each starts from where a running glide was heading.
-    public unsafe bool ZoomCamera(float wheelSteps)
+    // Wheel notches on the stage, or shares of one from a drag of the zoom handle (dragged). Notches add up: each starts
+    // from where a running glide was heading.
+    public unsafe bool ZoomCamera(float wheelSteps, bool dragged = false)
     {
         var camera = GetActiveCamera();
         if (camera == null || !IsActive || !IsGPosing)
@@ -325,7 +332,7 @@ internal sealed partial class BrioPreview
         // the first of a run of notches started from.
         (float, float)? pitch = cameraGlide?.Pitch is { } leveling ? (camera->DirV, leveling.To) : null;
         var hold = pitch is null ? cameraGlide?.HoldElevation ?? SubjectElevation(camera->SceneCamera.Position) : null;
-        StartGlide(new CameraGlide(camera->Distance, distance, pitch: pitch, holdElevation: hold));
+        StartGlide(new CameraGlide(camera->Distance, distance, frames: dragged ? DragZoomFrames : CameraGlideFrames, pitch: pitch, holdElevation: hold));
         return true;
     }
 

@@ -429,6 +429,9 @@ internal sealed partial class PenumbraPreview
     // The choices that turn on a mod's first gear models when its defaults turn on none (ModFiles.FirstModels).
     public IReadOnlyDictionary<string, string[]> FirstModelsOf(ModChoice mod) => FilesOf(mod).FirstModels ?? ModFiles.None.Defaults;
 
+    // The options that hold a mod's gear models (ModFiles.Models), read like ReshapedBy; null when its files cannot be read.
+    public ModelOptions? ModelOptionsOf(ModChoice mod) => FilesOf(mod).Models;
+
     // The texture game paths a mod replaces when textures are all it replaces (ModFiles.OnlyTextures), read like ReshapedBy.
     public IReadOnlyCollection<string> TexturesOf(ModChoice mod) => FilesOf(mod).OnlyTextures;
 

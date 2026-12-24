@@ -18,8 +18,8 @@ Kirby theme trumpet by unga bunga emotes.
 - Optional: [Chat 2](https://github.com/Infiziert90/ChatTwo) keeps your chat usable while the studio hides the HUD
   (turn off its "Hide when game UI is hidden" setting), and [Customize+](https://github.com/Aether-Tools/CustomizePlus)
   adds a butt size slider.
-- Optional: Sorcha Refit, listed in the same repository as Sorcha, refits clothing made for another body mod to yours
-  when you preview it. A clothing card that needs it has an Install Sorcha Refit button. It is the body refit from
+- Optional: Sorcha Refit, listed in the same repository as Sorcha, refits clothing and body piercings made for another body mod to
+  yours when you preview them. A card that needs it has an Install Sorcha Refit button. It is the body refit from
   [Proteus](https://github.com/solona-m/proteus) on its own and installs beside Proteus, which you can keep or leave out.
   It is covered by the [Proteus Licence 2.0](https://github.com/sorcha-xiv/proteus/blob/sorcha/refit-ipc/LICENSE),
   including Part 1, section B.
@@ -47,7 +47,10 @@ Kirby theme trumpet by unga bunga emotes.
   The picker filters installed mods by model and searches XIV Mod Archive by name. Choose All mounts or
   All minions to browse the whole category. The selection ends when you leave the page and never unlocks
   or summons anything outside GPose. A saved look can keep the mod, but won't summon the companion.
-- Ctrl+H, or the camera icon, hides the panels and Chat 2 for screenshots. Ctrl+H again or Escape shows them.
+- The bar under your character frames the face, upper body or full body. With a partner, Faces frames everyone's.
+  Drag its icons to orbit, move or zoom the camera, or use the mouse on the scene: left-drag orbits, middle-drag moves,
+  the wheel zooms and right-drag turns your character.
+- Ctrl+H, or the bar's camera icon, hides the panels and Chat 2 for screenshots. Ctrl+H again or Escape shows them.
 - Ctrl+Z undoes your last change. Exit, Escape or `/sorcha` again closes the studio and restores everything, asking
   first when you have a look you haven't kept. If the game closes in the middle of a look, the next `/sorcha` offers to
   restore it.

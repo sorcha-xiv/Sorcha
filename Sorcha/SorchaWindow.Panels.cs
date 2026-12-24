@@ -276,18 +276,17 @@ internal sealed partial class SorchaWindow
     }
 
     // One row: the part's tabs when they fit beside the icons, else the section's name (as for a section of one part and
-    // the pages without parts) with the tabs on their own row under it; then the view's icons at the right, the same on
-    // every page: hide the panels for screenshots (SorchaWindow.HiddenPanels.cs), the outfit (SorchaWindow.BareBody.cs), and reset the
-    // view: the camera has no panel of its own, since the mouse moves it on the stage (SorchaWindow.Stage.cs); that
-    // icon's tooltip says how. The navigation already highlights the section, so tabs in the header need no title. On a
-    // short window the tabs are a dropdown in the header row.
+    // the pages without parts) with the tabs on their own row under it; then the outfit icon at the right, the same on
+    // every page (SorchaWindow.BareBody.cs); the view's controls are on the camera bar (SorchaWindow.CameraBar.cs). The
+    // navigation already highlights the section, so tabs in the header need no title. On a short window the tabs are a
+    // dropdown in the header row.
     private void DrawInspectorHeader(float scale)
     {
         var top = ImGui.GetCursorPos();
         var size = HeightOf(ButtonHeight.Row);
         var spacing = ImGui.GetStyle().ItemSpacing.X;
-        var iconsLeft = top.X + ImGui.GetContentRegionAvail().X - 3f * size - 2f * spacing;
-        var room = iconsLeft - top.X - spacing;
+        var iconLeft = top.X + ImGui.GetContentRegionAvail().X - size;
+        var room = iconLeft - top.X - spacing;
         var parts = OnPart && AppearanceSections[selectedSection].Children.Length > 1;
         // About a 720 px tall screen at this UI scale.
         var shortWindow = ImGui.GetWindowHeight() < 700f * scale;
@@ -308,15 +307,9 @@ internal sealed partial class SorchaWindow
                 ImGui.TextUnformatted(selectedSection == LooksSection ? "Saved looks" : AppearanceSections[selectedSection].Name);
         }
         ImGui.SameLine();
-        ImGui.SetCursorPos(new Vector2(iconsLeft, top.Y));
+        ImGui.SetCursorPos(new Vector2(iconLeft, top.Y));
         ImGui.BeginDisabled(!brio.IsActive || closeRequested);
-        if (IconButton(FontAwesomeIcon.Camera, "Hide panels for screenshots (Ctrl+H)"))
-            HidePanels();
-        ImGui.SameLine();
         DrawOutfitToggle();
-        ImGui.SameLine();
-        if (IconButton(FontAwesomeIcon.Undo, "Reset the view"))
-            ResetView();
         ImGui.EndDisabled();
         if (parts && !tabsHere)
         {
@@ -324,18 +317,6 @@ internal sealed partial class SorchaWindow
             DrawCategoryTabs(tabsWidth > ImGui.GetContentRegionAvail().X, FillWidth);
             ImGui.EndDisabled();
         }
-    }
-
-    // The part's own framing and camera height (full body on the pages without parts), with the character turned to face
-    // the camera again.
-    private void ResetView()
-    {
-        if (!brio.FaceCamera())
-        {
-            SetAction(brio.Status, false);
-            return;
-        }
-        brio.Frame(OnPart ? CurrentCategory.CameraFrame : CameraFrame.FullBody, level: true);
     }
 
     // Chat 2 hides with the game's HUD, which the studio hides. The HUD is visible while this card shows (the check put it

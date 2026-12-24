@@ -20,6 +20,8 @@ internal static class CameraFit
     // skeleton scale 1 (the game's own GPose limit of 1.5 m showed over a meter).
     private const float FaceHalfSpan = 0.16f;
     public const float FaceScreenShare = 0.6f;
+    // Several faces together also fit across: they take up at most this share of the stage's free width.
+    private const float FacesWidthShare = 0.8f;
     // The upper body: from the waist (this share of the way from the ground to the crown) to the crown.
     private const float UpperBodyFrom = 0.45f;
     private const float UpperBodyScreenShare = 0.8f;
@@ -42,6 +44,34 @@ internal static class CameraFit
             _ => null,
         };
     }
+
+    // The first count faces framed together, aimed at the middle of the box around them; null without a usable one. The
+    // width is the box's widest across from any side, so orbiting the camera keeps every face in view.
+    public static CameraSubject? SubjectFor(CameraFace[] faces, int count)
+    {
+        var low = new Vector3(float.PositiveInfinity);
+        var high = new Vector3(float.NegativeInfinity);
+        for (var index = 0; index < count; index++)
+        {
+            var face = faces[index];
+            if (!IsFinite(face.Head) || !(face.Scale > 0f) || !float.IsFinite(face.Scale))
+                continue;
+            var half = new Vector3(FaceHalfSpan * face.Scale);
+            low = Vector3.Min(low, face.Head - half);
+            high = Vector3.Max(high, face.Head + half);
+        }
+        if (!IsFinite(low) || !IsFinite(high))
+            return null;
+        var size = high - low;
+        return new CameraSubject((low + high) / 2f, size.Y, FaceScreenShare, MathF.Sqrt(size.X * size.X + size.Z * size.Z));
+    }
+
+    // The depth from which the subject fills its share of the screen height, or farther when its width needs that to fit
+    // the stage's free room. roomWidth is that room's width as a share of the screen height; 0 leaves the width out.
+    public static float? DepthFor(CameraSubject subject, float halfFieldTangent, float roomWidth)
+        => DepthFor(subject.Height, subject.ScreenShare, halfFieldTangent) is not { } tall ? null
+            : DepthFor(subject.Width, FacesWidthShare * roomWidth, halfFieldTangent) is { } wide ? MathF.Max(tall, wide)
+            : tall;
 
     private static CameraSubject Span(Vector3 ground, float bottom, float top, float share)
         => new(ground with { Y = (bottom + top) / 2f }, top - bottom, share);
@@ -108,6 +138,20 @@ internal static class CameraFit
             || SubjectFor(CameraFrame.Face, ground, tall, 0f) is not null || SubjectFor(CameraFrame.Face, ground, new Vector3(float.NaN), 1f) is not null)
             throw new InvalidOperationException("The mount and unusable measurements must have no span.");
 
+        // A tall face and a small one half a meter apart, across and then in depth.
+        CameraFace[] faces = [new(tall, 1f), new(small + new Vector3(0.5f, 0f, 0f), 1f)];
+        if (SubjectFor(faces, 2) is not { } pair || SubjectFor(faces, 1) is not { } alone || alone.Center != tall
+            || MathF.Abs(pair.Center.Y - (tall.Y + small.Y) / 2f) > 0.0001f
+            || MathF.Abs(pair.Height - (tall.Y - small.Y + 2f * FaceHalfSpan)) > 0.0001f || !(pair.Width > 0.48f)
+            || SubjectFor(faces, 0) is not null || SubjectFor([new(new Vector3(float.NaN), 1f)], 1) is not null)
+            throw new InvalidOperationException("Faces together must be framed around their middle, from the lowest chin to the highest crown.");
+        faces[1] = new(small + new Vector3(0f, 0f, 0.5f), 1f);
+        if (SubjectFor(faces, 2) is not { } deep || !(deep.Width > 0.48f))
+            throw new InvalidOperationException("The width of faces together must not depend on the side they stand apart on.");
+        if (DepthFor(pair, tangent, 0f) != DepthFor(pair.Height, pair.ScreenShare, tangent) || !(DepthFor(pair, tangent, 0.3f) > DepthFor(pair, tangent, 0f))
+            || DepthFor(face, tangent, 0.1f) != DepthFor(face.Height, face.ScreenShare, tangent))
+            throw new InvalidOperationException("Faces apart must be framed from farther when the free room is narrow, and one face by its height alone.");
+
         // A camera 4 m in front of a look-at point 1.5 m up, and feet on the ground below it.
         var feet = Vector3.Zero;
         var lookAt = new Vector3(0f, 1.5f, 0f);
@@ -125,6 +169,9 @@ internal static class CameraFit
 #endif
 }
 
-// A framing's span (CameraFit.SubjectFor): the point the view aims at, its height in meters and the share of the
-// screen height it fills.
-internal readonly record struct CameraSubject(Vector3 Center, float Height, float ScreenShare);
+// A framing's span (CameraFit.SubjectFor): the point the view aims at, its height in meters, the share of the screen
+// height it fills, and its width in meters when that must fit too (faces framed together; 0 otherwise).
+internal readonly record struct CameraSubject(Vector3 Center, float Height, float ScreenShare, float Width = 0f);
+
+// A face to frame: its head bone in the world and its skeleton's scale.
+internal readonly record struct CameraFace(Vector3 Head, float Scale);

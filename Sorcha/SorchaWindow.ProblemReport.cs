@@ -147,7 +147,7 @@ internal sealed partial class SorchaWindow
         yield return $"Options{ReportOptions(options)}";
         if (RequirementOf(mod) is { NeedsBase: true } need)
             yield return $"Needs another mod, which is {(need.Met ? "on" : "not on")}";
-        if ((mod.Categories & (ClothingParts | ModCategory.Tattoos)) == 0)
+        if (!IsRefittable(mod) && (mod.Categories & ModCategory.Tattoos) == 0)
             yield break;
         foreach (var line in ReportFit(mod, options))
             yield return line;

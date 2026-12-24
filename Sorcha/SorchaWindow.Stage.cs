@@ -8,7 +8,7 @@ namespace Sorcha;
 // invisible window covering the viewport sits behind every panel and takes the mouse there instead: Dalamud keeps
 // input from the game while ImGui has the mouse, and Sorcha turns it into a camera orbit (left drag), an actor
 // turn (right drag), a move of the character on screen (middle drag) or a zoom (wheel). StageInput holds the
-// mapping; BrioPreview applies it.
+// mapping; BrioPreview applies it. The camera bar (SorchaWindow.CameraBar.cs) shows the camera's gestures as handles.
 internal sealed partial class SorchaWindow
 {
     // NoBringToFrontOnFocus keeps a click on the stage from raising it. It does not keep the stage at the back: ImGui
@@ -24,24 +24,35 @@ internal sealed partial class SorchaWindow
 
     private const string StageWindowName = "Sorcha Stage##Sorcha";
 
-    // Where the framed character should stand on screen, from the studio's last drawn frame; null while it is not drawn.
-    private Vector2? stageCenter;
+    // The stage's free room above the camera bar, from the studio's last drawn frame; null while it is not drawn.
+    private StudioPanel? stageRoom;
 
-    // Across, the middle of the stage's free space: between the left column (navigation over Chat 2) and the panels on
-    // the right, which include a card's details panel while it shows, or the middle of the screen while the panels are
-    // hidden. A hover preview takes the same column only briefly, so it does not move the character. Down, the middle
-    // of the screen, since the panels run its full height.
-    private Vector2 StageCenter(StudioLayout layout, ImGuiViewportPtr viewport)
-        => new(panelsHidden ? viewport.WorkPos.X + viewport.WorkSize.X / 2f
-                : (layout.Navigation.End.X + (ShownDetails() is not null ? layout.Details.Position.X : layout.Inspector.Position.X)) / 2f,
-            viewport.WorkPos.Y + viewport.WorkSize.Y / 2f);
+    // Where the framed character should stand on screen.
+    private Vector2? StageMiddle => stageRoom?.Middle;
+
+    // Between the left column (navigation over Chat 2) and the panels on the right, which include a card's details panel
+    // while it shows, over the panels' full height; or the whole screen while the panels are hidden. A hover preview
+    // takes the details column only briefly, so it does not move the character.
+    private StudioPanel StageRoom(StudioLayout layout, ImGuiViewportPtr viewport)
+    {
+        if (panelsHidden)
+            return new StudioPanel(viewport.WorkPos, viewport.WorkSize);
+        var left = layout.Navigation.End.X;
+        var right = ShownDetails() is not null ? layout.Details.Position.X : layout.Inspector.Position.X;
+        return new StudioPanel(new Vector2(left, layout.Inspector.Position.Y), new Vector2(right - left, layout.Inspector.Size.Y));
+    }
+
+    // A foot that points at the camera reaches below the framed soles, so the character stands above the bar. The bar hides
+    // with the panels.
+    private StudioPanel AboveCameraBar(StudioPanel room)
+        => panelsHidden ? room : room with { Size = room.Size - new Vector2(0f, cameraBarHeight) };
 
     // Called from Update: the camera's pan aims at the stage's middle (BrioPreview.FollowStage). Closing leaves the pan
     // where it is, since RestoreCamera gives the player's own back.
-    private void FollowStageCenter()
+    private void FollowStageMiddle()
     {
-        if (stageCenter is { } wanted && !closeRequested)
-            brio.FollowStage(wanted);
+        if (stageRoom is { } room && !closeRequested)
+            brio.FollowStage(room);
     }
 
     private void DrawStage(ImGuiViewportPtr viewport)

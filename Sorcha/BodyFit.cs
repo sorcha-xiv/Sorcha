@@ -36,8 +36,10 @@ internal static class BodyFit
     // among them served from the mod's folder, top first. An accessory model goes along only with a top or legs model of
     // its race, whose body Proteus reads its source sizes off: an outfit's tattoos or body paint drawn on a ring sit on
     // the outfit's skin and are refitted with it, while jewellery stays as made (Proteus refuses what does not lie on the
-    // skin).
-    public static Garment[] Garments(IEnumerable<KeyValuePair<string, HashSet<string>>> loaded, string modFolder)
+    // skin). A piercing mod (piercings) gives its accessory models alone, which Proteus moves by the skin they go through
+    // (API 1.40, ProteusRefit.RefitsPiercings); a piercing drawn on a top has the body in it, and a refit of it would lose
+    // the piercing.
+    public static Garment[] Garments(IEnumerable<KeyValuePair<string, HashSet<string>>> loaded, string modFolder, bool piercings = false)
     {
         var prefix = Path.TrimEndingDirectorySeparator(Path.GetFullPath(modFolder)) + Path.DirectorySeparatorChar;
         var garments = new List<Garment>();
@@ -52,7 +54,8 @@ internal static class BodyFit
             }
         }
         return [.. garments.DistinctBy(garment => garment.GamePath)
-            .Where(garment => !IsAccessory(garment.Slot) || garments.Any(worn => worn.Race == garment.Race && worn.Slot is "_top" or "_dwn"))
+            .Where(garment => piercings ? IsAccessory(garment.Slot)
+                : !IsAccessory(garment.Slot) || garments.Any(worn => worn.Race == garment.Race && worn.Slot is "_top" or "_dwn"))
             .OrderBy(garment => Array.IndexOf(SlotOrder, garment.Slot)).ThenBy(garment => garment.GamePath, StringComparer.Ordinal)];
     }
 
@@ -210,6 +213,9 @@ internal static class BodyFit
         return BodyMods.Labels.Any(label => onto.StartsWith(label + " ", StringComparison.Ordinal)) || SkinFit.IsOnto(onto) ? onto : null;
     }
 
+    // Whether a fit (ModName) was made from that variant of its original (From, or ModelOptions.Drawn for a piercing mod).
+    public static bool IsFrom(string fitName, string sourceName, string from) => fitName.Trim().StartsWith($"{sourceName.Trim()} ({from} on ", StringComparison.Ordinal);
+
     // For each layer name, the index of the layer it is a fit of (FittedTo), else -1.
     public static int[] FitSources(IReadOnlyList<string> names)
     {
@@ -240,7 +246,8 @@ internal static class BodyFit
     // and the outfit's legs model, whose hips Proteus reads far better than the top's hem. sourceHint is the size the mod
     // names (SizeHint), which Proteus 1.3 uses only when it cannot tell two sizes apart; an older Proteus ignores it. An
     // accessory (API 1.16) has no body mesh of its own, so it names the outfit's top (outfitTop) and legs, which Proteus
-    // reads the sizes it was made on off, and the legs size besides its chest size. A shoe names the outfit's legs and a
+    // reads the sizes it was made on off, and the legs size besides its chest size. A piercing mod's names no outfit, which
+    // tells Proteus to read it as piercings. A shoe names the outfit's legs and a
     // glove its top (API 1.27, ProteusRefit.ReadsEndsByOutfit; an older one refuses them): one with no body skin, such as a
     // thigh-high boot, is read by them, and a shoe is kept outside the stockings those legs draw.
     public static string Request(Garment garment, string sourceFolder, string targetFolder, string targetSize, IReadOnlyDictionary<string, List<string>> targetChosen,
@@ -350,6 +357,8 @@ internal static class BodyFit
             || garments[1].Slot != "_dwn" || !garments[0].File.EndsWith("rue_m.mdl", StringComparison.Ordinal)
             || garments[2] is not { Slot: "_rir", Race: "0201", GamePath: "chara/accessory/a0103/model/c0201a0103_rir.mdl" })
             throw new InvalidOperationException("A fit must take only the gear models the actor draws from the mod's own folder, top first, and an accessory only with a top or legs of its race.");
+        if (Garments(loaded, mod, piercings: true) is not [{ Slot: "_ear" }, { Slot: "_rir" }])
+            throw new InvalidOperationException("A fit of a piercing mod must take its accessory models, and only those.");
         if (!IsAccessory("_rir") || IsAccessory("_top") || !TakesLegs("_ear") || TakesLegs("_dwn") || SizeSlot("_rir") != "_top")
             throw new InvalidOperationException("An accessory must be sized by the chest and the legs.");
 
@@ -441,6 +450,8 @@ internal static class BodyFit
             || FittedTo("Dress (Rue+ M on Nobody Small)", "Dress") is not null || FittedTo("Dress", "Dress") is not null
             || FitSources(["Dress (Rue+ M on RueXB+ Small)", "Hat", "Dress"]) is not [2, -1, -1])
             throw new InvalidOperationException("A fit must be told by its name: its source's name, then the body it went onto.");
+        if (!IsFrom(ModName("Dress ", "Rue+ M", "RueXB+", ["Small"]), "Dress", "Rue+ M") || IsFrom(ModName("Dress", "Rue+ M", "RueXB+", ["Small"]), "Dress", "Rue+ L"))
+            throw new InvalidOperationException("A fit must say which variant of its original it was made from.");
 
         using (var request = JsonDocument.Parse(Request(garments[0], "C:/mods/Rue+", "C:/mods/RUEXB+", "chest/small.mdl", new Dictionary<string, List<string>> { ["Chest"] = ["Small"] })))
         {
@@ -469,6 +480,14 @@ internal static class BodyFit
             if (ring.RootElement.GetProperty("targetLegs").GetString() != "legs/a.mdl" || ring.RootElement.GetProperty("outfitLegs").GetString() != garments[1].File
                 || ring.RootElement.GetProperty("outfitTop").GetString() != garments[0].File || dress.RootElement.GetProperty("outfitTop").ValueKind != JsonValueKind.Null)
                 throw new InvalidOperationException("An accessory's request must name its outfit's top and legs, and only an accessory's an outfit top.");
+        }
+        var piercing = Garments(loaded, mod, piercings: true);
+        using (var alone = JsonDocument.Parse(Request(piercing[1], "C:/mods/RUEXB+", "C:/mods/Rue+", "chest/large.mdl", new Dictionary<string, List<string>>(), "legs/a.mdl",
+            OutfitLegs(piercing, piercing[1]), outfitTop: OutfitTop(piercing, piercing[1]))))
+        {
+            if (alone.RootElement.GetProperty("targetLegs").GetString() != "legs/a.mdl" || alone.RootElement.GetProperty("outfitLegs").ValueKind != JsonValueKind.Null
+                || alone.RootElement.GetProperty("outfitTop").ValueKind != JsonValueKind.Null)
+                throw new InvalidOperationException("A piercing's request must name both sizes to move onto and no outfit.");
         }
         // Dragon Princess's thigh-high boots carry no skin: they go with the legs worn under them.
         Garment boots = new("C:/mods/Outfit/boots.mdl", garments[1].GamePath.Replace("_dwn", "_sho", StringComparison.Ordinal), "_sho", garments[1].Race);

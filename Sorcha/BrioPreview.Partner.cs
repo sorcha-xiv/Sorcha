@@ -36,6 +36,8 @@ internal sealed partial class BrioPreview
         public float Scale = 1f;
         public Vector3 Offset;
         public Quaternion Turn = Quaternion.Identity;
+        // Where its face last stood, for the close-up that frames every face (GatherFaces); null until its model was drawn.
+        public CameraFace? Face;
     }
 
     private readonly IUiBuilder uiBuilder;

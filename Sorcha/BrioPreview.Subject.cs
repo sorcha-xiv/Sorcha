@@ -8,14 +8,16 @@ namespace Sorcha;
 
 // What the camera frames (CameraFit): the actor's ground position and its head bone where the current pose puts it,
 // read from the drawn body skeleton whenever the camera needs it, so the face close-up follows a bent or seated head
-// and a redraw's new model is measured afresh.
+// and a redraw's new model is measured afresh. With partners on the stage the face close-up frames every face together.
 internal sealed partial class BrioPreview
 {
-    // The head bone's index in the Havok skeleton it was last looked up in (races share skeletons, so this rarely
-    // changes), with that skeleton's bone count to check it against.
-    private nint headBoneSkeleton;
-    private int headBoneCount;
-    private int headBoneIndex = -1;
+    // The head bone's index in each Havok skeleton on the stage (races share skeletons), with the skeleton's bone count
+    // to check it against, since an address can be used again. Emptied when full.
+    private const int MaxHeadBones = 16;
+    private readonly Dictionary<nint, HeadBone> headBones = [];
+    private readonly CameraFace[] stageFaces = new CameraFace[MaxPartners + 1];
+
+    private sealed record HeadBone(int BoneCount, int Index);
 
     private readonly record struct ActorMeasure(Vector3 Ground, Vector3 Head, float Scale);
 
@@ -26,7 +28,52 @@ internal sealed partial class BrioPreview
     // The current framing's span; null when nothing is framed, the framing keeps the game's aim (the mount) or the
     // actor has no drawn body skeleton (during a redraw).
     private CameraSubject? FramedSubject()
-        => framed is { } frame && MeasureActor() is { } measure ? CameraFit.SubjectFor(frame, measure.Ground, measure.Head, measure.Scale) : null;
+    {
+        if (framed is not { } frame || MeasureActor() is not { } measure)
+            return null;
+        var own = CameraFit.SubjectFor(frame, measure.Ground, measure.Head, measure.Scale);
+        if (frame != CameraFrame.Face || own is null || partners.Count == 0)
+            return own;
+        var count = GatherFaces(measure);
+        return count > 1 ? CameraFit.SubjectFor(stageFaces, count) : own;
+    }
+
+    // The actor's face and each partner's into stageFaces; returns how many. A partner without a model keeps the face it
+    // had, so its redraw does not swing the view to the others and back.
+    private int GatherFaces(ActorMeasure own)
+    {
+        stageFaces[0] = new CameraFace(own.Head, own.Scale);
+        var count = 1;
+        foreach (var partner in partners)
+        {
+            if (!IsLive(partner.Character))
+                continue;
+            if (MeasureModel(partner.Character.Address) is { } measure)
+                partner.Face = new CameraFace(measure.Head, measure.Scale);
+            if (partner.Face is { } face && count < stageFaces.Length)
+                stageFaces[count++] = face;
+        }
+        return count;
+    }
+
+    // The stage test's measurement: how many faces the close-up frames, and the box around their head bones on screen in
+    // ImGui's coordinates; null with one behind the camera.
+    public (int Count, Vector2 Low, Vector2 High)? FacesOnScreen()
+    {
+        if (MeasureActor() is not { } own)
+            return null;
+        var count = GatherFaces(own);
+        var low = new Vector2(float.PositiveInfinity);
+        var high = new Vector2(float.NegativeInfinity);
+        for (var index = 0; index < count; index++)
+        {
+            if (!gameGui.WorldToScreen(stageFaces[index].Head, out var point, out _))
+                return null;
+            low = Vector2.Min(low, point);
+            high = Vector2.Max(high, point);
+        }
+        return (count, low, high);
+    }
 
     // The stage test's and the [Camera] log line's measurement; null without a span or with a part behind the camera.
     public unsafe FramedSpan? FramedOnScreen()
@@ -49,11 +96,13 @@ internal sealed partial class BrioPreview
     private float? SubjectElevation(Vector3 cameraPosition)
         => FramedSubject() is { } subject ? CameraFit.Elevation(cameraPosition, subject.Center) : null;
 
-    private unsafe ActorMeasure? MeasureActor()
+    private ActorMeasure? MeasureActor()
+        => actor is { } target && Exists(target) ? MeasureModel(target.Address) : null;
+
+    // Null while the character has no drawn body skeleton.
+    private unsafe ActorMeasure? MeasureModel(nint address)
     {
-        if (actor is not { } target || !Exists(target))
-            return null;
-        var native = (GameObject*)target.Address;
+        var native = (GameObject*)address;
         var model = native == null ? null : (CharacterBase*)native->DrawObject;
         if (model == null || model->Skeleton == null || model->Skeleton->PartialSkeletonCount == 0)
             return null;
@@ -76,19 +125,20 @@ internal sealed partial class BrioPreview
     private unsafe int HeadBoneIndex(hkaSkeleton* skeleton)
     {
         var count = skeleton->Bones.Length;
-        if ((nint)skeleton == headBoneSkeleton && count == headBoneCount)
-            return headBoneIndex < count ? headBoneIndex : -1;
-        headBoneSkeleton = (nint)skeleton;
-        headBoneCount = count;
-        headBoneIndex = -1;
+        if (headBones.TryGetValue((nint)skeleton, out var known) && known.BoneCount == count)
+            return known.Index;
+        var found = -1;
         for (var index = 0; index < count; index++)
         {
             if (skeleton->Bones[index].Name.String == BrioPoseJson.HeadBone)
             {
-                headBoneIndex = index;
+                found = index;
                 break;
             }
         }
-        return headBoneIndex;
+        if (headBones.Count >= MaxHeadBones)
+            headBones.Clear();
+        headBones[(nint)skeleton] = new HeadBone(count, found);
+        return found;
     }
 }

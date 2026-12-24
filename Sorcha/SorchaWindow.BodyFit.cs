@@ -7,7 +7,7 @@ namespace Sorcha;
 // here, and its fit runs here. When a fit starts, stops or is switched off is SorchaWindow.BodyFitAuto.cs. A fit reads
 // the garment models the actor draws from the mod; off the framework thread, Proteus refits each onto the size of the
 // character's body mod that its settings choose (a top also onto its legs size, for the hips under its hem; an accessory
-// drawn with the outfit, such as tattoos on a ring, onto both), and the models go into a fit mod. Penumbra installs it like a tryout: recorded in the TryoutLedger so the player can remove it,
+// drawn with the outfit, such as tattoos on a ring, or a piercing mod's, onto both), and the models go into a fit mod. Penumbra installs it like a tryout: recorded in the TryoutLedger so the player can remove it,
 // filed under "Sorcha tryouts", and shown right over the original (ShowFit), which keeps its materials, textures and
 // options. A fit already installed for that variant and size is shown without a refit, unless an older Proteus made it
 // (SorchaWindow.BodyFitRenew.cs). One fit runs at a time;
@@ -16,6 +16,12 @@ internal sealed partial class SorchaWindow
 {
     private const string BodyFitFolder = "body-fit";
     private const ModCategory ClothingParts = ModCategory.Clothing | ModCategory.Chest | ModCategory.Hands | ModCategory.Legs | ModCategory.Feet;
+
+    private static bool IsPiercingMod(ModChoice mod) => (mod.Categories & (ClothingParts | ModCategory.Piercings)) == ModCategory.Piercings;
+
+    // Whether the refit serves the mod's kind; a Tattoos mod gets a skin fit instead (SorchaWindow.SkinFit.cs).
+    private static bool IsRefittable(ModChoice mod) => (mod.Categories & (ClothingParts | ModCategory.Piercings)) != 0;
+
     // A refit takes seconds to minutes; Penumbra installs a pack of a few models in about a second.
     private static readonly TimeSpan BodyFitRefitLimit = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan BodyFitInstallLimit = TimeSpan.FromSeconds(30);
@@ -26,10 +32,11 @@ internal sealed partial class SorchaWindow
     private static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> NoFitOptions = new Dictionary<string, IReadOnlyList<string>>();
 
     // Body is the character's body mod and SourceBody the one the mod was made on (BodyMods labels); From names the
-    // variant (BodyFit.From). Bodies is null when a fit cannot run, and Blocker then says why: Sorcha Refit offers no
+    // variant (BodyFit.From, a piercing mod's ModelOptions.Drawn). Bodies is null when a fit cannot run, and Blocker then says why: Sorcha Refit offers no
     // refit (Proteus says what stands in the way), or a body mod is missing. GetsSource: the missing body is the source, which
     // Sorcha has not tried to get this session (SorchaWindow.BodyFitSource.cs). Fit is the layer of a fit of the mod shown
-    // over it, else null; FitOutdated: an older Proteus made it, so the card makes it again (SorchaWindow.BodyFitRenew.cs).
+    // over it, else null; FitOutdated: an older Proteus made it, or it was made from another variant than the options now
+    // show, so the card makes it again (SorchaWindow.BodyFitRenew.cs).
     // FitShowsSkin: that fit shows more skin than the mod as made, which the card warns of.
     // A tattoo's plan (SorchaWindow.SkinFit.cs) names skins ("Gen3 skin") as its bodies and carries Skin, what its fit
     // changes, in place of Bodies.
@@ -70,7 +77,7 @@ internal sealed partial class SorchaWindow
     // The plan for the selected mod, made again only when the mod, its options, the stack, the library, the character's
     // body mod, Proteus's availability, the skin fits' read, the mod's site page or the player's pick (Page and Picked,
     // SorchaWindow.BodyFitMadeFor.cs) changes, since the card asks every frame and a plan reads Penumbra settings.
-    private (string Directory, object Groups, object Layers, object Mods, string Body, ProteusRefit.Status Proteus, int Skins, bool ConvertsSkin, string Page, string Picked)? bodyFitPlannedFor;
+    private (string Directory, object Groups, object Layers, object Mods, string Body, ProteusRefit.Status Proteus, int Skins, bool Serves, string Page, string Picked)? bodyFitPlannedFor;
     private BodyFitPlan? bodyFitPlan;
     // Mod descriptions the plan read (BodyFit.MadeFor), by mod directory: read from disk once a session.
     private readonly Dictionary<string, string> bodyFitDescriptions = new(StringComparer.OrdinalIgnoreCase);
@@ -79,19 +86,20 @@ internal sealed partial class SorchaWindow
     {
         var body = CharacterBodyMod;
         var proteus = proteusRefit.Check(pluginInterface.UiBuilder.FrameCount);
-        var convertsSkin = (mod.Categories & ModCategory.Tattoos) != 0 && proteusRefit.ConvertsSkinTextures;
+        // Whether the running Sorcha Refit is new enough for what the mod needs besides a clothing refit.
+        var serves = IsPiercingMod(mod) ? proteusRefit.RefitsPiercings : (mod.Categories & ModCategory.Tattoos) != 0 && proteusRefit.ConvertsSkinTextures;
         var (page, picked) = (FitPage(mod), settings.MadeFor(mod.Directory));
         (string, object, object, object, string, ProteusRefit.Status, int, bool, string, string) key
-            = (mod.Directory, modOptionGroups, preview.ActiveLayers, preview.Mods, body, proteus, skinFitNeedsVersion, convertsSkin, page, picked);
+            = (mod.Directory, modOptionGroups, preview.ActiveLayers, preview.Mods, body, proteus, skinFitNeedsVersion, serves, page, picked);
         if (bodyFitPlannedFor == key)
             return bodyFitPlan;
         bodyFitPlannedFor = key;
-        return bodyFitPlan = PlanBodyFit(mod, body, proteus, convertsSkin, page, picked);
+        return bodyFitPlan = PlanBodyFit(mod, body, proteus, serves, page, picked);
     }
 
-    // Null when the mod is not a clothing layer of the stack made for one other body mod, or it has a version for the
+    // Null when the mod is not a clothing or piercing layer of the stack made for one other body mod, or it has a version for the
     // character's (HasOwnVersion); a Tattoos layer is planned as a skin fit (SorchaWindow.SkinFit.cs). Sets bodyFitPicks.
-    private BodyFitPlan? PlanBodyFit(ModChoice mod, string body, ProteusRefit.Status proteus, bool convertsSkin, string page, string picked)
+    private BodyFitPlan? PlanBodyFit(ModChoice mod, string body, ProteusRefit.Status proteus, bool serves, string page, string picked)
     {
         bodyFitPicks = [];
         var layers = preview.ActiveLayers;
@@ -103,26 +111,35 @@ internal sealed partial class SorchaWindow
         }
         if (at < 0)
             return null;
-        if ((mod.Categories & ClothingParts) == 0)
-            return (mod.Categories & ModCategory.Tattoos) != 0 ? PlanSkinFit(mod, layers, at, proteus, convertsSkin) : null;
-        if (body.Length == 0 || HasOwnVersion(body))
+        if (!IsRefittable(mod))
+            return (mod.Categories & ModCategory.Tattoos) != 0 ? PlanSkinFit(mod, layers, at, proteus, serves) : null;
+        if (body.Length == 0 || HasOwnVersion(body) || IsPiercingMod(mod) && !modEquipment.Any(item => item.Categories.HasFlag(ModCategory.Accessories)))
             return null;
         var layer = layers[at];
         var description = ModDescription(mod.Directory);
-        var chosen = BodyFit.DecidingOptions(ActorOptions(mod, layer), mod.Name, description);
+        var worn = ActorOptions(mod, layer);
+        var chosen = BodyFit.DecidingOptions(worn, mod.Name, description);
         var madeFor = BodyFit.MadeFor(mod.Name, chosen, description, page);
         if (BodyFit.IsUnsettled(madeFor, body))
             bodyFitPicks = BodyMods.OthersFor(body);
         var sourceBody = BodyFit.SourceBody(madeFor, body, picked);
         if (sourceBody.Length == 0)
             return null;
-        var from = BodyFit.From(chosen, sourceBody);
+        // A piercing pack holds one model per option and names its body only once, so the option names the variant.
+        var models = IsPiercingMod(mod) ? preview.ModelOptionsOf(mod) : null;
+        var drawn = models?.Drawn(worn);
+        var from = drawn ?? BodyFit.From(chosen, sourceBody);
         // ActiveLayers[0] is on top: only a fit above the mod shows.
         var fit = layers.Take(at).FirstOrDefault(candidate => candidate.Enabled && BodyFit.FittedTo(candidate.ModName, mod.Name) is not null);
+        // Every piercing is switched off in the options.
+        if (fit is null && drawn is null && models is { ByDefault: false })
+            return null;
         // Proteus refits from the source body's own sizes, so that body must be installed, not only named; a missing one is
         // got first (GetsSource).
         if (proteus != ProteusRefit.Status.Ready)
             return new(body, sourceBody, from, null, fit, ProteusStep(proteus).Blocker, Proteus: proteus);
+        if (IsPiercingMod(mod) && !serves)
+            return new(body, sourceBody, from, null, fit, $"{ProteusRefit.Name} is too old to fit piercings", Proteus: ProteusRefit.Status.Old);
         if (InstalledBodyMod(sourceBody, onlyWorn: false) is not { } source)
         {
             return bodyFitSourceTried.TryGetValue(sourceBody, out var tried) ? new(body, sourceBody, from, null, fit, tried)
@@ -133,7 +150,7 @@ internal sealed partial class SorchaWindow
             return new(body, sourceBody, from, null, fit, "Penumbra did not say where the body mods are");
         var targetChosen = ActorOptions(target, layers.FirstOrDefault(candidate => IsSelectedMod(candidate.ModDirectory, target.Directory)));
         return new(body, sourceBody, from, new(sourceFolder, targetFolder, targetChosen), fit,
-            FitOutdated: fit is not null && FindInstalled(fit.ModDirectory) is { } shown && IsOutdatedFit(shown),
+            FitOutdated: fit is not null && (!BodyFit.IsFrom(fit.ModName, mod.Name, from) || FindInstalled(fit.ModDirectory) is { } shown && IsOutdatedFit(shown)),
             FitShowsSkin: fit is not null && FitShowsSkin(fit.ModDirectory));
     }
 
@@ -194,7 +211,7 @@ internal sealed partial class SorchaWindow
             return;
         }
         var version = proteusRefit.Version();
-        var garments = SlowStep.Measure(log, "studio.fit-garments", () => preview.GarmentsFrom(actor, mod.Directory));
+        var garments = SlowStep.Measure(log, "studio.fit-garments", () => preview.GarmentsFrom(actor, mod.Directory, IsPiercingMod(mod)));
         if (!ProteusRefit.RefitsAccessories(version))
             garments = [.. garments.Where(garment => !BodyFit.IsAccessory(garment.Slot))];
         if (garments.Length == 0)
