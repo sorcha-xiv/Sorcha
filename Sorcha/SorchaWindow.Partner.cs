@@ -299,7 +299,7 @@ internal sealed partial class SorchaWindow
         if (partner.Stage == PartnerStage.Redrawing)
         {
             partner.State = partner.Look is { } look ? look.State
-                : brio.Actor is { } actor ? glamourer.OtherGenderOf((int)actor.ObjectIndex)
+                : brio.Actor is { } actor ? glamourer.OtherGenderOf((int)actor.ObjectIndex, brio.ActorRaceSexId() is { } race ? OtherGender(race) : null)
                 : null;
             if (!WearPartnerState(partner))
             {
@@ -319,10 +319,29 @@ internal sealed partial class SorchaWindow
             EnterPartnerStage(partner, PartnerStage.Dancing);
             var scale = PartnerScale(partner);
             brio.ScalePartner(partner.Character, scale);
+            var plays = playingEmote is { } dance && partnerPose is null
+                ? $" The actor plays {dance.Emote.LoopKey}, the partner {PartnerMotion(dance.ModDirectory, dance.Emote).LoopKey} from {(IsSelectedMod(partnerSource ?? string.Empty, dance.ModDirectory) ? "the same" : "another")} mod."
+                : string.Empty;
             Trace(partnerPose is null ? "partner.dancing" : "partner.posed", true,
-                $"Partner {PartnerNumber(partner)} looks like {partner.LookChoice}: actor model c{brio.ActorRaceSexId():D4}, partner c{brio.PartnerRaceSexId(partner.Character):D4} at scale {scale:F3}.");
+                $"Partner {PartnerNumber(partner)} looks like {partner.LookChoice}: actor model c{brio.ActorRaceSexId():D4}, partner c{brio.PartnerRaceSexId(partner.Character):D4} at scale {scale:F3}.{plays}");
+            ReportUnfitAnimation(partner);
         }
     }
+
+    // Says so when the mod's animation is made for a body the partner does not have, since it then plays the game's own.
+    private void ReportUnfitAnimation(CastPartner partner)
+    {
+        if (partnerPose is not null || playingEmote is not { } dance || brio.PartnerRaceSexId(partner.Character) is not { } race)
+            return;
+        var motion = PartnerMotion(dance.ModDirectory, dance.Emote);
+        var gameRace = emotes.LoopFile(motion, race) is { } own && own.Contains($"/c{race:D4}/", StringComparison.Ordinal) ? race / 100 : 1;
+        if (preview.PartnerLoopMadeFor(partner.ObjectIndex, race / 100, gameRace, motion.LoopKey) is { } bodies)
+            SetAction($"This animation is made for {bodies}, so the partner plays the game's own.", false);
+    }
+
+    // The other gender of a body code, as Glamourer dresses the partner: male codes have an odd hundred (1701 male Viera,
+    // 1801 female).
+    private static ushort OtherGender(ushort raceSexId) => (ushort)(raceSexId / 100 % 2 == 1 ? raceSexId + 100 : raceSexId - 100);
 
     // From 1, as the cast row shows it.
     private int PartnerNumber(CastPartner partner) => cast.IndexOf(partner) + 1;

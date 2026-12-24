@@ -20,8 +20,9 @@ internal sealed partial class SorchaWindow
         Studio,
     }
 
-    // selectedSection for the Saved looks page, which has no categories.
+    // selectedSection for the pages without parts, which have no categories (OnPart).
     private const int LooksSection = -1;
+    private const int CurrentLookSection = -2;
     private const ulong ConnectionRetryFrames = 180;
     // Brio exposes the GPose actor a few frames after GPose starts; a failed lookup is cheap, so retry quickly.
     private const ulong ActorRetryFrames = 10;
@@ -41,6 +42,7 @@ internal sealed partial class SorchaWindow
     private readonly RecipeStore recipeStore;
     private readonly RecipeWear wear;
     private readonly LookShare lookShare;
+    private readonly CoveredPieces coveredPieces;
     private readonly CustomizePlusButt butt;
     private readonly ITextureProvider textureProvider;
     private readonly ITextureReadbackProvider textureReadback;
@@ -49,6 +51,7 @@ internal sealed partial class SorchaWindow
     private readonly StudioKeys keys;
     private readonly IDataManager dataManager;
     private readonly IPluginLog log;
+    private readonly RecentLog recentLog;
     private readonly EmoteMotions emotes;
     // Penumbra's texture reading and writing, for built tattoos, Dawntrail updates and skin fits.
     private readonly PenumbraTextureCodec textureCodec;
@@ -112,9 +115,9 @@ internal sealed partial class SorchaWindow
         ICommandManager commandManager,
         IKeyState keyState,
         IDataManager dataManager,
-        IPluginLog log)
+        RecentLog log)
     {
-        audit = new FrameAudit(line => log.Information("{Line}", line));
+        audit = new FrameAudit(log.WriteUnkept);
         this.pluginInterface = pluginInterface;
         testSteps = pluginInterface.IsDev ? CreateTestSteps() : [];
         this.objectTable = objectTable;
@@ -149,13 +152,14 @@ internal sealed partial class SorchaWindow
         refitInstall = new SorchaRefitInstall(log);
         wear = new RecipeWear(pluginInterface, objectTable, preview, butt, recipeStore, log);
         lookShare = new LookShare(objectTable, dataManager, preview, settings, log);
+        coveredPieces = new CoveredPieces(preview, dataManager, log);
         this.textureProvider = textureProvider;
         this.textureReadback = textureReadback;
         drawablePictures = new DrawablePictures(log);
         this.chatGui = chatGui;
         keys = new StudioKeys(keyState);
         this.dataManager = dataManager;
-        this.log = log;
+        this.log = recentLog = log;
         emotes = new EmoteMotions(dataManager, log);
         LoadDraft();
         pluginInterface.ActivePluginsChanged += OnActivePluginsChanged;
@@ -168,7 +172,7 @@ internal sealed partial class SorchaWindow
         SetAction(string.Empty, true);
         onlineFiltersSeededFor = null;
         onlineBodyModSeededFor = null;
-        characterBodyMod = null;
+        ForgetCharacterBody();
         partTab = PartTab.Xma;
         onlineSort = string.Empty;
         brio.BeginSession();
@@ -195,7 +199,7 @@ internal sealed partial class SorchaWindow
         lookGearChecked.Clear();
         DropPendingKeep();
         staleTattoos.Clear();
-        FoldAllParts();
+        layerDrag = null;
         ResetSlowPictures();
         nextConnectionAttemptFrame = 0;
         waitingForGpose = false;
@@ -333,6 +337,7 @@ internal sealed partial class SorchaWindow
         glamourDresser.Dispose();
         xma.Dispose();
         web.Dispose();
+        coveredPieces.Stop();
         // A closed studio has nothing to restore, and cleanup would also end a GPose the user started.
         if (!isOpen)
             return;
@@ -366,6 +371,8 @@ internal sealed partial class SorchaWindow
         audit.Lap("wear");
         lookShare.Update(wear.NativeChanges, isOpen || closeRequested);
         audit.Lap("share");
+        coveredPieces.Update(brio.Actor ?? objectTable.LocalPlayer);
+        audit.Lap("covered");
         brio.CompleteGposeExit();
         brio.KeepPlayerGaze();
         brio.DespawnLeavingPartners();
@@ -383,7 +390,7 @@ internal sealed partial class SorchaWindow
         AdvanceTests();
         audit.Lap("tests");
 
-        // Escape, Ctrl+S and Ctrl+Z belong to the studio while it is open (StudioKeys); DrawFrame acts on them.
+        // Escape and the Ctrl shortcuts belong to the studio while it is open (StudioKeys); DrawFrame acts on them.
         keys.Read(isOpen);
 
         if (!isOpen || closeRequested)
@@ -498,6 +505,7 @@ internal sealed partial class SorchaWindow
         }
 
         HandleUndoShortcut();
+        HandleHidePanelsShortcut();
         // Escape inside a text field only leaves the field; it must not end the session. With a dropdown or picker open
         // it closes that (StudioTheme.CloseOnEscape), and with a card's details open it closes them, like their close
         // icon; only the next Escape closes the studio. With the discard question asked it answers Keep editing, with the
@@ -565,9 +573,8 @@ internal sealed partial class SorchaWindow
         {
             if (UsesChatTwo)
                 chatTwo.ApplyStudioLayout(layout.Chat.Position, layout.Chat.Size);
-            // Before any panel, since the navigation panel's rows and the inspector's cards both open hover previews.
+            // Before the inspector, whose cards and rows open hover previews there.
             cardPanelArea = layout.Details;
-            navigationPanelArea = layout.Navigation;
             DrawCategories(layout.Navigation.Position, layout.Navigation.Size, scale);
             audit.Lap("navigation");
             DrawInspector(layout.Inspector.Position, layout.Inspector.Size, scale);
@@ -747,8 +754,8 @@ internal sealed partial class SorchaWindow
 
         Trace("brio.prepare", true, "Actor reset and faced toward the active camera.");
         brio.HurryIntoIdle();
-        // The actor can reconnect while Saved looks is open; it has no category to frame.
-        if (selectedSection != LooksSection)
+        // The actor can reconnect on a page without parts, which has no category to frame.
+        if (OnPart)
             SelectCategory(levelCamera: true);
         studioSettledFrame = pluginInterface.UiBuilder.FrameCount + ActorSettleFrames + RevealFrames;
     }
@@ -781,10 +788,13 @@ internal sealed partial class SorchaWindow
             detail);
     }
 
+    // Whether a part is open, rather than Current look or Saved looks; CurrentCategory needs one.
+    private bool OnPart => selectedSection >= 0;
+
     private AppearanceCategory CurrentCategory => AppearanceSections[selectedSection].Children[selectedCategory];
 
     // A Character page: the game's own options, no mods (AppearanceSection.GameOptions).
-    private bool ShowsGameOptions => selectedSection >= 0 && AppearanceSections[selectedSection].GameOptions;
+    private bool ShowsGameOptions => OnPart && AppearanceSections[selectedSection].GameOptions;
 
     // levelCamera: also bring the camera to the part's height (BrioPreview.LevelElevation), only when the studio opens.
     private void SelectCategory(bool levelCamera = false)

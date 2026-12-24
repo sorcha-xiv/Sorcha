@@ -31,6 +31,7 @@ internal sealed partial class PenumbraPreview
     // Keep the exact animation choices at spawn, even if the next partner's choices change during a download.
     private sealed record PartnerCollection(Guid Id, IReadOnlyDictionary<string, string> Animations);
     private readonly Dictionary<int, PartnerCollection> partnerCollections = [];
+    private readonly PartnerAnimations partnerAnimations;
 
     // The cutscene parent Penumbra had for the partner before Sorcha cut it loose (-1 for none), for the pair test's trace.
     public int PartnerParentBefore { get; private set; } = -1;
@@ -99,7 +100,8 @@ internal sealed partial class PenumbraPreview
     // How many animation files the partner got from the mod, or 0 when Penumbra refused or the choices give none (options
     // that change no animation, or a part of Off). choices: option group -> enabled options; others take their defaults.
     // look: a copied character's files and meta, under the mod's animations. otherGendersPart: the partner has the actor's
-    // gender, so it gets the other gender's animations (AnimationLayout.OtherGendersPart). Redraws the partner.
+    // gender, so it gets the other gender's animations (AnimationLayout.OtherGendersPart). A race the mod leaves out
+    // gets another's animation when its body takes it (AnimationLayout.ForEveryRace). Redraws the partner.
     public int DressPartner(int partnerIndex, ModChoice mod, IReadOnlyDictionary<string, string[]> choices, PartnerLook? look, bool otherGendersPart)
         => Guarded(() =>
         {
@@ -115,8 +117,21 @@ internal sealed partial class PenumbraPreview
             }
             if (otherGendersPart)
                 animations = AnimationLayout.OtherGendersPart(animations);
+            animations = AnimationLayout.ForEveryRace(animations, partnerAnimations.Fits, partnerAnimations.Fitted);
             return GivePartner(partnerIndex, animations, look) ? animations.Count : 0;
         }, 0, "give the partner its mod");
+
+    // The bodies the mod's loop is made for when the partner's own cannot take it, so it plays the game's; null when it
+    // plays the mod's or the mod does not change that loop. gameRace: the race whose file the game plays the loop from for
+    // the partner (1 to 18).
+    public string? PartnerLoopMadeFor(int partnerIndex, int race, int gameRace, string loopKey)
+    {
+        if (!partnerCollections.TryGetValue(partnerIndex, out var collection)
+            || AnimationLayout.LoopFiles(collection.Animations, loopKey) is not { Count: > 0 } loops || loops.ContainsKey(race) || loops.ContainsKey(gameRace))
+            return null;
+        var bodies = loops.Values.Distinct(StringComparer.OrdinalIgnoreCase).Select(partnerAnimations.MadeFor).OfType<int>().Distinct().Order().Select(AnimationSkeletons.Body).ToArray();
+        return bodies.Length > 0 ? string.Join(" or ", bodies) : null;
+    }
 
     // A pose's partner: its own collection with a copied character's files and meta, or empty for the game's own models.
     // False when Penumbra refused. Redraws the partner.
@@ -194,8 +209,13 @@ internal sealed partial class PenumbraPreview
         var released = true;
         foreach (var partnerIndex in partnerCollections.Keys.ToArray())
             released &= ReleasePartner(partnerIndex);
+        if (released)
+            partnerAnimations.Clear();
         return released;
     }
+
+    // Test support: whether a file served to the partner is a copy fitted to its body.
+    public bool IsFittedAnimation(string path) => partnerAnimations.IsCopy(path);
 
     // Test support: whether the partner resolves to its own collection and the actor still to its own.
     public (bool PartnerOwn, bool ActorKept) PartnerCollections(int partnerIndex, int actorIndex)

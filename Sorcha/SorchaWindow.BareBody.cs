@@ -10,8 +10,8 @@ namespace Sorcha;
 // outfit. It changes the view only: the look keeps its outfit (GlamourerPreview.Bare.cs), so Keep this look and Undo every change
 // are unaffected, and leaving the studio puts the outfit back. Tattoos built while it shows also find every skin texture
 // the bare body loads. The shirt icon in the inspector's header shows whether the outfit is on there, and a click flips
-// that part (or Saved looks, which counts as one) away from its default, remembered per part across sessions
-// (StudioSettings).
+// that part (or Current look or Saved looks, which each count as one) away from its default, remembered per part across
+// sessions (StudioSettings).
 internal sealed partial class SorchaWindow
 {
     private readonly StudioSettings settings;
@@ -25,14 +25,16 @@ internal sealed partial class SorchaWindow
     private static readonly string[][] OutfitParts = AppearanceSections
         .Select(section => section.Children.Select(category => $"{section.Name}/{category.Name}").ToArray())
         .ToArray();
-    // Saved looks' name there; it has no "/", so no part can share it. It shows the outfit by default.
+    // The names there of the pages without parts; they have no "/", so no part can share them. Both show the outfit by
+    // default.
     private const string LooksOutfitPart = "Saved looks";
+    private const string CurrentLookOutfitPart = "Current look";
 
     private string OutfitPart
-        => selectedSection == LooksSection ? LooksOutfitPart : OutfitParts[selectedSection][selectedCategory];
+        => OnPart ? OutfitParts[selectedSection][selectedCategory] : selectedSection == LooksSection ? LooksOutfitPart : CurrentLookOutfitPart;
 
     private bool WantsBareBody
-        => (selectedSection != LooksSection && CurrentCategory.ShowsBareBody) != settings.IsOutfitFlipped(OutfitPart);
+        => (OnPart && CurrentCategory.ShowsBareBody) != settings.IsOutfitFlipped(OutfitPart);
 
     private void ResetBareBody()
     {

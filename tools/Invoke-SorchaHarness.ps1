@@ -19,11 +19,12 @@ preview). texture does it for a generated tattoo shared as a loose texture, whic
 character's skin. dawntrail does it for a generated ear mod made before Dawntrail, which Sorcha updates and installs
 again before showing it. ears previews an installed ear mod that reshapes the character's race's ears (it needs
 one, so all leaves it out) and checks the ear shape it switches to and puts back. outfit puts a chest item on and
-back on Tattoos while the outfit is hidden and requires the chest slot hidden again. tattoo does it for a real tattoo's texture from XIV Mod Archive, so all leaves it out like xma.
+back on Tattoos while the outfit is hidden and requires the chest slot hidden again. covered needs a worn look whose
+solid clothes cover a mod's piercing, so all leaves it out: the piercing must hide, show without the outfit and hide again. tattoo does it for a real tattoo's texture from XIV Mod Archive, so all leaves it out like xma.
 recolor previews the installed Happy Crimmas Sweaters over Yawn's Cropped Turtleneck, so all leaves it out.
 animation installs a generated emote mod that swaps two of the game's dances, previews it, checks that the studio
 plays the dance with the mod's animation, and deletes the mod again; it is not part of all yet. idle does the same for
-an idle mod that swaps standing pose 1 for pose 2.
+an idle mod that swaps standing pose 1 for pose 2, and effect for a mod that only swaps /dote's effect for another.
 pair downloads XIV Mod Archive's Waltz Dance for Couples, previews it with Add partner and holds both dancers for
 about 12 seconds, then adds the partner again as a copy of the player with its mods (and of the player's target, if
 there is one) and requires each copy to load every mod file the copied character loads, to dance the other gender's
@@ -89,6 +90,8 @@ With -Test couple and -ModId, what to try after the id (Sorcha's CoupleTestOptio
 [<actor pose number> <partner pose number>] [place <side> <up> <forward> <turn> <height>] [view <degrees>]
 [hold <seconds>] [relook] (the partner comes back as a copy of the player after the hold, and is checked again).
 For example '3 2 place 0 0 0.45 180 1 view 90 hold 20'. Sorcha refuses anything else, and the run then times out.
+With -Test pair and no -ModId, words of two installed emote mods' names ('bull stepdance with bull harvestdance'): the
+actor previews the first, the partner plays from the second, and nothing is installed or deleted.
 With -Test fit, part of an installed clothing mod's name ('laced in leather'): the studio previews that mod over
 the worn look and fits it alone. With -Test skinfit (run only this way), part of an installed Tattoos mod's name
 ('love womb'): the studio previews it over the worn look and fits it to the character's skin.
@@ -99,7 +102,7 @@ after that point that its code is compiled ([Warmup]), so the checks run against
 first frames are not spent compiling it.
 #>
 param(
-    [ValidateSet('doctor', 'presentation', 'recipe', 'pose', 'open', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'dawntrail', 'ears', 'outfit', 'tattoo', 'xma', 'required', 'heliosphere', 'mega', 'drive', 'patreon', 'hosts', 'files', 'clone', 'height', 'fit', 'skinfit', 'recolor', 'wear', 'edit', 'command', 'clothes', 'clothes2', 'emote', 'companions', 'animation', 'idle', 'pair', 'parts', 'duet', 'couple', 'bust', 'demo', 'share', 'shareon', 'shareoff', 'sharecheck', 'toggle', 'audit', 'all')]
+    [ValidateSet('doctor', 'presentation', 'recipe', 'pose', 'open', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'dawntrail', 'ears', 'outfit', 'covered', 'tattoo', 'xma', 'required', 'heliosphere', 'mega', 'drive', 'patreon', 'hosts', 'files', 'clone', 'height', 'fit', 'skinfit', 'recolor', 'wear', 'edit', 'command', 'clothes', 'clothes2', 'emote', 'companions', 'animation', 'idle', 'effect', 'pair', 'parts', 'duet', 'couple', 'bust', 'demo', 'share', 'shareon', 'shareoff', 'sharecheck', 'toggle', 'audit', 'all')]
     [string]$Test = 'doctor',
     [ValidateRange(10, 600)]
     [int]$TimeoutSeconds = 120,
@@ -164,8 +167,8 @@ function Get-SorchaTestSpec([string]$Name) {
 if ($ModId -and $Test -notin 'pair', 'couple', 'required') {
     throw '-ModId works only with -Test pair, couple or required.'
 }
-if ($Options -and $Test -notin 'fit', 'skinfit' -and -not ($Test -eq 'couple' -and $ModId)) {
-    throw '-Options works only with -Test couple and -ModId, or with -Test fit or skinfit.'
+if ($Options -and $Test -notin 'fit', 'skinfit' -and -not ($Test -eq 'couple' -and $ModId) -and -not ($Test -eq 'pair' -and -not $ModId)) {
+    throw '-Options works only with -Test couple and -ModId, with -Test pair without it, or with -Test fit or skinfit.'
 }
 if ($Test -eq 'skinfit' -and -not $Options) {
     throw '-Test skinfit needs -Options with part of a Tattoos mod''s name.'

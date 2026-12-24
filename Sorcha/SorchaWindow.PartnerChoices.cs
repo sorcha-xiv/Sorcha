@@ -303,8 +303,11 @@ internal sealed partial class SorchaWindow
             return;
         if (!IsSelectedMod(partnerSource ?? string.Empty, pick.Mod.Directory))
             AddPartner(mod);
-        else if (FirstPartner is { Stage: PartnerStage.Dancing } && PlayWithPartner(actorMotion, mod.Directory))
+        else if (FirstPartner is { Stage: PartnerStage.Dancing } partner && PlayWithPartner(actorMotion, mod.Directory))
+        {
             playingEmote = new EmotePlay(actorMotion, mod.Directory);
+            ReportUnfitAnimation(partner);
+        }
     }
 
     private void DrawPartnerParts(ModChoice mod, ModChoice source)

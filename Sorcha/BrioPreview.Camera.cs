@@ -154,14 +154,17 @@ internal sealed partial class BrioPreview
     // Called every frame while the studio is open.
     public unsafe void AdvanceCameraGlide()
     {
-        // Before the fit check: a pitch correction ends on its own fit check (levelFits).
-        if (levelCheckFrames > 0 && --levelCheckFrames == 0)
-            CheckLevel();
-        if (fitCheckFrames > 0 && --fitCheckFrames == 0 && fitCheckGlide is { } finished)
+        if ((levelCheckFrames > 0 || fitCheckFrames > 0) && CanMeasureFraming())
         {
-            fitCheckGlide = null;
-            if (finished.Corrects || !CorrectFit())
-                LogFit();
+            // Before the fit check: a pitch correction ends on its own fit check (levelFits).
+            if (levelCheckFrames > 0 && --levelCheckFrames == 0)
+                CheckLevel();
+            if (fitCheckFrames > 0 && --fitCheckFrames == 0 && fitCheckGlide is { } finished)
+            {
+                fitCheckGlide = null;
+                if (finished.Corrects || !CorrectFit())
+                    LogFit();
+            }
         }
         if (cameraGlide is not { } glide)
         {
@@ -192,6 +195,11 @@ internal sealed partial class BrioPreview
             fitCheckGlide = glide;
         }
     }
+
+    // False while a redraw leaves the actor without a model. The checks wait for the new one: the look-at point that
+    // LevelingElevation falls back to sits below the face, so leveling on it would leave the camera looking up at the
+    // chin. The mount has no span and is always measured from that point.
+    private bool CanMeasureFraming() => framed == CameraFrame.Mount || FramedSubject() is not null;
 
     private unsafe void CheckLevel()
     {
@@ -294,7 +302,8 @@ internal sealed partial class BrioPreview
         if (camera == null || !IsActive || !IsGPosing)
             return false;
         CaptureCamera();
-        // An orbit started right after a fitting glide keeps the zoom the player sees; no correction follows it.
+        // An orbit started right after a glide keeps the zoom and angle the player sees; no correction follows it.
+        levelCheckFrames = 0;
         fitCheckFrames = 0;
         fitCheckGlide = null;
         cameraGlide?.ReleasePitch();

@@ -18,6 +18,8 @@ internal enum PreviewProblemKind
     // No option of it replaces a gear model or material: it changes effects, a weapon's or other textures (a skill pack
     // whose gear options are off by default, say).
     NoGearFiles,
+    // Its piercings are hidden under the clothes (CoveredPieces).
+    PiercingCovered,
     // None of its files are on screen and nothing above explains why.
     NotDrawn,
 }
@@ -32,7 +34,8 @@ internal sealed record PreviewProblem(PreviewProblemKind Kind, string Text, IRea
 // (ModFiles.GearModels), ChangesGearMaterials whether it replaces any gear .mtrl and OnlyTextures whether every file it
 // replaces is a texture (ModFiles.OnlyTextures); LoadedPaths every game path the
 // actor had loaded; HigherLayers the names of layers above it that change the same items (AppearancePlan.Conflicts);
-// Companion whether it replaces a mount or minion, and Emote whether it is an Emotes mod (ModCatalog.ClassifyMod).
+// Companion whether it replaces a mount or minion, and Emote whether it is an Emotes mod (ModCatalog.ClassifyMod);
+// PiercingCovered whether the clothes hide its piercings.
 internal sealed record PreviewFacts(
     int VisibleFiles,
     bool NeedsOtherMod,
@@ -47,7 +50,8 @@ internal sealed record PreviewFacts(
     IReadOnlyCollection<string> LoadedPaths,
     IReadOnlyList<string> HigherLayers,
     bool Companion = false,
-    bool Emote = false);
+    bool Emote = false,
+    bool PiercingCovered = false);
 
 // Why a previewed mod does not show, from what the game loaded: one route for the details panel
 // (SorchaWindow.PreviewProblems) and /sorcha test clothes, so a case the test finds is fixed where the player sees it.
@@ -91,6 +95,8 @@ internal static partial class PreviewCheck
         }
         if (facts.HeadgearHidden && facts.Gear.ContainsKey(ApiEquipSlot.Head))
             return new(PreviewProblemKind.HeadgearHidden, "Your look hides headgear, so this mod's hat doesn't show.");
+        if (facts.PiercingCovered)
+            return new(PreviewProblemKind.PiercingCovered, "Your clothes cover this mod's piercings, so they don't show.");
         if (facts.VisibleFiles > 0)
             return null;
         if (facts.NeedsOtherMod)
@@ -195,6 +201,7 @@ internal static partial class PreviewCheck
             || covered.Text != "Your Fierce Tyrant's Cuirass hides bracelets, so this mod doesn't show under it."
             || Of(Facts(3, [ApiEquipSlot.Body, ApiEquipSlot.Wrists], cuirass, bangle, [])) is not null
             || Of(Facts(4, [ApiEquipSlot.Wrists], none, bangle, [])) is not null
+            || Of(Facts(4, [ApiEquipSlot.RFinger], none, bangle, []) with { PiercingCovered = true }) is not { Kind: PreviewProblemKind.PiercingCovered }
             || Of(Facts(0, [ApiEquipSlot.Wrists], gauntlets, bangle, [])) is not { Kind: PreviewProblemKind.Covered, TakeOff: [ApiEquipSlot.Hands], TakeOffName: "Gauntlets" }
             || Of(Facts(0, [ApiEquipSlot.Wrists], both, bangle, [])) is not { TakeOff: [ApiEquipSlot.Body, ApiEquipSlot.Hands] } twice
             || twice.Text != "Your Fierce Tyrant's Cuirass and Gauntlets hide bracelets, so this mod doesn't show under them.")

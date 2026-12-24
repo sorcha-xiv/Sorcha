@@ -136,7 +136,7 @@ internal static partial class StudioTheme
         ImGui.PopStyleVar();
     }
 
-    // The grid of a row that starts with an icon (the navigation's sections, Current appearance's headers and rows), from
+    // The grid of a row that starts with an icon (the navigation's sections, Current look's part labels), from
     // the row's left edge: an inset, a column for the icon, another inset, then the name. Every such row uses it, so
     // icons and names line up from one panel row to the next.
     internal readonly record struct IconColumns(float Inset, float Icon, float Name)

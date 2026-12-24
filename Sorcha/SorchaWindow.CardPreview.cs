@@ -16,8 +16,8 @@ namespace Sorcha;
 // It is an ImGui tooltip, so it draws over every panel, takes no input and never moves the focus. ImGui has one tooltip
 // window per frame, so nothing else may set a tooltip while it shows: DrawCard skips it over the card's action icon,
 // whose own tooltip would merge into it. While a details panel shows, no card previews (DrawCard): the preview would
-// cover the panel, which already shows its card bigger. A Current appearance row previews its mod the same way,
-// opening right of the navigation panel instead (HoverLayer, SorchaWindow.CurrentLook.cs).
+// cover the panel, which already shows its card bigger. A row of Current look previews its mod the same way
+// (HoverLayer, SorchaWindow.LayerRows.cs).
 internal sealed partial class SorchaWindow
 {
     private static readonly TimeSpan CardPreviewDelay = TimeSpan.FromSeconds(0.25);
@@ -30,11 +30,8 @@ internal sealed partial class SorchaWindow
     private ulong hoveredFrame;
     // Where the details panel goes (StudioLayout.Details); the preview takes the same column.
     private StudioPanel cardPanelArea;
-    // The navigation panel's column; a Current appearance row's preview opens right of it.
-    private StudioPanel navigationPanelArea;
 
-    // left: the preview's left edge, or null for the right side of the details column.
-    private void HoverCard(string id, CardLook look, float cardTop, float scale, float? left = null)
+    private void HoverCard(string id, CardLook look, float cardTop, float scale)
     {
         var frame = pluginInterface.UiBuilder.FrameCount;
         if (hoveredCard != id || hoveredFrame + 1 < frame)
@@ -51,10 +48,10 @@ internal sealed partial class SorchaWindow
         var largeLoaded = GetTexture(large)?.GetWrapOrDefault() is not null;
         if (Stopwatch.GetElapsedTime(hoveredSince) < CardPreviewDelay || ImGui.IsMouseDown(ImGuiMouseButton.Left))
             return;
-        DrawCardPreview(largeLoaded ? look with { ThumbnailPath = large } : look, cardTop, scale, left);
+        DrawCardPreview(largeLoaded ? look with { ThumbnailPath = large } : look, cardTop, scale);
     }
 
-    private void DrawCardPreview(CardLook look, float cardTop, float scale, float? left)
+    private void DrawCardPreview(CardLook look, float cardTop, float scale)
     {
         var padding = new Vector2(StudioSpacing.Gap) * scale;
         var spacing = ImGui.GetStyle().ItemSpacing.Y;
@@ -69,7 +66,7 @@ internal sealed partial class SorchaWindow
             + (look.Summary.Length > 0 ? spacing + ImGui.CalcTextSize(look.Summary, false, inner).Y : 0f);
         var bottom = ImGui.GetMainViewport().WorkPos.Y + ImGui.GetMainViewport().WorkSize.Y;
         var top = MathF.Max(cardPanelArea.Position.Y, MathF.Min(cardTop, bottom - height - StudioSpacing.Inset * scale));
-        ImGui.SetNextWindowPos(new Vector2(left ?? cardPanelArea.End.X - width, top), ImGuiCond.Always);
+        ImGui.SetNextWindowPos(new Vector2(cardPanelArea.End.X - width, top), ImGuiCond.Always);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, padding);
         ImGui.PushStyleVar(ImGuiStyleVar.PopupRounding, ThemeRounding * scale);
         ImGui.PushStyleColor(ImGuiCol.PopupBg, PanelBackground);

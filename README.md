@@ -40,18 +40,28 @@ Kirby theme trumpet by unga bunga emotes.
 
 - `/sorcha` opens the studio. Pick a part on the left, then a mod or one of the game's own options. A card's icon
   installs and previews the mod; clicking the card opens its details.
+- Current look lists the mods you have on. Click one to change its settings, or drag it up or down within its part: the
+  top mod wins where two change the same thing.
 - Summon any minion before entering GPose so your character has a companion slot. In Companions,
   pick a mount to ride or a minion to put beside you, even if you haven't unlocked it.
   The picker filters installed mods by model and searches XIV Mod Archive by name. Choose All mounts or
   All minions to browse the whole category. The selection ends when you leave the page and never unlocks
   or summons anything outside GPose. A saved look can keep the mod, but won't summon the companion.
+- Ctrl+H, or the camera icon, hides the panels and Chat 2 for screenshots. Ctrl+H again or Escape shows them.
 - Ctrl+Z undoes your last change. Exit, Escape or `/sorcha` again closes the studio and restores everything, asking
   first when you have a look you haven't kept. If the game closes in the middle of a look, the next `/sorcha` offers to
   restore it.
 - Keep this look (Ctrl+S) saves the look and wears it on your character, and the studio stays open so you can go on to
   the next one. Saved looks lists, edits and wears your looks.
+- When Sorcha can't tell which body mod an outfit was made for, its card shows a Made for menu. Pick the body and Sorcha
+  refits from it.
+- The flag beside a card's Fit to switch reports a refit that looks wrong or failed. It opens a filled-in GitHub issue in
+  your browser, which needs a GitHub account and is public once you submit it.
 - `/sorcha wear <look name>` and `/sorcha takeoff` work outside the studio, for example in a macro.
+- Clothes can be fitted only when one body mod is on for your character. When several are, the card names them.
 - `/sorcha doctor` checks that the plugins Sorcha needs are loaded.
+- To report any other problem, open the mod it happens with, then click the bug icon beside SORCHA or type
+  `/sorcha report`. It copies a report to paste into a GitHub issue, which is public, or into a message.
 
 Wearing a look needs a Penumbra collection assigned to Your Character, not the Base collection. Sorcha shows how to
 set one up when needed.
@@ -66,8 +76,12 @@ Sorcha searches XIV Mod Archive when you browse or request missing mods for a sh
 downloads one list of the site's one-click mods from this repository, updated daily, then the pictures and files of the
 mods you look at from Glamour Dresser. Downloads can continue after you close the studio. A mod's page can lead to
 Heliosphere, Mega, Google Drive or Patreon. For a public Trello
-card, Sorcha checks its attachments for a single Mega file. Nothing about your character is sent. Signing in to XIV
-Mod Archive, which shows NSFW mods, is optional and goes through Discord in a window Sorcha opens.
+card, Sorcha checks its attachments for a single Mega file. Nothing about your character is sent. A refit report
+names the mod, its page, the bodies and sizes, the versions and what Sorcha Refit said, and only you can submit it.
+A problem report is only copied to your clipboard. It lists your plugin versions, your character's race, gender and body
+mods, the mods and options in your preview, and Sorcha's latest steps, never your character's name, your saved looks or
+a folder on your PC.
+Signing in to XIV Mod Archive, which shows NSFW mods, is optional and goes through Discord in a window Sorcha opens.
 
 ## Disclaimer
 

@@ -34,7 +34,7 @@ internal sealed partial class SorchaWindow
     // only on Tattoos, once per settled change.
     private void AdvanceTattooFit()
     {
-        if (!brio.IsActive || selectedSection < 0 || selectedSection == LooksSection || CurrentCategory.Category != ModCategory.Tattoos
+        if (!brio.IsActive || !OnPart || CurrentCategory.Category != ModCategory.Tattoos
             || glamourer.IsBare != WantsBareBody || tattooFitReadFor == actorChangedFrame
             || pluginInterface.UiBuilder.FrameCount < actorChangedFrame + VisibleFilesSettleFrames || brio.Actor is not { } actor)
             return;

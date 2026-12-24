@@ -22,7 +22,7 @@ internal sealed partial class EmoteMotions(IDataManager dataManager, IPluginLog 
 
     // The emote a mod's preview plays: the first of the emotes it replaces (lowest row) that has a chat command and an
     // animation. Penumbra names an emote for each animation file a mod replaces, so a file several emotes share names all
-    // of them.
+    // of them; a mod that only changes an emote's effect gets its emotes from EmoteEffects.
     public EmoteMotion? For(ModChoice mod)
     {
         foreach (var id in mod.EmoteIds)
@@ -103,6 +103,11 @@ internal sealed partial class EmoteMotions(IDataManager dataManager, IPluginLog 
     [GeneratedRegex(@"^emote/(?<kind>[sjl]_)?pose(?<number>\d{2})_loop$", RegexOptions.CultureInvariant)]
     private static partial Regex PoseKey();
 
+    // Whether the studio can play an emote: it has an animation and a chat command.
+    public static bool IsPlayable(Emote emote)
+        => emote.ActionTimeline[0] is { RowId: not 0 and <= ushort.MaxValue, ValueNullable: not null }
+            && emote.TextCommand.ValueNullable?.Command.ToString() is { Length: > 0 };
+
     private Dictionary<uint, EmoteMotion> Load()
     {
         if (motions is not null)
@@ -110,15 +115,12 @@ internal sealed partial class EmoteMotions(IDataManager dataManager, IPluginLog 
         var loaded = new Dictionary<uint, EmoteMotion>();
         try
         {
-            foreach (var emote in dataManager.GetExcelSheet<Emote>())
+            foreach (var emote in dataManager.GetExcelSheet<Emote>().Where(IsPlayable))
             {
                 var loop = emote.ActionTimeline[0];
-                var command = emote.TextCommand.ValueNullable?.Command.ToString() ?? string.Empty;
-                if (loop.RowId is 0 or > ushort.MaxValue || command.Length == 0 || loop.ValueNullable is not { } timeline)
-                    continue;
                 var intro = emote.ActionTimeline[1].RowId;
-                loaded[emote.RowId] = new EmoteMotion(emote.RowId, emote.Name.ToString(), command, (ushort)loop.RowId,
-                    intro <= ushort.MaxValue ? (ushort)intro : (ushort)0, timeline.Key.ToString());
+                loaded[emote.RowId] = new EmoteMotion(emote.RowId, emote.Name.ToString(), emote.TextCommand.Value.Command.ToString(), (ushort)loop.RowId,
+                    intro <= ushort.MaxValue ? (ushort)intro : (ushort)0, loop.Value.Key.ToString());
             }
         }
         catch (Exception exception)

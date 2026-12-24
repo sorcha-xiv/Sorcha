@@ -26,7 +26,8 @@ internal sealed partial class SorchaWindow
 
     private void StartBodyFitSource(ModChoice clothes, string label)
     {
-        if (bodyFitSource is not null || bodyFit is not null || bodyFitSourceTried.ContainsKey(label))
+        // A test never gets a body, since finding one searches XMA (CurrentPartCards).
+        if (IsTestRunning || bodyFitSource is not null || bodyFit is not null || bodyFitSourceTried.ContainsKey(label))
             return;
         bodyFitSource = new BodyFitSource(clothes, BodyMods.All.First(body => body.Label == label));
         Trace("fit.source.start", true, $"Getting {label} for Proteus to fit from.");

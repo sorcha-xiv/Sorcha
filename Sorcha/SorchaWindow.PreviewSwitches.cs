@@ -6,9 +6,12 @@ namespace Sorcha;
 // the hairstyle a hair mod reshapes and the ears an ear mod reshapes. Taking the mod off puts back what the look had
 // before its first preview. Only a slot that still shows one of the items the preview put on, and a hairstyle still
 // the mod's, go back; anything the player changed since stays. A mod that was on before the studio's history began (a
-// worn look) has no record, so its gear stays. A preview that replaces another mod's layer (a second hair mod) takes
-// over what that mod had switched, so taking the new one off goes back to the look before either. Records follow the
-// undo history (ClearUndo) and outlive a take-off, so undoing a take-off and taking the mod off again still works.
+// worn look) has no record, so the character's own gear, hairstyle and ears (OwnLook) stand for what it replaced, except
+// where another mod still on changes the item, hairstyle or ears shown (HeldBy). A preview that replaces another mod's
+// layer (a second hair mod) takes over what that mod had switched, so taking the new one off goes back to the look before
+// either, and gear that belonged to a mod taken off meanwhile gives way to what that mod had replaced (GearUnder).
+// Records follow the undo history (ClearUndo) and outlive a take-off, so undoing a take-off and taking the mod off again
+// still works.
 // Headgear shown for a hat mod (SorchaWindow.PreviewProblems.cs) is hidden again when the mod comes off, unless the
 // look shows no headgear any more or the player hid it meanwhile. A Gear row switched to Keep your own puts its slot
 // back the same way when the mod is previewed again (PreviewMod). An outfit's first preview also switches the accessories
@@ -28,7 +31,12 @@ internal sealed partial class SorchaWindow
         public RecipeLayer[] LayersBefore { get; } = layersBefore;
         // The look hid headgear until this mod's preview showed it.
         public bool HeadgearWasHidden { get; set; }
+        // The mod was on before the history began, so the record starts without what the mod replaced (RememberWornSwitch).
+        public bool Worn { get; init; }
     }
+
+    // What the mods of some layers show of the look: their items, and whether they reshape the hairstyle and ears shown.
+    private sealed record HeldLook(HashSet<ulong> Items, bool Hairstyle, bool EarShape);
 
     private readonly Dictionary<string, PreviewSwitch> previewSwitches = new(StringComparer.OrdinalIgnoreCase);
 
@@ -84,8 +92,7 @@ internal sealed partial class SorchaWindow
         {
             foreach (var replaced in captured.LayersBefore)
             {
-                if (preview.ActiveLayers.Any(layer => IsSelectedMod(layer.ModDirectory, replaced.ModDirectory))
-                    || !previewSwitches.TryGetValue(replaced.ModDirectory, out var older))
+                if (IsLayered(replaced.ModDirectory) || !previewSwitches.TryGetValue(replaced.ModDirectory, out var older))
                     continue;
                 captured.GearBefore = [.. captured.GearBefore.Select(slot => older.ItemsPutOn.Contains(slot.Id)
                     && older.GearBefore.FirstOrDefault(candidate => candidate.Slot == slot.Slot) is { } earlier ? earlier : slot)];
@@ -101,11 +108,12 @@ internal sealed partial class SorchaWindow
     }
 
     // Gear switched for a mod already previewed (Wear it alone): taking the mod off puts these slots back too. A slot the
-    // record already holds keeps its earlier gear. A worn mod without a record gets one for these slots only.
+    // record already holds keeps its earlier gear. A worn mod without a record gets one for these slots, completed when it
+    // comes off (RememberWornSwitch).
     private void RememberLaterSwitch(ModChoice mod, IReadOnlyList<SlotGear> before, IReadOnlyList<NativeItem> putOn)
     {
         if (!previewSwitches.TryGetValue(mod.Directory, out var known))
-            previewSwitches[mod.Directory] = known = new PreviewSwitch([], null, null, [.. preview.ActiveLayers]);
+            previewSwitches[mod.Directory] = known = new PreviewSwitch([], null, null, [.. preview.ActiveLayers]) { Worn = true };
         known.GearBefore = [.. known.GearBefore, .. before.Where(slot => known.GearBefore.All(had => had.Slot != slot.Slot))];
         known.ItemsPutOn.UnionWith(putOn.Select(item => item.Id));
     }
@@ -114,23 +122,68 @@ internal sealed partial class SorchaWindow
     private void RememberHeadgearShown(ModChoice mod)
     {
         if (!previewSwitches.TryGetValue(mod.Directory, out var known))
-            previewSwitches[mod.Directory] = known = new PreviewSwitch([], null, null, [.. preview.ActiveLayers]);
+            previewSwitches[mod.Directory] = known = new PreviewSwitch([], null, null, [.. preview.ActiveLayers]) { Worn = true };
         known.HeadgearWasHidden = true;
     }
 
-    // Runs inside the take-off's RunPreview, so a failure rolls the whole take-off back.
-    private bool PutBackSwitch(string directory)
+    // Gives a mod that was on before the history began its record: every item it can show, over the character's own gear,
+    // and the hairstyle and ears it reshapes, over the character's own. What a partial record already holds stays. A body
+    // mod's items are the invisible pieces a bare look wears on purpose (LoadModGear), so they get none. Runs before the
+    // mod's layer comes off, since the ears it reshapes are read from the drawn model.
+    private void RememberWornSwitch(string directory)
+    {
+        previewSwitches.TryGetValue(directory, out var known);
+        if (known is { Worn: false } || FindInstalled(directory) is not { } mod)
+            return;
+        var gear = IsBodyMod(mod) ? [] : PreviewableGear(AppearancePlan.GearSource(mod, RequirementOf(mod).ShownBase));
+        var had = known?.GearBefore ?? [];
+        var own = OwnLook.Features(objectTable.LocalPlayer, glamourer.Identity);
+        var worn = new PreviewSwitch(
+            [.. had, .. gear.Select(item => item.Slot).Distinct().Where(slot => had.All(before => before.Slot != slot)).Select(OwnLook.Gear).OfType<SlotGear>()],
+            Offered("Hairstyle", own?.Hairstyle),
+            RequiredHairstyle(mod),
+            known?.LayersBefore ?? [],
+            Offered("TailShape", own?.EarShape),
+            RequiredEarShape(mod))
+        {
+            Worn = true,
+            HeadgearWasHidden = known?.HeadgearWasHidden == true,
+        };
+        worn.ItemsPutOn.UnionWith([.. known?.ItemsPutOn ?? [], .. gear.Select(item => item.Id)]);
+        previewSwitches[directory] = worn;
+
+        // Glamourer refuses a value the actor's own menus do not list, which would undo the whole take-off.
+        int? Offered(string field, int? value)
+            => value is { } shown && glamourer.Control(field)?.Choices.Any(choice => choice.Value == shown) == true ? shown : null;
+    }
+
+    // A body mod holds nothing: its invisible pieces are no reason to leave a slot of an outfit taken off as it is.
+    private HeldLook HeldBy(IEnumerable<RecipeLayer> layers)
+    {
+        ModChoice[] mods = [.. layers.Where(layer => layer.Enabled).Select(layer => FindInstalled(layer.ModDirectory)).OfType<ModChoice>()];
+        return new HeldLook(
+            [.. mods.Where(mod => !IsBodyMod(mod)).SelectMany(PreviewableGear).Select(item => item.Id)],
+            mods.Any(mod => RequiredHairstyle(mod) is { } hairstyle && hairstyle == glamourer.Hairstyle),
+            mods.Any(mod => RequiredEarShape(mod) is { } earShape && earShape == glamourer.EarShape));
+    }
+
+    private bool IsLayered(string directory) => IndexOfLayer(preview.ActiveLayers, directory) >= 0;
+
+    // Runs inside the take-off's RunPreview, so a failure rolls the whole take-off back. others: what the mods left on
+    // hold, which only a worn mod's record yields to; any other record knows what the look had before its mod.
+    private bool PutBackSwitch(string directory, HeldLook others)
     {
         if (!previewSwitches.TryGetValue(directory, out var known))
             return true;
-        if (!PutBackGear(known, known.GearBefore))
+        var held = known.Worn ? others : new HeldLook([], false, false);
+        if (!PutBackGear(known, known.GearBefore.Where(before => glamourer.GearIn(before.Slot) is { } now && !held.Items.Contains(now.Id))))
             return false;
         if (known.HeadgearWasHidden && glamourer.HeadgearShown == true && !glamourer.SetHeadgearShown(false))
             return false;
-        if (known.HairstyleBefore is { } hairstyle && glamourer.Hairstyle == known.Hairstyle && hairstyle != known.Hairstyle
+        if (!held.Hairstyle && known.HairstyleBefore is { } hairstyle && glamourer.Hairstyle == known.Hairstyle && hairstyle != known.Hairstyle
             && !glamourer.PreviewHairstyle(hairstyle))
             return false;
-        return known.EarShapeBefore is not { } earShape || glamourer.EarShape != known.EarShape || earShape == known.EarShape
+        return held.EarShape || known.EarShapeBefore is not { } earShape || glamourer.EarShape != known.EarShape || earShape == known.EarShape
             || glamourer.PreviewEarShape(earShape);
     }
 
@@ -142,12 +195,32 @@ internal sealed partial class SorchaWindow
 
     private bool PutBackGear(PreviewSwitch known, IEnumerable<SlotGear> slots)
     {
-        foreach (var before in slots)
+        foreach (var slot in slots)
         {
-            if (glamourer.GearIn(before.Slot) is { } now && known.ItemsPutOn.Contains(now.Id) && now.Id != before.Id
-                && !glamourer.PutBack(before))
+            if (glamourer.GearIn(slot.Slot) is { } now && known.ItemsPutOn.Contains(now.Id)
+                && GearUnder(known, slot) is var before && now.Id != before.Id && !glamourer.PutBack(before))
                 return false;
         }
         return true;
+    }
+
+    // The gear a record goes back to. Gear that a mod under it had put on, and that mod is off by now, would come back as
+    // the game's plain item, so what that mod had replaced is worn instead. Mods previewed again over each other can lead
+    // back to one already passed; the character's own gear ends that.
+    private SlotGear GearUnder(PreviewSwitch known, SlotGear before)
+    {
+        HashSet<PreviewSwitch> passed = [known];
+        while (known.LayersBefore.Where(layer => !IsLayered(layer.ModDirectory))
+            .Select(layer => previewSwitches.GetValueOrDefault(layer.ModDirectory)).OfType<PreviewSwitch>()
+            .FirstOrDefault(gone => gone.ItemsPutOn.Contains(before.Id) && gone.GearBefore.Any(ReplacedBefore)) is { } off)
+        {
+            if (!passed.Add(off))
+                return OwnLook.Gear(before.Slot) ?? before;
+            before = off.GearBefore.First(ReplacedBefore);
+            known = off;
+        }
+        return before;
+
+        bool ReplacedBefore(SlotGear earlier) => earlier.Slot == before.Slot && earlier.Id != before.Id;
     }
 }

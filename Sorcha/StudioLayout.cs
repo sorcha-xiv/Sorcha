@@ -9,7 +9,7 @@ internal readonly record struct StudioPanel(Vector2 Position, Vector2 Size)
 
 // The studio's panels. The middle of the screen stays free for the character: the mouse moves the camera there
 // (SorchaWindow.Stage.cs), so there is no camera panel. Navigation is the room above Chat 2 in the left column; the
-// navigation panel (sections, then Current appearance) is drawn only as tall as its content within it. The inspector
+// navigation panel is drawn only as tall as its content within it. The inspector
 // takes the right column's whole height, its footer row (Keep this look, Exit) at its bottom under a divider
 // (SorchaWindow.Panels.cs). Details is the column just left of the inspector where a card's hover preview and its
 // details panel open, only while they show, over the stage's right side, so the list keeps the inspector's whole height.

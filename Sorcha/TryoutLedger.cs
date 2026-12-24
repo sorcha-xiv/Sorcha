@@ -44,6 +44,12 @@ internal sealed class TryoutLedger
     public string? Picture(string directory)
         => pictures.TryGetValue(directory, out var relative) ? Path.Combine(onlineFolder, relative) : null;
 
+    // The site (a ModSource key) and mod id of the page a tryout came from, or null without a site picture: the picture is
+    // kept under the site's folder and named after the mod.
+    public (string Site, string Id)? Page(string directory)
+        => pictures.TryGetValue(directory, out var relative) && relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) is [var site, _, .., var name]
+            ? (site, OnlineLibrary.PictureOwner(name)) : null;
+
     // Each returns false only when a change could not be written. picture, a full path, is kept only under the online
     // folder.
     public bool Add(string directory, string? picture)
@@ -165,7 +171,7 @@ internal sealed class TryoutLedger
                 throw new InvalidOperationException("Adding to the tryout record must write it.");
             var reloaded = new TryoutLedger(root);
             if (!reloaded.Contains("shark hat") || reloaded.Contains(string.Empty) || reloaded.Contains("bad\nname")
-                || reloaded.Picture("shark hat") != picture || !reloaded.Contains("Outside") || reloaded.Picture("Outside") is not null)
+                || reloaded.Picture("shark hat") != picture || reloaded.Page("Shark Hat") != ("xma", "7") || reloaded.Page("Outside") is not null || !reloaded.Contains("Outside") || reloaded.Picture("Outside") is not null)
                 throw new InvalidOperationException("The tryout record must keep valid directories and their pictures under the online folder across loads, ignoring case.");
             if (!reloaded.SetPicture("Outside", picture) || new TryoutLedger(root).Picture("Outside") != picture
                 || !reloaded.SetPicture("Other", picture) || reloaded.Picture("Other") is not null)

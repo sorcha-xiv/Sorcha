@@ -10,7 +10,8 @@ namespace Sorcha;
 // option), Neolithe, Tre and Eve (a gen3-layout body; its clothes name it in their options, "Default Eve Chest") are
 // less common but popular bodies; their tags (ruexb, larue, neolithe, tre, eve) follow mod titles and were not counted.
 // Eve's name skips Christmas Eve and New Year's Eve. Tight&Firm is a Gen3 body whose clothes
-// often name only it ("TightAndFirm-Lingerie-3-2-1"), so its name reads as Gen3. A mod tagged for several bodies
+// often name only it ("TightAndFirm-Lingerie-3-2-1", or run on into the next word, "TightAndFirmDominaNoctis"), so its
+// name reads as Gen3. A mod tagged for several bodies
 // matches each; one that names its body only in its title or description is missed. Only parts whose mods are made per
 // body take the filter (AppliesTo): Body is where a body mod is chosen, so it lists every body, skins included.
 internal static class BodyMods
@@ -23,7 +24,7 @@ internal static class BodyMods
     public static readonly BodyMod[] All =
     [
         new("Bibo+", "bibo", "Female", Pattern(@"\bbibo")),
-        new("Gen3", "gen3", "Female", Pattern(@"\bgen ?3(?:body)?\b|\btight ?(?:&|and) ?firm\b")),
+        new("Gen3", "gen3", "Female", Pattern(@"\bgen ?3(?:body)?\b|\btight ?(?:&|and) ?firm(?-i:(?!\p{Ll}))")),
         new("Eve", "eve", "Female", Pattern(@"(?<!christmas |year'?s )\beve\b")),
         new("RUE+", "rue", "Female", Pattern(@"\brue\b")),
         new("YAB", "yab", "Female", Pattern(@"\byab\b|\byet another body")),
@@ -42,16 +43,28 @@ internal static class BodyMods
     // The XMA tag for a filter label; empty for Any or a label this version does not know.
     public static string TagFor(string label) => All.FirstOrDefault(body => body.Label == label)?.Tag ?? string.Empty;
 
-    // The filter's starting value: the one body mod of the character's gender (empty: either) among the names of the
-    // Body mods on for it, else Any (none, or several, where Penumbra's priorities decide and Sorcha cannot tell which
-    // shows). A body that another one on is built on (BuiltOn: Rue+ under RueXB+) is that one's base, not a second body.
-    public static string Detect(IEnumerable<string> enabledBodyModNames, string gender)
+    // The other body mods of a body's gender: what clothing worn on it may have been made for.
+    public static string[] OthersFor(string label)
+        => All.FirstOrDefault(body => body.Label == label) is { } own ? [.. All.Where(body => body.Gender == own.Gender && body != own).Select(body => body.Label)] : [];
+
+    // The body mods of the character's gender (empty: either) among the names of the body mods on for it (ReplacesBody). A
+    // body that another one on is built on (BuiltOn: Rue+ under RueXB+) is that one's base, not a second body.
+    public static BodyMod[] Among(IEnumerable<string> enabledBodyModNames, string gender)
     {
         var names = enabledBodyModNames.ToArray();
         var found = All.Where(body => (gender.Length == 0 || body.Gender == gender) && names.Any(body.Name.IsMatch)).ToArray();
-        found = [.. found.Where(body => !found.Any(other => other.BuiltOn == body.Label))];
-        return found.Length == 1 ? found[0].Label : string.Empty;
+        return [.. found.Where(body => !found.Any(other => other.BuiltOn == body.Label))];
     }
+
+    // The filter's starting value: the one body mod Among finds, else Any (none, or several, where Penumbra's priorities
+    // decide and Sorcha cannot tell which shows).
+    public static string Detect(IEnumerable<string> enabledBodyModNames, string gender)
+        => Among(enabledBodyModNames, gender) is [var only] ? only.Label : string.Empty;
+
+    // Whether a mod with these gear model game paths (ModFiles.GearModels) replaces the body itself: the game draws the
+    // bare chest and legs as the smallclothes and the Emperor's New gear, so every body mod ships those models. A skin, a
+    // skeleton or an outfit named for a body does not, and says nothing of the body the character wears.
+    public static bool ReplacesBody(IEnumerable<string> gearModels) => gearModels.Any(BodyModel.IsMatch);
 
     public static bool IsBodyModName(string name) => All.Any(body => body.Name.IsMatch(name));
 
@@ -126,6 +139,8 @@ internal static class BodyMods
     private static string[] Words(string option)
         => [.. NonWord.Split(All.Aggregate(option, (name, body) => body.Name.Replace(name, " ")).ToLowerInvariant()).Where(word => word.Length > 0)];
 
+    private static readonly Regex BodyModel = Pattern($@"^chara/equipment/e(0000|{GlamourerPreview.BareModelSet:D4})/model/c\d{{4}}e\1_(top|dwn)\.mdl$");
+
     private static readonly Regex NonWord = new(@"[^\p{L}\p{N}]+", RegexOptions.CultureInvariant);
 
     private static Regex Pattern(string pattern) => new(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -139,11 +154,21 @@ internal static class BodyMods
             || Detect(["LaRue Upscale"], "Female") != "LaRue" || Detect(["RUEXB+"], "Female") != "RueXB+" || Detect(["Rue+", "RUEXB+"], "Female") != "RueXB+" || Detect(["Rue+", "RUEXB+", "YAB"], "Female") != string.Empty
             || Detect(["[YAS] Tre 5.3.3"], "Female") != "Tre" || Detect(["♡ Neolithe"], "Female") != "Neolithe" || Detect([], "Female") != string.Empty
             || Detect(["Eve"], "Female") != "Eve" || Detect(["Christmas Eve Dress", "New Year's Eve", "Everyday"], "Female") != string.Empty
-            || Detect(["Tight&Firm-Gen3Body-Installer"], "Female") != "Gen3" || Detect(["Tight Firmament", "Gen30"], "Female") != string.Empty)
+            || Detect(["Tight&Firm-Gen3Body-Installer"], "Female") != "Gen3" || Detect(["TightAndFirmDominaNoctis"], "Female") != "Gen3"
+            || Detect(["Tight Firmament", "Tight and Firmament", "Gen30"], "Female") != string.Empty)
             throw new InvalidOperationException("The body filter must start on the one body mod of the character's gender, else Any.");
+        if (!ReplacesBody(["chara/equipment/e0000/model/c0201e0000_top.mdl"]) || !ReplacesBody(["chara/equipment/e0279/model/c0101e0279_dwn.mdl"])
+            || ReplacesBody(["chara/equipment/e6100/model/c0201e6100_top.mdl", "chara/equipment/e0000/model/c0201e0000_glv.mdl"]) || ReplacesBody([]))
+            throw new InvalidOperationException("Only a mod with models for the bare chest or legs is a body; a skin or an outfit named for one is not.");
+        if (Among(["Rue+", "YAB"], "Female") is not [{ Label: "RUE+" }, { Label: "YAB" }] || Among(["Rue+", "RUEXB+", "TBSE"], "Female") is not [{ Label: "RueXB+" }])
+            throw new InvalidOperationException("Two bodies on must both be named, without the base another one is built on.");
         if (TagFor("RUE+") != "rue" || TagFor("RueXB+") != "ruexb" || TagFor(string.Empty) != string.Empty || TagFor("Unknown") != string.Empty
             || !AppliesTo(ModCategory.Clothing) || AppliesTo(ModCatalog.BodyParts) || AppliesTo(ModCategory.Hair))
             throw new InvalidOperationException("Only per-body parts take the body filter, as its XMA tag.");
+        // Glamour Dresser's bodies are labels, read as text like a page's title (BodyFit.MadeFor).
+        if (All.Any(body => All.Count(other => other.Name.IsMatch(body.Label)) != 1 || !body.Name.IsMatch(body.Label))
+            || OthersFor("YAB").Length != All.Length - 2 || OthersFor("YAB").Contains("TBSE") || OthersFor("TBSE").Length != 0 || OthersFor(string.Empty).Length != 0)
+            throw new InvalidOperationException("A body's label must name that body alone, and only bodies of one gender stand in for each other.");
         if (!IsBodyModTitle("Rue+") || !IsBodyModTitle("♡ Neolithe") || !IsBodyModTitle("Yet Another Body+") || !IsBodyModTitle("TBSE-Z")
             || IsBodyModTitle("Sloppy Fiend- Rue SML") || IsBodyModTitle("Precise Control for TBSE-X") || IsBodyModTitle("Treasure") || IsBodyModTitle(string.Empty))
             throw new InvalidOperationException("Only a title that starts with a body mod's name names the body itself.");

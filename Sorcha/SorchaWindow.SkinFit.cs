@@ -161,7 +161,7 @@ internal sealed partial class SorchaWindow
             DeleteOldFitPacks(folder);
             var pack = Path.Combine(folder, $"{Guid.NewGuid():N}.pmp");
             SkinFit.WritePack(pack, name, $"Made by Sorcha from {modName} ({SkinFit.Label(skin.From)} skin) for your {SkinFit.Label(skin.To)} skin, for your own use. "
-                + "Its author's permissions apply; do not share it.", skin.MaterialGamePath, fitted, textures);
+                + "Its author's permissions apply; do not share it.", skin.MaterialGamePath, fitted, textures, steps);
             return new(name, pack, 1 + textures.Count, [.. steps], [], []);
         }
         finally

@@ -87,8 +87,9 @@ internal sealed partial class SorchaWindow
             DeclineChatTwo();
     }
 
-    // The left column: the sections, then Current appearance (SorchaWindow.CurrentLook.cs). The panel is only as tall as
-    // its content, measured the frame before, so the stage stays visible under it; room is the most it may take.
+    // The left column: the sections, with how many of the look's mods each holds, then the pages without parts. The panel
+    // is only as tall as its content, measured the frame before, so the stage stays visible under it; room is the most it
+    // may take.
     private void DrawCategories(Vector2 position, Vector2 room, float scale)
     {
         var padding = PanelPadding;
@@ -98,20 +99,24 @@ internal sealed partial class SorchaWindow
             var titleTop = ImGui.GetCursorPos();
             ImGui.TextColored(AccentGoldBright, "S O R C H A");
             var afterTitle = ImGui.GetCursorPos();
-            // The account icon sits at the title's right edge, centered on its line, which keeps the title's height.
+            // The report and account icons sit at the title's right edge, centered on its line, which keeps its height.
             var iconSize = HeightOf(ButtonHeight.Row);
-            ImGui.SetCursorPos(new Vector2(ImGui.GetContentRegionMax().X - iconSize, titleTop.Y + (ImGui.GetTextLineHeight() - iconSize) / 2f));
+            var iconTop = titleTop.Y + (ImGui.GetTextLineHeight() - iconSize) / 2f;
+            ImGui.SetCursorPos(new Vector2(ImGui.GetContentRegionMax().X - 2f * iconSize, iconTop));
+            DrawReportButton(scale);
+            ImGui.SetCursorPos(new Vector2(ImGui.GetContentRegionMax().X - iconSize, iconTop));
             DrawXmaAccount(scale);
             ImGui.SetCursorPos(afterTitle);
             PanelDivider();
+            var stack = CurrentStackNow();
             for (var index = 0; index < AppearanceSections.Length; index++)
             {
                 var section = AppearanceSections[index];
-                // The mod sections, then Character with Saved looks: the two that list no mods.
+                // The mod sections, then the pages about the whole character: Character, Current look and Saved looks.
                 if (section.GameOptions)
                     PanelDivider();
                 ImGui.PushID(index);
-                if (SectionButton(section.Icon, section.Name, "##Section", selectedSection == index, scale) && selectedSection != index)
+                if (SectionButton(section.Icon, section.Name, "##Section", selectedSection == index, scale, stack.SectionCounts[index]) && selectedSection != index)
                 {
                     selectedSection = index;
                     selectedCategory = 0;
@@ -121,6 +126,10 @@ internal sealed partial class SorchaWindow
                 ImGui.PopID();
             }
 
+            var onCurrentLook = selectedSection == CurrentLookSection;
+            if (SectionButton(FontAwesomeIcon.LayerGroup, "Current look", "##CurrentLook", onCurrentLook, scale, stack.Count, HasLookToKeep) && !onCurrentLook)
+                OpenCurrentLook();
+
             if (SectionButton(FontAwesomeIcon.Bookmark, "Saved looks", "##Looks", selectedSection == LooksSection, scale))
             {
                 LeaveCompanion();
@@ -129,25 +138,28 @@ internal sealed partial class SorchaWindow
                 optionsScroll.Forget();
             }
 
-            navigationHeight = DrawCurrentMods(scale, room.Y - padding.Y) + padding.Y;
+            navigationHeight = ImGui.GetCursorPosY() - ImGui.GetStyle().ItemSpacing.Y + padding.Y;
         }
         EndPanel();
     }
 
-    // id: the button's "##" id, a constant, so the navigation builds no string per frame. iconColor: the icon's color
-    // while not selected (the account entry's state, SorchaWindow.XmaAccount.cs). Icon and label sit on the grid Current
-    // appearance's rows use below the sections (IconColumns).
-    private static bool SectionButton(FontAwesomeIcon icon, string label, string id, bool selected, float scale, Vector4? iconColor = null)
+    // id: the button's "##" id, a constant, so the navigation builds no string per frame. count: how many of the look's
+    // mods it holds, at the right end, or null for none. unsaved: a gold dot after the label.
+    private static bool SectionButton(FontAwesomeIcon icon, string label, string id, bool selected, float scale, string? count = null, bool unsaved = false)
     {
         var start = ImGui.GetCursorScreenPos();
         var size = new Vector2(ImGui.GetContentRegionAvail().X, HeightOf(ButtonHeight.Action));
         var pressed = NavigationButton(id, size.X, ButtonHeight.Action, selected, new Vector2(0f, 0.5f));
         var draw = ImGui.GetWindowDrawList();
-        var color = ImGui.GetColorU32(selected ? AccentGoldBright : iconColor ?? Muted);
+        var color = ImGui.GetColorU32(selected ? AccentGoldBright : Muted);
         var columns = IconColumns.Current();
         var textY = (size.Y - ImGui.GetFontSize()) / 2f;
         DrawIconCentered(draw, icon, start + new Vector2(columns.IconCenter, size.Y / 2f), color);
         draw.AddText(start + new Vector2(columns.Name, textY), ImGui.GetColorU32(ImGuiCol.Text), label);
+        if (count is not null)
+            draw.AddText(start + new Vector2(size.X - columns.Inset - ImGui.CalcTextSize(count).X, textY), ImGui.GetColorU32(Muted), count);
+        if (unsaved)
+            DrawUnsavedDot(start + new Vector2(columns.Name + ImGui.CalcTextSize(label).X, size.Y / 2f));
         if (selected)
         {
             var inset = StudioSpacing.Inset * scale;
@@ -230,7 +242,7 @@ internal sealed partial class SorchaWindow
             }
             // A card's details open in their own panel beside this one (SorchaWindow.Selection.cs), so the list keeps the
             // whole height. A part's tabs, search, filters and pager stay above the scrolling list.
-            var partList = selectedSection == LooksSection ? null : DrawPartListHeader(scale);
+            var partList = OnPart ? DrawPartListHeader(scale) : null;
             audit.Lap("list-header");
             // Its cards' pictures follow its width, so its scrollbar is decided by optionsScroll (StableScroll).
             if (optionsScroll.Begin("SorchaOptions", FooterHeight))
@@ -247,7 +259,10 @@ internal sealed partial class SorchaWindow
                 else
                 {
                     ImGui.BeginDisabled(!CanEdit);
-                    DrawPartList(partList, scale);
+                    if (OnPart)
+                        DrawPartList(partList, scale);
+                    else
+                        DrawCurrentLook(scale);
                     ImGui.EndDisabled();
                 }
             }
@@ -261,8 +276,8 @@ internal sealed partial class SorchaWindow
     }
 
     // One row: the part's tabs when they fit beside the icons, else the section's name (as for a section of one part and
-    // Saved looks) with the tabs on their own row under it; then the view's icons at the right, the same on every page:
-    // hide the panels for screenshots (SorchaWindow.HiddenPanels.cs), the outfit (SorchaWindow.BareBody.cs), and reset the
+    // the pages without parts) with the tabs on their own row under it; then the view's icons at the right, the same on
+    // every page: hide the panels for screenshots (SorchaWindow.HiddenPanels.cs), the outfit (SorchaWindow.BareBody.cs), and reset the
     // view: the camera has no panel of its own, since the mouse moves it on the stage (SorchaWindow.Stage.cs); that
     // icon's tooltip says how. The navigation already highlights the section, so tabs in the header need no title. On a
     // short window the tabs are a dropdown in the header row.
@@ -273,7 +288,7 @@ internal sealed partial class SorchaWindow
         var spacing = ImGui.GetStyle().ItemSpacing.X;
         var iconsLeft = top.X + ImGui.GetContentRegionAvail().X - 3f * size - 2f * spacing;
         var room = iconsLeft - top.X - spacing;
-        var parts = selectedSection != LooksSection && AppearanceSections[selectedSection].Children.Length > 1;
+        var parts = OnPart && AppearanceSections[selectedSection].Children.Length > 1;
         // About a 720 px tall screen at this UI scale.
         var shortWindow = ImGui.GetWindowHeight() < 700f * scale;
         var tabsWidth = parts ? CategoryTabsWidth() : 0f;
@@ -287,12 +302,15 @@ internal sealed partial class SorchaWindow
         else
         {
             ImGui.AlignTextToFramePadding();
-            ImGui.TextUnformatted(selectedSection == LooksSection ? "Saved looks" : AppearanceSections[selectedSection].Name);
+            if (selectedSection == CurrentLookSection)
+                DrawCurrentTitle(room);
+            else
+                ImGui.TextUnformatted(selectedSection == LooksSection ? "Saved looks" : AppearanceSections[selectedSection].Name);
         }
         ImGui.SameLine();
         ImGui.SetCursorPos(new Vector2(iconsLeft, top.Y));
         ImGui.BeginDisabled(!brio.IsActive || closeRequested);
-        if (IconButton(FontAwesomeIcon.Camera, "Hide panels for screenshots. Escape shows them."))
+        if (IconButton(FontAwesomeIcon.Camera, "Hide panels for screenshots (Ctrl+H)"))
             HidePanels();
         ImGui.SameLine();
         DrawOutfitToggle();
@@ -308,8 +326,8 @@ internal sealed partial class SorchaWindow
         }
     }
 
-    // The part's own framing and camera height (full body on Saved looks), with the character turned to face the camera
-    // again.
+    // The part's own framing and camera height (full body on the pages without parts), with the character turned to face
+    // the camera again.
     private void ResetView()
     {
         if (!brio.FaceCamera())
@@ -317,7 +335,7 @@ internal sealed partial class SorchaWindow
             SetAction(brio.Status, false);
             return;
         }
-        brio.Frame(selectedSection == LooksSection ? CameraFrame.FullBody : CurrentCategory.CameraFrame, level: true);
+        brio.Frame(OnPart ? CurrentCategory.CameraFrame : CameraFrame.FullBody, level: true);
     }
 
     // Chat 2 hides with the game's HUD, which the studio hides. The HUD is visible while this card shows (the check put it

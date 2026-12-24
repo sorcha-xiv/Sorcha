@@ -12,6 +12,7 @@ internal static class SelfChecks
         LookOrder.SelfCheck();
         LookByName.SelfCheck();
         EmoteAudio.SelfCheck();
+        EmoteEffects.SelfCheck();
         SizeBoost.SelfCheck();
         ButtSize.SelfCheck();
         LookPicture.SelfCheck();
@@ -25,6 +26,7 @@ internal static class SelfChecks
         AppearancePlan.SelfCheck();
         OutfitLeftovers.SelfCheck();
         LayerGroups.SelfCheck();
+        LayerOrder.SelfCheck();
         ModCatalog.SelfCheck();
         PickerFilter.SelfCheck();
         CompanionCatalog.SelfCheck();
@@ -62,6 +64,8 @@ internal static class SelfChecks
         BodyMods.SelfCheck();
         BodyFit.SelfCheck();
         SkinFit.SelfCheck();
+        FitReport.SelfCheck();
+        ProblemReport.SelfCheck();
         BareBodyFiles.SelfCheck();
         XmaSearch.SelfCheck();
         XmaAccount.SelfCheck();
@@ -69,8 +73,14 @@ internal static class SelfChecks
         GearSlots.SelfCheck();
         ReshapedModels.SelfCheck();
         GearCover.SelfCheck();
+        GearVariant.SelfCheck();
+        ModelFile.SelfCheck();
+        PieceCover.SelfCheck();
+        CoveredPieces.SelfCheck();
         PreviewCheck.SelfCheck();
+        AnimationSkeletons.SelfCheck();
         AnimationLayout.SelfCheck();
+        AnimationRetarget.SelfCheck();
         PartnerLook.SelfCheck();
         SharedLook.SelfCheck();
         SharedLookPlan.SelfCheck();

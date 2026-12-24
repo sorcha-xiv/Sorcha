@@ -10,7 +10,7 @@ namespace Sorcha;
 // A card's details, in their own panel just left of the inspector (StudioLayout.Details), so the list keeps its full
 // height. A click on a card opens it; its close icon, a second click on the same card or a change of part closes it.
 // It is as tall as its content within the column, and its body scrolls beyond. It follows the selection, not the page,
-// so it stays while the player pages, searches or switches tabs, and Current appearance opens it for any layer. An
+// so it stays while the player pages, searches or switches tabs, and a row of Current look opens it beside that page. An
 // online card's panel shows the site's pictures, description and tags and its main action, then its installed mod's
 // settings; an installed card's its picture, Preview and settings, with the same page parts when the mod came from XIV
 // Mod Archive.
@@ -33,7 +33,7 @@ internal sealed partial class SorchaWindow
 
     private Selection? CurrentSelection()
     {
-        if (selectedSection < 0)
+        if (selectedSection == LooksSection)
             return null;
         if (selectedOnlineKey.Length > 0 && OnlineEntryByKey(selectedOnlineKey) is { } entry)
             return new($"Online{entry.Mod.Key}", entry.Title, entry, null);
@@ -53,7 +53,7 @@ internal sealed partial class SorchaWindow
 
     // The selection the details panel shows this frame, or null when it is closed or hidden.
     private Selection? ShownDetails()
-        => !detailsOpen || selectedSection < 0 || selectedSection == LooksSection || closeRequested ? null : CurrentSelection();
+        => !detailsOpen || closeRequested ? null : CurrentSelection();
 
     private void DrawDetailsPanel(StudioPanel area, float scale)
     {
@@ -125,8 +125,9 @@ internal sealed partial class SorchaWindow
     {
         var own = InstalledPicture(mod);
         var source = xmaSearch.InstalledFrom(mod.XmaId, mod.Name);
-        var lookingUp = source is null && (own is null || mod.XmaId.Length > 0)
-            && xmaSearch.LookUp(mod.XmaId, mod.Name, own is null && (mod.Categories & CurrentCategory.Category) != 0 ? CurrentCategory.Category : ModCategory.None);
+        // The lookup can search XMA, which only the player's own browsing may do, never a test (CurrentPartCards).
+        var lookingUp = source is null && !IsTestRunning && (own is null || mod.XmaId.Length > 0)
+            && xmaSearch.LookUp(mod.XmaId, mod.Name, own is null && MatchesCategory(mod) ? CurrentCategory.Category : ModCategory.None);
         // The page's own card once its page was read (with its creator), else the card the installed mod's picture came from.
         var page = source is null ? null : xmaSearch.Find(source.Mod.Key) ?? source;
         var view = page is null ? null : xmaSearch.DetailsFor(page);

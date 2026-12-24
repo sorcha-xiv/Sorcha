@@ -259,11 +259,14 @@ internal sealed partial class SorchaWindow
             SaveNamedLook();
     }
 
-    // Only on the press itself, so holding the keys saves once. ImGui sees the key only while a text field has the
-    // keyboard; elsewhere it comes from the game's key buffer (StudioKeys), which also keeps it from GPose.
-    private bool SaveShortcutPressed()
+    private bool SaveShortcutPressed() => ShortcutPressed(ImGuiKey.S, keys.SavePressed);
+
+    // A Ctrl shortcut that also works inside a text field. Only on the press itself, so holding the keys acts once. ImGui
+    // sees the key only while a text field has the keyboard; elsewhere it comes from the game's key buffer (StudioKeys),
+    // which also keeps it from GPose.
+    private static bool ShortcutPressed(ImGuiKey key, bool pressedOutsideText)
     {
         var io = ImGui.GetIO();
-        return io.WantTextInput ? io.KeyCtrl && ImGui.IsKeyPressed(ImGuiKey.S, false) : keys.SavePressed;
+        return io.WantTextInput ? io.KeyCtrl && ImGui.IsKeyPressed(key, false) : pressedOutsideText;
     }
 }

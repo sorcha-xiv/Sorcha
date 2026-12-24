@@ -126,7 +126,7 @@ internal sealed partial class SorchaWindow
                     return;
                 }
                 Trace("test.arrival.shown", true, "Its card opened Tattoos on the mod's page, and the mod previewed.");
-                // What a click on the mod's row in Current appearance does (OpenLayer), from another part.
+                // What a click on a tattoo's row in Current look does (OpenLayer), from another part.
                 (selectedSection, selectedCategory) = (0, 0);
                 SelectCategory();
                 if (FindInstalled(offered.Directory) is { } layerMod)
@@ -137,10 +137,10 @@ internal sealed partial class SorchaWindow
                     || !IsSelectedMod(detailed.Directory, offered.Directory)
                     || !CurrentPartCards().Page(partPage).Any(card => card.Installed is { } shown && IsSelectedMod(shown.Directory, offered.Directory)))
                 {
-                    FailArrivalTest("Opening the mod from Current appearance did not bring back Tattoos with its card and its details open.");
+                    FailArrivalTest("Opening the mod from Current look did not bring back Tattoos with its card and its details open.");
                     return;
                 }
-                Trace("test.arrival.layer", true, "Current appearance opened the mod's part on its Installed page with its details open.");
+                Trace("test.arrival.layer", true, "Current look opened the mod's part on its Installed page with its details open.");
                 // Installed outside a tryout, so Sorcha must not offer to delete it.
                 if (ArmTryoutRemoval(offered) || IsSelectedMod(removeArmedDirectory, offered.Directory))
                 {

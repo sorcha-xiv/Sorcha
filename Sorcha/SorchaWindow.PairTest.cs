@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using Dalamud.Game.ClientState.Objects.Types;
 
 namespace Sorcha;
 
@@ -19,7 +20,8 @@ namespace Sorcha;
 // runs them on two generated mods, a dance and a pose, the partner holding the second's pose (SorchaWindow.DuetTest.cs).
 // /sorcha test pair <XIV Mod Archive id> runs the same steps on any couple mod, as a player would try it: the partner
 // gets the other option when the mod has a part group of two animated options (as in parts), and an emote or a pose
-// both pass. The gender part check of the copies stays the waltz's.
+// both pass. The gender part check of the copies stays the waltz's. /sorcha test pair <words> with <words> runs them on two
+// installed mods (SorchaWindow.InstalledPairTest.cs).
 internal sealed partial class SorchaWindow
 {
     private enum PairTestKind
@@ -28,6 +30,7 @@ internal sealed partial class SorchaWindow
         Parts,
         Duet,
         Listed,
+        Installed,
     }
 
     private enum PairTestStep
@@ -56,12 +59,18 @@ internal sealed partial class SorchaWindow
     // The partner stands on the actor's spot: its model may be off by no more than this.
     private const float PairTestMaxMeters = 0.01f;
     private const float PairTestMaxDegrees = 1f;
+    // The game may move a model as its emote starts; the studio puts the partner back on the next frames
+    // (BrioPreview.KeepPartnersWithActor), so only a gap that stays is a drift.
+    private const int PairTestMaxFramesOff = 3;
     // Scaled to the actor's height, the partner's head may be off by this share of the actor's height.
     private const float PairTestHeightShare = 0.02f;
+    // A limb bone may stand off its rest distance from its parent by this share: an animation may move a shoulder a little.
+    private const float PairTestLimbShare = 0.1f;
 
     private PairTestStep pairTestStep;
     private long pairTestStarted;
     private long pairTestWaitStarted;
+    private int pairTestFramesOff;
     private Task<string>? pairTestPage;
     // A mod whose file is on Mega, Drive or Patreon, read from the link on its page as the studio reads it.
     private Task<OnlineMod?>? pairTestLinked;
@@ -125,6 +134,14 @@ internal sealed partial class SorchaWindow
             pairTestInstalls = true;
             Trace("test.pair.start", true, "Opening the studio to write a dance mod and a pose mod for the actor's race.");
             chatGui.Print($"{PairTestLabel} Trying a couple split into two mods, the partner playing from the second, then removing what the test added.");
+            Open();
+            pairTestStep = PairTestStep.WaitingForStudio;
+            return;
+        }
+        if (kind == PairTestKind.Installed)
+        {
+            Trace("test.pair.start", true, "Opening the studio to play two installed mods together.");
+            chatGui.Print($"{PairTestLabel} Trying two installed mods together, the partner playing from the second.");
             Open();
             pairTestStep = PairTestStep.WaitingForStudio;
             return;
@@ -254,7 +271,8 @@ internal sealed partial class SorchaWindow
                     if (!pairTestParts && pairTestKind == PairTestKind.Parts)
                         return;
                 }
-                if (pairTestKind == PairTestKind.Duet && !PickDuetTestEmote(mod))
+                if (pairTestKind == PairTestKind.Duet && !PickDuetTestEmote(mod)
+                    || pairTestKind == PairTestKind.Installed && !PickInstalledPairEmote(mod))
                     return;
                 if (!PreviewMod(mod) || !IsPreviewed(mod))
                 {
@@ -304,14 +322,23 @@ internal sealed partial class SorchaWindow
                 }
                 Trace("test.pair.view", true, $"Both dance; holding {PairTestHold.TotalSeconds:F0} s for a recording.");
                 pairTestWaitStarted = Stopwatch.GetTimestamp();
+                pairTestFramesOff = 0;
                 pairTestStep = PairTestStep.Dancing;
                 break;
 
             case PairTestStep.Dancing:
                 if (Stopwatch.GetElapsedTime(pairTestWaitStarted) < PairTestHold)
                 {
-                    if (brio.PartnerOffset(FirstPartner?.Character) is { } drift && (drift.Meters > PairTestMaxMeters || drift.Degrees > PairTestMaxDegrees))
+                    var off = brio.PartnerOffset(FirstPartner?.Character) is { } gap && (gap.Meters > PairTestMaxMeters || gap.Degrees > PairTestMaxDegrees);
+                    pairTestFramesOff = off ? pairTestFramesOff + 1 : 0;
+                    if (pairTestFramesOff > PairTestMaxFramesOff && brio.PartnerOffset(FirstPartner?.Character) is { } drift)
                         FailPairTest($"The partner drifted off the actor's spot while dancing ({drift.Meters:F3} m, {drift.Degrees:F1} degrees).");
+                    return;
+                }
+                var served = DrainPairResolves();
+                if (pairTestKind == PairTestKind.Installed && CheckInstalledPairResolves(served) is { } elsewhere)
+                {
+                    FailPairTest(elsewhere);
                     return;
                 }
                 if (CheckPartnerHeight("The partner") is { } height)
@@ -319,7 +346,6 @@ internal sealed partial class SorchaWindow
                     FailPairTest(height);
                     return;
                 }
-                var served = DrainPairResolves();
                 // A game file resolves to its own game path; a mod's file to a path on disk.
                 var fromMod = served.Count(resolve => !resolve.FullPath.Replace('\\', '/').Equals(resolve.GamePath, StringComparison.OrdinalIgnoreCase));
                 if (fromMod == 0)
@@ -482,7 +508,23 @@ internal sealed partial class SorchaWindow
         if (MathF.Abs(theirs.Meters - mine.Meters) > mine.Meters * PairTestHeightShare)
             return $"{label}'s head is at {theirs.Meters:F2} m with model scale {theirs.ModelScale:F3}; the actor's at {mine.Meters:F2} m.";
         pairTestFindings.Add($"{label.ToLowerInvariant()} scaled by {theirs.ModelScale:F2} to the actor's height");
-        return null;
+        return CheckPartnerLimbs(label, actor, partner);
+    }
+
+    // The partner's animation, which may be another race's file, turns its limbs without stretching them.
+    private string? CheckPartnerLimbs(string label, IGameObject actor, IGameObject partner)
+    {
+        if (BrioPreview.ReadLimbs(actor) is not { } mine || BrioPreview.ReadLimbs(partner) is not { } theirs)
+            return $"{label}'s limbs or the actor's could not be read.";
+        static string Describe(BrioPreview.LimbReading limbs) => $"{limbs.Bone} at {limbs.Ratio:F2} of its rest length, turned up to {limbs.Turned:F0} degrees, hips at {limbs.Hips:F2} and head at {limbs.Head:F2} of standing; {limbs.Models}";
+        var whole = theirs.Ratio is > 1f - PairTestLimbShare and < 1f + PairTestLimbShare && theirs.Turned > 1f;
+        Trace("test.pair.limbs", whole, $"{label}: {Describe(theirs)}. The actor: {Describe(mine)}.");
+        if (!whole)
+            return $"{label}'s animation stretches its limbs or leaves them at rest ({Describe(theirs)}).";
+        // The other gender wears the actor's outfit, which may have no model for it (GlamourerPreview.WithGearItDraws).
+        return FirstPartner is { LookChoice: PartnerLookChoice.OtherGender } && mine.Drawn.Zip(theirs.Drawn).Any(slot => slot.First && !slot.Second)
+            ? $"{label} draws nothing in a slot where the actor draws gear ({Describe(theirs)})."
+            : null;
     }
 
     // The parts test's options: the actor on the first option of the mod's part group that has animations, the partner

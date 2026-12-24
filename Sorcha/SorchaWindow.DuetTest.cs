@@ -9,7 +9,8 @@ namespace Sorcha;
 // With the studio open, it writes two packages: the first replaces a game dance (the
 // first of DuetTestDances whose loop exists for the actor's race and for the partner's, the other gender), the second a
 // standing pose other than pose 1, both with copies of the game's own loop files, so Penumbra serves them from the mods
-// while each looks as usual. Once both are listed, it previews the first, picks the second mod's pose from the list
+// while each looks as usual. The second replaces its pose for one race the partner is not, with a file every body takes,
+// as bundles made for one race per part do (AnimationLayout.ForEveryRace). Once both are listed, it previews the first, picks the second mod's pose from the list
 // Partner plays offers (ModMotionsOf), and requires the partner holding that pose and loading its file from the
 // second mod, which the actor does not wear. A final target copy gets the second mod's stock bind-point file through
 // the shared download completion path while dancing, with its save still pending that frame. One more package arrives
@@ -26,9 +27,12 @@ internal sealed partial class SorchaWindow
     // The partner's pose loop for the partner's race: Penumbra must serve it to the partner from the second mod.
     private string duetTestPartnerFile = string.Empty;
 
-    // The other gender of a body code, as Glamourer dresses the partner: male codes have an odd hundred (1701 male Viera,
-    // 1801 female).
-    private static ushort OtherGender(ushort raceSexId) => (ushort)(raceSexId / 100 % 2 == 1 ? raceSexId + 100 : raceSexId - 100);
+    // A race other than the partner's with a file of its own for the pose: the only one the second mod replaces.
+    private string? BorrowedPoseFile(EmoteMotion pose, ushort partnerRace)
+        => (partnerRace / 100 % 2 == 1 ? new ushort[] { 901, 501 } : [801, 401])
+            .Where(race => race != partnerRace)
+            .Select(race => emotes.LoopFile(pose, race) is { } file && file.Contains($"c{race:D4}", StringComparison.Ordinal) ? file : null)
+            .FirstOrDefault(file => file is not null);
 
     private bool WriteDuetTestPackage()
     {
@@ -41,7 +45,7 @@ internal sealed partial class SorchaWindow
         bool BothRaces(EmoteMotion motion) => emotes.LoopFile(motion, race) is not null && emotes.LoopFile(motion, partnerRace) is not null;
         duetTestDance = DuetTestDances.Select(emotes.FindByCommand).OfType<EmoteMotion>().FirstOrDefault(BothRaces);
         duetTestPose = emotes.Poses().FirstOrDefault(pose => pose.LoopKey.StartsWith("emote/pose", StringComparison.Ordinal)
-            && pose.LoopKey != "emote/pose01_loop" && BothRaces(pose));
+            && pose.LoopKey != "emote/pose01_loop" && BothRaces(pose) && BorrowedPoseFile(pose, partnerRace) is not null);
         if (duetTestDance is null || duetTestPose is null)
         {
             FailPairTest($"The game has no test dance or no standing pose past pose 1 for race codes {race} and {partnerRace}.");
@@ -52,19 +56,21 @@ internal sealed partial class SorchaWindow
         try
         {
             pairTestPackage = WriteDuetPackage(DuetTestModName, Files(duetTestDance));
-            duetTestPartnerPackage = WriteDuetPackage(DuetTestPartnerModName, [.. Files(duetTestPose), SharedLook.EidPath(race)]);
+            duetTestPartnerPackage = WriteDuetPackage(DuetTestPartnerModName, [BorrowedPoseFile(duetTestPose, partnerRace)!, SharedLook.EidPath(race)],
+                emotes.LoopFile(duetTestPose, AnimationSkeletons.SharedByAll));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             FailPairTest($"The test packages could not be written ({exception.GetType().Name}).");
             return false;
         }
-        Trace("test.pair.files", true, $"Wrote one mod replacing {duetTestDance.Command} and another replacing {duetTestPose.Name}, for race codes {race} and {partnerRace}.");
+        Trace("test.pair.files", true, $"Wrote one mod replacing {duetTestDance.Command} and another replacing {duetTestPose.Name} for another race only, for race codes {race} and {partnerRace}.");
         return true;
     }
 
-    // A Penumbra package whose default option holds copies of the given game files.
-    private PreparedPackage WriteDuetPackage(string name, string[] gameFiles)
+    // A Penumbra package whose default option holds copies of the given game files; firstSource: the game file copied for
+    // the first of them instead of its own.
+    private PreparedPackage WriteDuetPackage(string name, string[] gameFiles, string? firstSource = null)
     {
         Directory.CreateDirectory(pairTestFolder);
         var path = Path.Combine(pairTestFolder, name + ".pmp");
@@ -74,9 +80,10 @@ internal sealed partial class SorchaWindow
             var redirects = new Dictionary<string, string>(StringComparer.Ordinal);
             for (var index = 0; index < gameFiles.Length; index++)
             {
-                var data = dataManager.GetFile(gameFiles[index])?.Data
+                var data = dataManager.GetFile(index == 0 && firstSource is not null ? firstSource : gameFiles[index])?.Data
                     ?? throw new FileNotFoundException("A game file could not be read.");
-                var file = $"{index}{Path.GetExtension(gameFiles[index])}";
+                // A name of its own: the game keeps a file it has loaded, so the next run's would show this run's.
+                var file = $"{Guid.NewGuid():N}{Path.GetExtension(gameFiles[index])}";
                 using (var entry = archive.CreateEntry($"files/{file}").Open())
                     entry.Write(data);
                 redirects[gameFiles[index]] = $"files\\{file}";

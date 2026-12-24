@@ -22,6 +22,7 @@ internal sealed class ProteusRefit
     private const int ApiMajor = 1;
     private const int ApiMinor = 2;
     private const int AccessoryMinor = 16;
+    private const int EndsByOutfitMinor = 27;
     // How often the status is read again: the card asks every frame, and an IPC tuple allocates.
     private const ulong CheckFrames = 60;
     internal const string InternalName = "SorchaRefit";
@@ -80,6 +81,10 @@ internal sealed class ProteusRefit
     // Whether that version refits an accessory lying on the outfit's skin (BodyFit.Request's outfitTop, API 1.16); an
     // older one leaves accessories as made, so Sorcha does not send them.
     public static bool RefitsAccessories((int Major, int Minor)? version) => version is { Major: ApiMajor, Minor: >= AccessoryMinor };
+
+    // Whether that version takes the outfit's legs with a shoe and its top with a glove (BodyFit.Request, API 1.27); an older
+    // one refuses the request.
+    public static bool ReadsEndsByOutfit((int Major, int Minor)? version) => version is { Major: ApiMajor, Minor: >= EndsByOutfitMinor };
 
     // Whether a running Sorcha Refit offers the refit, else why not, read again every CheckFrames frames.
     public Status Check(ulong frame)

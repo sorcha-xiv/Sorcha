@@ -23,7 +23,8 @@ internal sealed partial class SorchaWindow
         ("Classic Paladin skill remake", "non-cosmetic skill", ModCategory.Other),
     ];
 
-    public void RunDoctor()
+    // What every player's Sorcha needs, for the doctor and a problem report; penumbraAvailable: whether its mod list was read.
+    private List<(string Label, bool Passed, string Detail)> Diagnose(bool penumbraAvailable)
     {
         var checks = new List<(string Label, bool Passed, string Detail)>();
         var plugins = pluginInterface.InstalledPlugins;
@@ -48,8 +49,22 @@ internal sealed partial class SorchaWindow
             !brio.IsGPosing || brioDiagnostics.LocalActorMatches == 1,
             brio.IsGPosing ? $"{brioDiagnostics.LocalActorMatches} match(es)" : "deferred until GPose"));
 
-        var penumbraAvailable = preview.Refresh();
         checks.Add(("Penumbra catalog", penumbraAvailable, penumbraAvailable ? $"{preview.Mods.Count} installed mods" : "unavailable"));
+        return checks;
+
+        void AddPluginCheck(string internalName, string label)
+        {
+            var plugin = plugins.FirstOrDefault(candidate => candidate.InternalName == internalName);
+            checks.Add((
+                $"{label} plugin",
+                plugin?.IsLoaded == true,
+                plugin is null ? "not installed" : plugin.IsLoaded ? $"loaded ({plugin.Version})" : "installed, disabled"));
+        }
+    }
+
+    public void RunDoctor()
+    {
+        var checks = Diagnose(preview.Refresh());
         // The fixtures are a development machine's installed test mods; a published copy checks only what every player needs.
         foreach (var fixture in pluginInterface.IsDev ? TestFixtures : [])
         {
@@ -71,15 +86,6 @@ internal sealed partial class SorchaWindow
         var passed = checks.Count(check => check.Passed);
         chatGui.Print($"[Sorcha doctor] {passed}/{checks.Count} checks passed. Sanitized details were written to dalamud.log.");
         Trace("doctor.summary", passed == checks.Count, $"{passed}/{checks.Count} checks passed.");
-
-        void AddPluginCheck(string internalName, string label)
-        {
-            var plugin = plugins.FirstOrDefault(candidate => candidate.InternalName == internalName);
-            checks.Add((
-                $"{label} plugin",
-                plugin?.IsLoaded == true,
-                plugin is null ? "not installed" : plugin.IsLoaded ? $"loaded ({plugin.Version})" : "installed, disabled"));
-        }
     }
 
     // The same predicate gates the step and suppresses drafts and online searches during tests.
@@ -118,6 +124,7 @@ internal sealed partial class SorchaWindow
         new(() => demoTestStep != DemoTestStep.Idle, AdvanceDemoTest),
         new(() => earsTestStep != EarsTestStep.Idle, AdvanceEarsTest),
         new(() => outfitTestStep != OutfitTestStep.Idle, AdvanceOutfitTest),
+        new(() => coveredTestStep != CoveredTestStep.Idle, AdvanceCoveredTest),
         new(() => shareTestStep != ShareTestStep.Idle, AdvanceShareTest),
         new(() => commandTestStep != CommandTestStep.Idle, AdvanceCommandTest),
         new(() => fitTestStep != FitTestStep.Idle, AdvanceFitTest),

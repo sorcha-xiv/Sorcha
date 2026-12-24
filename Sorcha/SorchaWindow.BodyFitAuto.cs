@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+using Dalamud.Utility;
 using static Sorcha.StudioTheme;
 
 namespace Sorcha;
@@ -13,15 +15,18 @@ namespace Sorcha;
 // made for and why it cannot be fitted; when Sorcha Refit is what stands in the way, one button clears it from the studio
 // (SorchaWindow.RefitSetup.cs). Sorcha Refit is listed in Sorcha's own repository under its own internal name, so the
 // installer offers it whatever Proteus the player has. A tattoo made for another skin gets the same switch, "Fit to Gen3
-// skin" (SorchaWindow.SkinFit.cs).
+// skin" (SorchaWindow.SkinFit.cs). Clothes that name no body get a menu to pick it above the switch
+// (SorchaWindow.BodyFitMadeFor.cs). A flag beside the switch reports a fit that shows or failed (FitReport), and a line
+// under it warns when the fit that shows lets more skin through than the mod as made.
 // Keep this look waits for a running fit (QueueKeepLook), so a kept look holds the fit the player saw. The stack shows a
 // fit and its original as one row (SorchaWindow.CurrentLook.cs).
 internal sealed partial class SorchaWindow
 {
     private static readonly TimeSpan BodyFitDwell = TimeSpan.FromSeconds(1.5);
 
-    // Originals whose fit the player switched off, or whose fit failed, this session, by mod directory.
-    private readonly HashSet<string> bodyFitDeclined = new(StringComparer.OrdinalIgnoreCase);
+    // Originals whose fit the player switched off (null), or whose fit failed (what to report of it), this session, by mod
+    // directory.
+    private readonly Dictionary<string, string[]?> bodyFitDeclined = new(StringComparer.OrdinalIgnoreCase);
     // The card waiting out BodyFitDwell before its fit starts, and since when.
     private (string Directory, long Since)? bodyFitWaiting;
     // A Keep this look clicked while a fit ran, kept once no fit runs (ResumeKeepAfterFit).
@@ -40,10 +45,14 @@ internal sealed partial class SorchaWindow
     // Under a previewed mod's gear rows, after Wear it alone.
     private void DrawBodyFit(ModChoice mod)
     {
-        if (!IsPreviewed(mod) || BodyFitPlanFor(mod) is not { } plan)
+        if (!IsPreviewed(mod))
+            return;
+        var planned = BodyFitPlanFor(mod);
+        DrawMadeFor(mod);
+        if (planned is not { } plan)
             return;
         var running = bodyFit is { } job && IsSelectedMod(job.Source.Directory, mod.Directory) ? job : null;
-        var declined = bodyFitDeclined.Contains(mod.Directory);
+        var declined = bodyFitDeclined.TryGetValue(mod.Directory, out var failure);
         var getting = !plan.CanFit && GettingSourceBody(plan.SourceBody);
         if (!plan.CanFit && plan.Fit is null && !plan.GetsSource && !getting)
         {
@@ -80,6 +89,30 @@ internal sealed partial class SorchaWindow
             ImGui.SameLine();
             WorkingText(getting ? $"Getting {plan.SourceBody}" : running!.Installing is null ? "Fitting" : "Installing");
         }
+        // An outdated fit is about to be made again.
+        else if (plan.Fit is not null ? !plan.FitOutdated : failure is not null)
+        {
+            ImGui.SameLine();
+            if (IconButton(FontAwesomeIcon.Flag, "Report this fit on GitHub"))
+                requestedAction = () => Util.OpenLink(FitReportAddress(mod, plan, failure));
+        }
+        if (plan is { FitShowsSkin: true, FitOutdated: false } && running is null)
+            WrappedText(Warning, "Shows more skin than as made.");
+    }
+
+    // The report of the fit the card shows, else of the one that failed (failure). Reads the shown fit's files, so it is
+    // deferred like the switch.
+    private string FitReportAddress(ModChoice mod, BodyFitPlan plan, string[]? failure)
+    {
+        var id = mod.XmaId.Length > 0 ? mod.XmaId : xmaSearch.InstalledFrom(mod.XmaId, mod.Name)?.Mod.Id;
+        var page = id is null ? string.Empty : XmaSearch.PageAddress(id);
+        var sorcha = $"Sorcha {typeof(SorchaWindow).Assembly.GetName().Version?.ToString(3)}";
+        if (plan.Fit is not { } fit)
+            return FitReport.Address(mod.Name, page, $"{plan.From} on {plan.Body}", $"{sorcha}, {BodyFit.Stamp(proteusRefit.Version() ?? (0, 0))}", failure ?? [], failed: true);
+        var folder = preview.FolderOf(fit.ModDirectory) ?? string.Empty;
+        // The fit's name is the original's, then what it goes from and onto in brackets (BodyFit.ModName).
+        return FitReport.Address(mod.Name, page, fit.ModName.Trim()[(mod.Name.Trim().Length + 2)..^1], $"{sorcha}, {BodyFit.Version(folder)}",
+            FitReport.ReadNotes(folder), failed: false);
     }
 
     // Starts the card's fit once the card has stayed open BodyFitDwell with the fit wanted and none shown, or one an older
@@ -126,9 +159,10 @@ internal sealed partial class SorchaWindow
             RemoveMod(fit.ModDirectory);
     }
 
-    private void DeclineBodyFit(string sourceDirectory)
+    // failure: what to report of a fit that failed; null when the player switched it off.
+    private void DeclineBodyFit(string sourceDirectory, string[]? failure = null)
     {
-        bodyFitDeclined.Add(sourceDirectory);
+        bodyFitDeclined[sourceDirectory] = failure;
         bodyFitWaiting = null;
     }
 

@@ -6,7 +6,8 @@ namespace Sorcha;
 // load; each change is written in the background, in order, so the draw thread never waits on disk.
 internal sealed class StudioSettings
 {
-    private sealed record Values(string[]? FlippedOutfitParts = null, int AcceptedNotice = 0, bool ShareLooks = false);
+    private sealed record Values(string[]? FlippedOutfitParts = null, int AcceptedNotice = 0, bool ShareLooks = false,
+        Dictionary<string, string>? MadeFor = null);
 
     private readonly string path;
     private readonly IPluginLog log;
@@ -54,6 +55,35 @@ internal sealed class StudioSettings
             values = values with { ShareLooks = value };
             Save(values);
         }
+    }
+
+    // The body mod (a BodyMods label) the player said a mod was made for, by mod directory, else empty
+    // (SorchaWindow.BodyFitMadeFor.cs).
+    public string MadeFor(string directory)
+        => values.MadeFor?.GetValueOrDefault(directory) is { } body && BodyMods.Labels.Contains(body) ? body : string.Empty;
+
+    // body: empty forgets the pick.
+    public void SetMadeFor(string directory, string body)
+    {
+        if ((values.MadeFor?.GetValueOrDefault(directory) ?? string.Empty) == body)
+            return;
+        // A new dictionary each time: the background write reads the one it was given.
+        var picks = new Dictionary<string, string>(values.MadeFor ?? [], StringComparer.Ordinal);
+        if (body.Length == 0)
+            picks.Remove(directory);
+        else
+            picks[directory] = body;
+        values = values with { MadeFor = picks };
+        Save(values);
+    }
+
+    // Follows a mod renamed in Penumbra; to: null when it was deleted.
+    public void MoveMod(string from, string? to)
+    {
+        var body = MadeFor(from);
+        SetMadeFor(from, string.Empty);
+        if (to is not null && body.Length > 0)
+            SetMadeFor(to, body);
     }
 
     private Values Load()

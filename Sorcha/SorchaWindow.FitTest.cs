@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Numerics;
 
 namespace Sorcha;
 
@@ -7,14 +8,16 @@ namespace Sorcha;
 // in each installed body mod. Then the studio opens on the worn look and, for its first clothing layer made for another
 // body mod than the character's, starts the fit at once, as its card does after a moment: the fit must arrive right above
 // the original and show files on the actor. A look on a base body (Rue+) usually wears clothing with a version for it, so when no layer needs a
-// fit the studio previews the body built on it (RueXB+) and looks again; that preview ends with the studio. The fit stays
-// installed like one the player made (Remove from Penumbra takes it off), and one already installed for that variant and
-// size is reused. A worn look without such a layer ends the test after the survey. /sorcha test fit <name> first
+// fit the studio previews the body built on it (RueXB+) and looks again; that preview ends with the studio. The test
+// deletes the fit it installed when it ends; one already installed for that variant and size is reused, and stays. A worn look without such a layer ends the test after the survey. /sorcha test fit <name> first
 // previews the installed clothing mod whose name holds <name> over the worn look and fits only that one, so a look
 // without it fails the test with why it was passed; a fit of it an older Proteus made comes off first, as on its card.
-// A fit drawn on the actor is then held on the chest from the front and from each side at three quarters, the views of the
-// fork's corpus gate, long enough to record (tools\Record-Sorcha.ps1 -Test fit): the files on the actor do not prove
-// the drawing, and skin through the cloth shows only in the picture. The fit then comes off as its card's switch takes it
+// When that mod leaves its body open, the test picks the first installed one its card's menu offers and takes the pick
+// back at the end (SorchaWindow.BodyFitMadeFor.cs).
+// A fit drawn on the actor is then held on the chest in the views of the fork's corpus sheets (the front, each side at
+// three quarters, then from below: the front and each side from behind), long enough to record
+// (tools\Record-Sorcha.ps1 -Test fit): the files on the actor do not prove the drawing, and skin through the cloth or a
+// hole in the crease under a breast shows only in the picture. The fit then comes off as its card's switch takes it
 // off, and the original is held in the same views from the same camera, so what the author made is told from what the
 // refit did.
 internal sealed partial class SorchaWindow
@@ -42,6 +45,8 @@ internal sealed partial class SorchaWindow
     // preview started.
     private ModChoice? fitTestNamed;
     private long fitTestNamedShown;
+    // What was known of the mods that need another before the test's refresh, whose background pass finds it again.
+    private IReadOnlyDictionary<string, string[]>? fitTestRequirements;
     private string fitTestBody = string.Empty;
     // The body mod previewed over the character's own (a BodyMods label), else empty.
     private string fitTestOverBody = string.Empty;
@@ -50,17 +55,31 @@ internal sealed partial class SorchaWindow
     private long fitTestOutfitShown;
     private ulong fitTestDueFrame;
     private static readonly TimeSpan FitTestGearLoad = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan FitTestRequirementsWait = TimeSpan.FromSeconds(20);
     private string fitTestLayer = string.Empty;
     private string fitTestOutcome = string.Empty;
     private static readonly TimeSpan FitTestViewHold = TimeSpan.FromSeconds(2);
-    // Each view and the stage's angle in it, from the front (50 degrees to a side). tools\Record-Sorcha.ps1 pairs the
-    // fit's frame with the original's by the names in the test.fit.view traces.
-    private static readonly (string Name, float Angle)[] FitTestViews = [("from the front", 0f), ("turned to one side", 0.873f), ("turned to the other side", -0.873f)];
+    // Each view, the stage's angle in it from the front (50 degrees to a side, 130 from behind) and whether the camera
+    // looks up from below. tools\Record-Sorcha.ps1 pairs the fit's frame with the original's by the names in the
+    // test.fit.view traces.
+    private static readonly (string Name, float Angle, bool Below)[] FitTestViews =
+    [
+        ("from the front", 0f, false), ("turned to one side", 0.873f, false), ("turned to the other side", -0.873f, false),
+        ("from below in front", 0f, true), ("from below and behind on one side", 2.269f, true), ("from below and behind on the other side", -2.269f, true),
+    ];
+    // The camera pitch of the views from below, about 20 degrees up at the chest and within the game's limit (0.7).
+    private const float FitTestBelowPitch = 0.6f;
     private int fitTestView;
+    // The camera pitch of the other views, read as the first one ends.
+    private float fitTestLevelPitch;
     private long fitTestViewStarted;
     // Whether the views show the original, the fit taken off, and when that began.
     private bool fitTestOriginal;
     private long fitTestOriginalShown;
+    // The mod directory the test picked a body for, else empty.
+    private string fitTestPickedFor = string.Empty;
+    // The mod directories installed before the test, whose fits it leaves alone.
+    private HashSet<string> fitTestInstalledBefore = new(StringComparer.OrdinalIgnoreCase);
 
     public void StartFitTest() => StartFitTest(string.Empty);
 
@@ -76,6 +95,7 @@ internal sealed partial class SorchaWindow
             FinishFitTest(false, !offered ? "Load Sorcha Refit (refit API 1.2)." : "No character is logged in.");
             return;
         }
+        fitTestRequirements = preview.Requirements;
         if (!preview.Refresh())
         {
             FinishFitTest(false, "Penumbra's mod list could not be read.");
@@ -112,6 +132,7 @@ internal sealed partial class SorchaWindow
             }
         }
         fitTestSource = null;
+        fitTestInstalledBefore = preview.Mods.Select(mod => mod.Directory).ToHashSet(StringComparer.OrdinalIgnoreCase);
         fitTestOverBody = string.Empty;
         fitTestOutfitShown = 0;
         fitTestOriginal = false;
@@ -137,13 +158,18 @@ internal sealed partial class SorchaWindow
                     return;
                 if (fitTestNamed is { } named)
                 {
+                    if (ReferenceEquals(preview.Requirements, fitTestRequirements) && Stopwatch.GetElapsedTime(fitTestStarted) < FitTestRequirementsWait)
+                        return;
                     OpenModCard(named);
-                    if (!PreviewMod(named))
+                    // A mod that shows only over another goes over it, as its card offers: alone, its models miss their
+                    // material and the game draws none of the piece, the body in it included.
+                    var original = RequirementOf(named) is { NeedsBase: true, Met: false, Bases: [var needed, ..] } ? needed : null;
+                    if (!(original is null ? PreviewMod(named) : PreviewOver(named, original)))
                     {
                         FailFitTest($"Previewing {named.Name} failed: {FailedActionStatus ?? "no reason given"}");
                         return;
                     }
-                    Trace("test.fit.named", true, $"Previewing {named.Name} over the worn look.");
+                    Trace("test.fit.named", true, $"Previewing {named.Name} over {(original is null ? string.Empty : $"{original.Name} and ")}the worn look.");
                     fitTestNamedShown = Stopwatch.GetTimestamp();
                     fitTestDueFrame = pluginInterface.UiBuilder.FrameCount;
                     fitTestStep = FitTestStep.WaitingForMod;
@@ -225,6 +251,15 @@ internal sealed partial class SorchaWindow
                 }
                 fitTestLayer = layers[index - 1].ModDirectory;
                 Trace("test.fit.arrived", true, $"{fit.Name} is previewed right above the original after {Stopwatch.GetElapsedTime(fitTestStarted).TotalSeconds:0} s.");
+                // The report its flag opens, built but not opened. A reused fit can date from before fits kept notes.
+                var notes = preview.FolderOf(fit.Directory) is { } fitFolder ? FitReport.ReadNotes(fitFolder).Length : 0;
+                var report = BodyFitPlanFor(fitTestSource!) is { Fit: not null } shownPlan ? FitReportAddress(fitTestSource!, shownPlan, null).Length : 0;
+                if (report == 0 || notes == 0 && !fitTestInstalledBefore.Contains(fit.Directory))
+                {
+                    FailFitTest($"The fit cannot be reported in full: {notes} garment note(s), a report address of {report} characters.");
+                    return;
+                }
+                Trace("test.fit.report", true, $"Its report holds {notes} garment note(s) in an address of {report} characters.");
                 fitTestStep = FitTestStep.WaitingForFiles;
                 break;
 
@@ -248,7 +283,14 @@ internal sealed partial class SorchaWindow
             case FitTestStep.Holding:
                 if (Stopwatch.GetElapsedTime(fitTestViewStarted) < FitTestViewHold)
                     return;
-                Trace("test.fit.view", true, $"The {(fitTestOriginal ? "original" : "fit")}'s chest was held {FitTestViewHold.TotalSeconds:0} s {FitTestViews[fitTestView].Name}.");
+                if (brio.ReadCamera() is not { } camera || brio.ActorYaw is not { } facing)
+                {
+                    FailFitTest("The camera or the actor's facing could not be read while holding a view.");
+                    return;
+                }
+                Trace("test.fit.view", true, $"The {(fitTestOriginal ? "original" : "fit")}'s chest was held {FitTestViewHold.TotalSeconds:0} s {FitTestViews[fitTestView].Name}. Camera pitch {camera.Pitch:0.00}, elevation {camera.Elevation:0.00}, the actor turned {StageInput.WrapAngle(facing - camera.Azimuth):0.00} from it.");
+                if (fitTestView == 0 && !fitTestOriginal)
+                    fitTestLevelPitch = camera.Pitch;
                 var next = (fitTestView + 1) % FitTestViews.Length;
                 if (next == 0 && fitTestOriginal)
                 {
@@ -260,6 +302,12 @@ internal sealed partial class SorchaWindow
                 if (!brio.Rotate(FitTestViews[next].Angle - FitTestViews[fitTestView].Angle))
                 {
                     FailFitTest($"The actor could not be turned: {brio.Status}");
+                    return;
+                }
+                var pitch = FitTestViews[next].Below ? FitTestBelowPitch : fitTestLevelPitch;
+                if (!brio.OrbitCamera(new Vector2(0f, (camera.Pitch - pitch) / StageInput.RadiansPerPixel(1920f)), 1920f))
+                {
+                    FailFitTest("The camera could not be moved to the next view.");
                     return;
                 }
                 fitTestView = next;
@@ -324,7 +372,8 @@ internal sealed partial class SorchaWindow
     }
 
     // The first enabled clothing layer of the stack made for another body mod whose models the actor draws, with its plan,
-    // else null: a layer that a higher one covers has nothing to fit. The card's note and switch read the selected mod's
+    // else null: a layer that a higher one covers has nothing to fit. Unless the test names the mod, one that shows only shoes
+    // or gloves is passed too, since Sorcha Refit refuses those that reach no leg or arm. The card's note and switch read the selected mod's
     // options, so each layer's card is opened as a click does. skipped gets why each clothing layer before it was passed.
     private (ModChoice Mod, BodyFitPlan Plan)? FitTestCandidate(List<string>? skipped = null)
     {
@@ -339,16 +388,19 @@ internal sealed partial class SorchaWindow
             string reason;
             if (BodyFitPlanFor(mod) is { } plan)
             {
-                if (brio.Actor is { } actor && preview.GarmentsFrom(actor, mod.Directory).Length > 0)
+                var garments = brio.Actor is { } actor ? preview.GarmentsFrom(actor, mod.Directory) : [];
+                if (fitTestNamed is null ? garments.Any(garment => !BodyFit.IsEnd(garment.Slot)) : garments.Length > 0)
                     return (mod, plan);
                 var loaded = preview.VisibleFiles is { } visible && visible.TryGetValue(mod.Directory, out var count) ? count : -1;
-                reason = $"made for {plan.SourceBody}, but the actor draws none of its models ({loaded} of its files loaded, -1 = unmeasured)";
+                reason = garments.Length > 0
+                    ? $"made for {plan.SourceBody}, but the actor draws only its shoes or gloves"
+                    : $"made for {plan.SourceBody}, but the actor draws none of its models ({loaded} of its files loaded, -1 = unmeasured)";
             }
             else
             {
-                reason = BodyFit.HasVersion(modOptionGroups.SelectMany(group => group.Options), CharacterBodyMod)
-                    ? $"has a {CharacterBodyMod} option"
-                    : $"no single other body in its name or its options ({string.Join(", ", BodyFit.DecidingOptions(ActorOptions(mod, layer), mod.Name, ModDescription(mod.Directory)))})";
+                reason = HasOwnVersion(CharacterBodyMod)
+                    ? $"has its own {CharacterBodyMod} version"
+                    : $"no single other body in its name, its options or its site page ({string.Join(", ", BodyFit.DecidingOptions(ActorOptions(mod, layer), mod.Name, ModDescription(mod.Directory)))})";
             }
             skipped?.Add($"{mod.Name}: {reason}");
         }
@@ -359,6 +411,8 @@ internal sealed partial class SorchaWindow
     {
         var skipped = new List<string>();
         var candidate = FitTestCandidate(skipped);
+        if (candidate is null && fitTestNamed is { } open && PickFitTestBody(open))
+            candidate = FitTestCandidate(skipped);
         if (skipped.Count > 0)
         {
             // The gear models the actor draws, to tell a layer covered by another from gear the look does not wear.
@@ -396,6 +450,18 @@ internal sealed partial class SorchaWindow
         fitTestStep = FitTestStep.WaitingForFit;
     }
 
+    private bool PickFitTestBody(ModChoice mod)
+    {
+        if (!AsksMadeFor(mod) || settings.MadeFor(mod.Directory).Length > 0
+            || bodyFitPicks.FirstOrDefault(label => InstalledBodyMod(label, onlyWorn: false) is not null) is not { } body)
+            return false;
+        PickMadeFor(mod, body);
+        fitTestPickedFor = mod.Directory;
+        var planned = BodyFitPlanFor(mod)?.SourceBody;
+        Trace("test.fit.made-for", planned == body, $"{mod.Name} names no body; its menu's {body} was picked, and its card plans a fit from {planned ?? "no body"}.");
+        return planned == body;
+    }
+
     private void FailFitTest(string detail)
     {
         CancelBodyFit();
@@ -407,6 +473,22 @@ internal sealed partial class SorchaWindow
 
     private void FinishFitTest(bool passed, string detail)
     {
+        if (fitTestSource is { } source)
+        {
+            foreach (var made in preview.Mods.Where(mod => !fitTestInstalledBefore.Contains(mod.Directory) && BodyFit.FittedTo(mod.Name, source.Name) is not null).ToArray())
+            {
+                if (RemoveTryout(made.Directory))
+                    continue;
+                passed = false;
+                detail = $"{detail} The fit it made was not deleted; remove it from Penumbra.";
+            }
+            fitTestSource = null;
+        }
+        if (fitTestPickedFor.Length > 0)
+        {
+            settings.SetMadeFor(fitTestPickedFor, string.Empty);
+            fitTestPickedFor = string.Empty;
+        }
         Trace("test.fit.finish", passed, detail);
         chatGui.Print($"[Sorcha fit] {(passed ? "PASS" : "FAIL")} - {detail} See dalamud.log for the sanitized trace.");
         fitTestStep = FitTestStep.Idle;

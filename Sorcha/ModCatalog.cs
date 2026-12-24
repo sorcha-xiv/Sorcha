@@ -157,6 +157,9 @@ internal static class ModCatalog
     // named for the file type (ObjectIdentification.IdentifyParsed).
     public const string AnimationItem = "Animation";
 
+    // Penumbra's changed item for effect files (under vfx/), a count like AnimationItem.
+    public const string EffectItem = "Vfx";
+
     // animates: Penumbra lists AnimationItem for the mod.
     public static ModCategory ClassifyMod(string name, string directory, ModCategory categories, bool animates = false)
     {
@@ -323,6 +326,7 @@ internal static class ModCatalog
             ClassifyMod("Hips Don't Lie (Fortnite dance)", "Hips Don't Lie", ModCategory.Emotes | ModCategory.Other) != ModCategory.Emotes ||
             ClassifyMod("Fortnite dance", "Fortnite dance", ModCategory.None) != ModCategory.Other ||
             Classify(AnimationItem, "Penumbra.GameData.Data.IdentifiedCounter") != ModCategory.None ||
+            Classify(EffectItem, "Penumbra.GameData.Data.IdentifiedCounter") != ModCategory.None ||
             ClassifyMod("[Cyr] Lucia Idle", "[Cyr] Lucia Idle", ModCategory.None, animates: true) != ModCategory.Emotes ||
             ClassifyMod("Idle animation", "Idle animation", ModCategory.None, animates: true) != ModCategory.Emotes ||
             ClassifyMod("Sprint movement pack", "Sprint movement pack", ModCategory.None, animates: true) != ModCategory.Other ||

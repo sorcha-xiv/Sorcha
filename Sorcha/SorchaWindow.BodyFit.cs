@@ -30,10 +30,11 @@ internal sealed partial class SorchaWindow
     // refit (Proteus says what stands in the way), or a body mod is missing. GetsSource: the missing body is the source, which
     // Sorcha has not tried to get this session (SorchaWindow.BodyFitSource.cs). Fit is the layer of a fit of the mod shown
     // over it, else null; FitOutdated: an older Proteus made it, so the card makes it again (SorchaWindow.BodyFitRenew.cs).
+    // FitShowsSkin: that fit shows more skin than the mod as made, which the card warns of.
     // A tattoo's plan (SorchaWindow.SkinFit.cs) names skins ("Gen3 skin") as its bodies and carries Skin, what its fit
     // changes, in place of Bodies.
     private sealed record BodyFitPlan(string Body, string SourceBody, string From, BodyFitBodies? Bodies, RecipeLayer? Fit, string Blocker = "",
-        bool GetsSource = false, ProteusRefit.Status Proteus = ProteusRefit.Status.Ready, bool FitOutdated = false, SkinFit.Plan? Skin = null)
+        bool GetsSource = false, ProteusRefit.Status Proteus = ProteusRefit.Status.Ready, bool FitOutdated = false, SkinFit.Plan? Skin = null, bool FitShowsSkin = false)
     {
         public bool CanFit => Bodies is not null || Skin is not null;
     }
@@ -46,6 +47,12 @@ internal sealed partial class SorchaWindow
     // shoe that reaches no legs, a reading Proteus could not settle), while the rest are fitted; Kept: why each accessory
     // stays as made (jewellery, which does not lie on the skin).
     private sealed record BodyFitOutcome(string ModName, string? PackPath, int Models, string[] Refits, string[] Skipped, string[] Kept);
+
+    // No garment could be refitted. Message is for the status line; Notes says why for each garment, for a report.
+    private sealed class BodyFitRefusedException(string message, string[] notes) : Exception(message)
+    {
+        public string[] Notes { get; } = notes;
+    }
 
     private sealed class BodyFitJob(ModChoice source, Task<BodyFitOutcome> work, CancellationTokenSource cancellation)
     {
@@ -61,11 +68,11 @@ internal sealed partial class SorchaWindow
     private readonly ProteusRefit proteusRefit;
     private BodyFitJob? bodyFit;
     // The plan for the selected mod, made again only when the mod, its options, the stack, the library, the character's
-    // body mod, Proteus's availability or the skin fits' read changes, since the card asks every frame and a plan reads
-    // Penumbra settings.
-    private (string Directory, object Groups, object Layers, object Mods, string Body, ProteusRefit.Status Proteus, int Skins, bool ConvertsSkin)? bodyFitPlannedFor;
+    // body mod, Proteus's availability, the skin fits' read, the mod's site page or the player's pick (Page and Picked,
+    // SorchaWindow.BodyFitMadeFor.cs) changes, since the card asks every frame and a plan reads Penumbra settings.
+    private (string Directory, object Groups, object Layers, object Mods, string Body, ProteusRefit.Status Proteus, int Skins, bool ConvertsSkin, string Page, string Picked)? bodyFitPlannedFor;
     private BodyFitPlan? bodyFitPlan;
-    // Mod descriptions the plan read (BodyFit.SourceBody's last resort), by mod directory: read from disk once a session.
+    // Mod descriptions the plan read (BodyFit.MadeFor), by mod directory: read from disk once a session.
     private readonly Dictionary<string, string> bodyFitDescriptions = new(StringComparer.OrdinalIgnoreCase);
 
     private BodyFitPlan? BodyFitPlanFor(ModChoice mod)
@@ -73,18 +80,20 @@ internal sealed partial class SorchaWindow
         var body = CharacterBodyMod;
         var proteus = proteusRefit.Check(pluginInterface.UiBuilder.FrameCount);
         var convertsSkin = (mod.Categories & ModCategory.Tattoos) != 0 && proteusRefit.ConvertsSkinTextures;
-        (string, object, object, object, string, ProteusRefit.Status, int, bool) key
-            = (mod.Directory, modOptionGroups, preview.ActiveLayers, preview.Mods, body, proteus, skinFitNeedsVersion, convertsSkin);
+        var (page, picked) = (FitPage(mod), settings.MadeFor(mod.Directory));
+        (string, object, object, object, string, ProteusRefit.Status, int, bool, string, string) key
+            = (mod.Directory, modOptionGroups, preview.ActiveLayers, preview.Mods, body, proteus, skinFitNeedsVersion, convertsSkin, page, picked);
         if (bodyFitPlannedFor == key)
             return bodyFitPlan;
         bodyFitPlannedFor = key;
-        return bodyFitPlan = PlanBodyFit(mod, body, proteus, convertsSkin);
+        return bodyFitPlan = PlanBodyFit(mod, body, proteus, convertsSkin, page, picked);
     }
 
-    // Null when the mod is not a clothing layer of the stack made for one other body mod, or it has an option named for
-    // the character's; a Tattoos layer is planned as a skin fit (SorchaWindow.SkinFit.cs).
-    private BodyFitPlan? PlanBodyFit(ModChoice mod, string body, ProteusRefit.Status proteus, bool convertsSkin)
+    // Null when the mod is not a clothing layer of the stack made for one other body mod, or it has a version for the
+    // character's (HasOwnVersion); a Tattoos layer is planned as a skin fit (SorchaWindow.SkinFit.cs). Sets bodyFitPicks.
+    private BodyFitPlan? PlanBodyFit(ModChoice mod, string body, ProteusRefit.Status proteus, bool convertsSkin, string page, string picked)
     {
+        bodyFitPicks = [];
         var layers = preview.ActiveLayers;
         var at = -1;
         for (var index = 0; index < layers.Count && at < 0; index++)
@@ -96,12 +105,15 @@ internal sealed partial class SorchaWindow
             return null;
         if ((mod.Categories & ClothingParts) == 0)
             return (mod.Categories & ModCategory.Tattoos) != 0 ? PlanSkinFit(mod, layers, at, proteus, convertsSkin) : null;
-        if (body.Length == 0 || BodyFit.HasVersion(modOptionGroups.SelectMany(group => group.Options), body))
+        if (body.Length == 0 || HasOwnVersion(body))
             return null;
         var layer = layers[at];
         var description = ModDescription(mod.Directory);
         var chosen = BodyFit.DecidingOptions(ActorOptions(mod, layer), mod.Name, description);
-        var sourceBody = BodyFit.SourceBody(mod.Name, chosen, body, description);
+        var madeFor = BodyFit.MadeFor(mod.Name, chosen, description, page);
+        if (BodyFit.IsUnsettled(madeFor, body))
+            bodyFitPicks = BodyMods.OthersFor(body);
+        var sourceBody = BodyFit.SourceBody(madeFor, body, picked);
         if (sourceBody.Length == 0)
             return null;
         var from = BodyFit.From(chosen, sourceBody);
@@ -121,8 +133,13 @@ internal sealed partial class SorchaWindow
             return new(body, sourceBody, from, null, fit, "Penumbra did not say where the body mods are");
         var targetChosen = ActorOptions(target, layers.FirstOrDefault(candidate => IsSelectedMod(candidate.ModDirectory, target.Directory)));
         return new(body, sourceBody, from, new(sourceFolder, targetFolder, targetChosen), fit,
-            FitOutdated: fit is not null && FindInstalled(fit.ModDirectory) is { } shown && IsOutdatedFit(shown));
+            FitOutdated: fit is not null && FindInstalled(fit.ModDirectory) is { } shown && IsOutdatedFit(shown),
+            FitShowsSkin: fit is not null && FitShowsSkin(fit.ModDirectory));
     }
+
+    // Whether the open mod names the body mod in one of its options or option groups.
+    private bool HasOwnVersion(string body)
+        => BodyFit.HasVersion(modOptionGroups.SelectMany(group => group.Options.Prepend(group.Name)), body);
 
     private string ModDescription(string directory)
     {
@@ -148,17 +165,15 @@ internal sealed partial class SorchaWindow
     }
 
     // The installed Body mod named for the body mod (a BodyMods label), the shortest name first since add-ons name their
-    // body too; onlyWorn keeps only one that is on for the actor, as DetectBodyMod reads it.
+    // body too, and only one that replaces the body itself, since a skin named for it has no size to fit; onlyWorn keeps
+    // only one that is on for the actor, as CurrentBody reads it.
     private ModChoice? InstalledBodyMod(string label, bool onlyWorn)
     {
         var body = BodyMods.All.First(candidate => candidate.Label == label);
-        var layers = preview.ActiveLayers;
         return preview.Mods
-            .Where(mod => (mod.Categories & ModCategory.Body) != 0 && body.Name.IsMatch(mod.Name))
+            .Where(mod => IsBodyMod(mod) && body.Name.IsMatch(mod.Name) && preview.ReplacesBody(mod))
             .OrderBy(mod => mod.Name.Length)
-            .FirstOrDefault(mod => !onlyWorn || (layers.FirstOrDefault(layer => IsSelectedMod(layer.ModDirectory, mod.Directory)) is { } layer
-                ? layer.Enabled
-                : preview.IsEnabledFor(brio.Actor, mod.Directory)));
+            .FirstOrDefault(mod => !onlyWorn || IsOnForActor(mod));
     }
 
     // Deferred to Update, like every action that changes the stack. A fit that cannot start is switched off for the
@@ -184,8 +199,9 @@ internal sealed partial class SorchaWindow
             garments = [.. garments.Where(garment => !BodyFit.IsAccessory(garment.Slot))];
         if (garments.Length == 0)
         {
-            DeclineBodyFit(mod.Directory);
-            SetAction($"Your character shows no model of {mod.Name} to fit.", false);
+            var reason = $"Your character shows no model of {mod.Name} to fit.";
+            DeclineBodyFit(mod.Directory, [reason]);
+            SetAction(reason, false);
             Trace("fit.start", false, "The actor draws no gear model from the mod.");
             return;
         }
@@ -195,7 +211,8 @@ internal sealed partial class SorchaWindow
         var folder = Path.Combine(pluginInterface.GetPluginConfigDirectory(), BodyFitFolder);
         var cancellation = new CancellationTokenSource();
         var modFolder = preview.FolderOf(mod.Directory);
-        var work = Task.Run(() => RefitAsync(mod.Name, modFolder, plan, bodies, garments, installed, stamp, folder, cancellation.Token), cancellation.Token);
+        var work = Task.Run(() => RefitAsync(mod.Name, modFolder, plan, bodies, garments, installed, stamp,
+            ProteusRefit.ReadsEndsByOutfit(version), folder, cancellation.Token), cancellation.Token);
         bodyFit = new BodyFitJob(mod, work, cancellation);
         Trace("fit.start", true, $"Refitting {garments.Length} model(s) made on {plan.SourceBody} onto {plan.Body}.");
     }
@@ -203,9 +220,10 @@ internal sealed partial class SorchaWindow
     // Off the framework thread: each garment's size (and a top's or an accessory's legs size), the bare body's first (BareBodyFiles, its
     // meta.json read here), then one refit after another, then the pack. The size the mod names for its source body goes
     // along as a hint (BodyFit.SizeHint), its description read here too.
-    // installed leaves out the outdated fits this one replaces; stamp is the fit's mod version (BodyFit.Stamp).
+    // installed leaves out the outdated fits this one replaces; stamp is the fit's mod version (BodyFit.Stamp); endsByOutfit
+    // sends the outfit's legs with a shoe and its top with a glove.
     private async Task<BodyFitOutcome> RefitAsync(string modName, string? modFolder, BodyFitPlan plan, BodyFitBodies bodies, BodyFit.Garment[] garments,
-        IReadOnlySet<string> installed, string stamp, string folder, CancellationToken cancellation)
+        IReadOnlySet<string> installed, string stamp, bool endsByOutfit, string folder, CancellationToken cancellation)
     {
         var sized = new List<(BodyFit.Garment Garment, BodyFit.Size Size, BodyFit.Size? Legs)>();
         var bare = BareBodyFiles.Read(bodies.TargetFolder, bodies.TargetChosen);
@@ -232,8 +250,9 @@ internal sealed partial class SorchaWindow
         foreach (var (garment, size, hips) in sized)
         {
             cancellation.ThrowIfCancellationRequested();
+            var byOutfit = endsByOutfit || !BodyFit.IsEnd(garment.Slot);
             var (job, message) = proteusRefit.Start(BodyFit.Request(garment, bodies.SourceFolder, bodies.TargetFolder, size.Rel, bodies.TargetChosen,
-                hips?.Rel, BodyFit.OutfitLegs(garments, garment), hint, BodyFit.OutfitTop(garments, garment)));
+                hips?.Rel, byOutfit ? BodyFit.OutfitLegs(garments, garment) : null, hint, byOutfit ? BodyFit.OutfitTop(garments, garment) : null));
             if (job == 0)
             {
                 refusal = message;
@@ -270,17 +289,18 @@ internal sealed partial class SorchaWindow
                 {
                     proteusRefit.Cancel(job);
                     refusal = $"{ProteusRefit.Name} took too long.";
+                    (BodyFit.IsAccessory(garment.Slot) ? kept : skipped).Add($"{garment.Slot}: {refusal}");
                     break;
                 }
             }
         }
         if (models.Count == 0)
-            throw new InvalidDataException($"{ProteusRefit.Name} could not fit it: {refusal}");
+            throw new BodyFitRefusedException($"{ProteusRefit.Name} could not fit it: {refusal}", [.. skipped, .. kept]);
 
         DeleteOldFitPacks(folder);
         var pack = Path.Combine(folder, $"{Guid.NewGuid():N}.pmp");
         BodyFit.WritePack(pack, name, $"Made by Sorcha with Proteus from {modName} ({plan.From}) for {plan.Body}, for your own use. "
-            + "Its author's permissions and the Proteus Licence's content rules apply; do not share it.", stamp, models);
+            + "Its author's permissions and the Proteus Licence's content rules apply; do not share it.", stamp, [.. refits, .. skipped, .. kept], models);
         return new(name, pack, models.Count, [.. refits], [.. skipped], [.. kept]);
     }
 
@@ -335,9 +355,9 @@ internal sealed partial class SorchaWindow
         if (!current.Work.IsCompletedSuccessfully)
         {
             var error = current.Work.Exception?.GetBaseException();
-            FailBodyFit(error is InvalidDataException ? error.Message
+            FailBodyFit(error is InvalidDataException or BodyFitRefusedException ? error.Message
                 : error is IOException or UnauthorizedAccessException ? "Sorcha could not save the fit. Check that your disk has free space."
-                : $"{current.Source.Name} could not be fitted.", error?.GetType().Name ?? "Canceled");
+                : $"{current.Source.Name} could not be fitted.", error?.GetType().Name ?? "Canceled", (error as BodyFitRefusedException)?.Notes);
             return;
         }
         var outcome = current.Work.Result;
@@ -439,14 +459,15 @@ internal sealed partial class SorchaWindow
         Trace("fit.cancel", true, current.Installing is null ? "Stopped waiting for the refit." : "Stopped waiting for Penumbra to install the fit.");
     }
 
-    // A failed fit is switched off for the session (DeclineBodyFit), so it is not tried again on its own.
-    private void FailBodyFit(string message, string reason)
+    // A failed fit is switched off for the session (DeclineBodyFit), so it is not tried again on its own. notes: why each
+    // garment was refused, when that is what failed it.
+    private void FailBodyFit(string message, string reason, string[]? notes = null)
     {
         var current = bodyFit;
         bodyFit = null;
         current?.Cancellation.Cancel();
         if (current is not null)
-            DeclineBodyFit(current.Source.Directory);
+            DeclineBodyFit(current.Source.Directory, notes ?? [message]);
         SetAction(message, false);
         Trace("fit.fail", false, $"{reason}.");
     }

@@ -39,36 +39,15 @@ internal sealed partial class SorchaWindow
     // The filter icon's tooltip, made again only when a filter or the order changes.
     private (string Body, string BodyMod, string Race, string Sort, bool WithBodyMod)? onlineFiltersSummaryFor;
     private string onlineFiltersSummary = string.Empty;
-    // The body mod the character uses (a BodyMods label, empty when unknown): a bundle's version named for it is the one a
-    // click installs (BodyMods.FittingVersion) and its row says it fits, and Fit to my body fits onto it. It is detected
-    // here rather than by the Online tab's filter, since an installed mod's card can open without that tab ever showing,
-    // and from the actor's gender rather than the filter's, which the player may set to any.
-    private string CharacterBodyMod
-    {
-        get
-        {
-            var gender = glamourer.Identity is { } identity ? OnlineCatalog.BodyFor(identity.Gender) : string.Empty;
-            var mods = preview.Mods;
-            var layers = preview.ActiveLayers;
-            var from = ((object?)mods, (object?)layers, gender);
-            if (characterBodyMod is null || from != bodyModDetectedFrom)
-            {
-                bodyModDetectedFrom = from;
-                characterBodyMod = DetectBodyMod(mods, layers, gender);
-            }
-            return characterBodyMod;
-        }
-    }
-    // Null until detected in this session (Open clears it, as the actor changes).
-    private string? characterBodyMod;
 
     // The index of the downloaded bundle's version a click installs for the character's body mod, else -1.
     private int FittingVersion(OnlineEntry entry)
         => BodyMods.FittingVersion([.. entry.Package.Variants.Select(variant => variant.Label)], CharacterBodyMod);
-    // What the last detection read, so Penumbra is asked again only when the mods, layers or gender change.
-    private (object? Mods, object? Layers, string Gender) bodyModDetectedFrom;
     // The OnlineMod.Key of the selected online card; empty when none is selected.
     private string selectedOnlineKey = string.Empty;
+    // OnlineEntryByKey's last answer and the frame it is for.
+    private OnlineEntry? foundEntry;
+    private ulong foundEntryFrame;
     // SlotText by OnlineMod.Key.
     private readonly Dictionary<string, string> onlineSlotTexts = new(StringComparer.Ordinal);
 
@@ -201,19 +180,6 @@ internal sealed partial class SorchaWindow
         return changed;
     }
 
-    // The body mod the character uses: an installed Body mod whose name BodyMods recognizes and that is on for the actor,
-    // through a studio or worn layer, else in its own Penumbra collection (body mods usually stay on there).
-    private string DetectBodyMod(IReadOnlyList<ModChoice> mods, IReadOnlyList<RecipeLayer> layers, string gender)
-    {
-        var names = mods
-            .Where(mod => (mod.Categories & ModCategory.Body) != 0 && BodyMods.IsBodyModName(mod.Name))
-            .Where(mod => layers.FirstOrDefault(layer => layer.ModDirectory.Equals(mod.Directory, StringComparison.OrdinalIgnoreCase)) is { } layer
-                ? layer.Enabled
-                : preview.IsEnabledFor(brio.Actor, mod.Directory))
-            .Select(mod => mod.Name);
-        return BodyMods.Detect(names, gender);
-    }
-
     // The listed mods of one site tab for the current part that pass the search and filters: Glamour Dresser's (as their
     // link reads left them, without those an earlier session found holding no file), else every other listing's. XIV Mod
     // Archive's search applies the body mod filter itself. The part list calls this only when its view or the listings
@@ -233,10 +199,17 @@ internal sealed partial class SorchaWindow
 
     // The online card of this key: as a Glamour Dresser link read left it, in a listing, or on an XIV Mod Archive page
     // read this session. The couple test's card is in no list, but its details show while the test holds its pose
-    // (SorchaWindow.CoupleTest.cs).
+    // (SorchaWindow.CoupleTest.cs). The stage and the details panel ask for the open card several times a frame and the
+    // lists hold thousands of mods, so it is looked up once a frame.
     private OnlineEntry? OnlineEntryByKey(string key)
-        => glamourDresser.Chosen.GetValueOrDefault(key) ?? online.Entries.FirstOrDefault(entry => entry.Mod.Key == key) ?? xmaSearch.Find(key)
+    {
+        var frame = pluginInterface.UiBuilder.FrameCount;
+        if (foundEntryFrame == frame && foundEntry?.Mod.Key == key)
+            return foundEntry;
+        foundEntryFrame = frame;
+        return foundEntry = glamourDresser.Chosen.GetValueOrDefault(key) ?? online.Entries.FirstOrDefault(entry => entry.Mod.Key == key) ?? xmaSearch.Find(key)
             ?? (coupleTestEntry?.Mod.Key == key ? coupleTestEntry : null);
+    }
 
     private OnlineState StateOf(OnlineEntry entry)
     {

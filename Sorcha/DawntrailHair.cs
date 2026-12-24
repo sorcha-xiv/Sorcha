@@ -172,6 +172,15 @@ internal static class DawntrailHair
         return (normal, mask);
     }
 
+    // The index of the material's normal map among its textures, or null when it has none.
+    public static int? NormalIndex(Material material)
+    {
+        for (var offset = 0; offset + 12 <= material.Samplers.Length; offset += 12)
+            if (BinaryPrimitives.ReadUInt32LittleEndian(material.Samplers.AsSpan(offset)) == NormalSampler)
+                return material.Samplers[offset + 8];
+        return null;
+    }
+
     // The Dawntrail version of an old hair material, with sample's constants (SampleMaterial's bytes), or null when
     // either file is not what it should be.
     public static byte[]? Update(byte[] old, byte[] sample)

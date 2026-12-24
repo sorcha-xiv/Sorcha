@@ -11,8 +11,8 @@ namespace Sorcha;
 // for a single-choice group, a bit mask for the others), so the details panel shows the real option instead of
 // "default". PoseLoops are the idle pose loops it replaces or swaps in any option (EmoteMotions.Poses), as game paths.
 // Materials are the gear material sets whose materials it replaces, as MaterialKey gives them ("e0194_dwn/4").
-// Layout is where its animation (.pap) and timeline (.tmb) files sit, by default and per option (AnimationLayout), from
-// which the studio's partner gets its files (PenumbraPreview.Partner.cs). GearModels and GearMaterials are the gear .mdl
+// Layout is where its animation (.pap) and timeline (.tmb) files sit, else its effects, by default and per option
+// (AnimationLayout), from which the studio's partner gets its files (PenumbraPreview.Partner.cs). GearModels and GearMaterials are the gear .mdl
 // and .mtrl game paths it replaces, from which ModRequirements finds a model-only mod and the mods holding its
 // materials. Originals are the Heliosphere mods its description links to, apart from its own page (Website), which is
 // where a model-only mod names the mod it needs. ChestFlags are the chest pieces' game flags it sets (Eqp manipulations of

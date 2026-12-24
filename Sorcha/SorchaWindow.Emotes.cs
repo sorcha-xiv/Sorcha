@@ -3,7 +3,7 @@ using static Sorcha.StudioTheme;
 
 namespace Sorcha;
 
-// Emote mods in the studio: previewing a mod that replaces an emote or an idle pose plays it on the character once its
+// Emote mods in the studio: previewing a mod that replaces an emote, its effect or an idle pose plays it once its
 // redraw is done (PreviewMod; ReplacedPose or EmoteMotions.For picks it, BrioPreview.Emotes.cs
 // plays it), and the details panel's Play again plays it from the start. The studio goes back to its idle when the mod
 // comes off or the player leaves Emotes, so other parts are judged on a still character. A frozen GPose pose the studio

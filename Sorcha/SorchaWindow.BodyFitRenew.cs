@@ -12,6 +12,8 @@ internal sealed partial class SorchaWindow
 {
     // Each fit's mod version by mod directory, read from its meta.json once; forgotten when the fit is deleted.
     private readonly Dictionary<string, string> fitStamps = new(StringComparer.OrdinalIgnoreCase);
+    // Whether each fit shows more skin than its original (FitReport.ShowsMoreSkin), read and forgotten the same way.
+    private readonly Dictionary<string, bool> fitsShowingSkin = new(StringComparer.OrdinalIgnoreCase);
 
     private bool IsOutdatedFit(ModChoice fit)
     {
@@ -25,6 +27,13 @@ internal sealed partial class SorchaWindow
         }
         // A skin fit is no refit, so no Proteus makes it outdated (SkinFit.Stamp).
         return stamp != SkinFit.Stamp && BodyFit.MadeByOlderProteus(stamp, current);
+    }
+
+    private bool FitShowsSkin(string directory)
+    {
+        if (!fitsShowingSkin.TryGetValue(directory, out var shows) && preview.FolderOf(directory) is { } folder)
+            shows = fitsShowingSkin[directory] = SlowStep.Measure(log, "studio.fit-notes", () => FitReport.ShowsMoreSkin(FitReport.ReadNotes(folder)));
+        return shows;
     }
 
     // The names of the source's installed fits an older Proteus made, which a fit replaces rather than reuses.
@@ -46,6 +55,7 @@ internal sealed partial class SorchaWindow
         if (TryoutRemovalBlocker(fit) is not null || IsPreviewed(fit) && !RemoveMod(fit.Directory) || !preview.RemoveFromLibrary(fit))
             return false;
         fitStamps.Remove(fit.Directory);
+        fitsShowingSkin.Remove(fit.Directory);
         preview.OweRedrawForReplacedMod(fit.Directory);
         // Penumbra raised its deletion during the call: the ledger forgets the directory now, before the new fit arrives
         // under it and is recorded.

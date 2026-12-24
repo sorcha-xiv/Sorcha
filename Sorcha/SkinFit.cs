@@ -230,13 +230,13 @@ internal static class SkinFit
 
     // The fit mod: the material at the character's material path and the carried textures at theirs (TexturePath).
     public static void WritePack(string packPath, string modName, string description, string materialGamePath, byte[] material,
-        IReadOnlyList<(string GamePath, string File)> textures)
+        IReadOnlyList<(string GamePath, string File)> textures, IReadOnlyList<string> notes)
     {
         if (Layout(materialGamePath) is null || material.Length is 0 or > MaxMaterialBytes
             || textures.Any(texture => !texture.GamePath.StartsWith(TextureFolder, StringComparison.Ordinal) || !TattooBuilder.IsTexturePath(texture.GamePath))
             || textures.DistinctBy(texture => texture.GamePath, StringComparer.Ordinal).Count() != textures.Count)
             throw new InvalidDataException("The fitted skin could not be saved as a mod.");
-        BodyFit.WriteFiles(packPath, modName, description, Stamp,
+        BodyFit.WriteFiles(packPath, modName, description, Stamp, notes,
         [
             (materialGamePath.ToLowerInvariant(), "materials/0.mtrl", stream => stream.Write(material)),
             .. textures.Select((texture, index) => (texture.GamePath, $"textures/{index}.tex", (Action<Stream>)(stream =>

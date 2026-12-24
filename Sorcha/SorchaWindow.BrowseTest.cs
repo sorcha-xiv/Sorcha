@@ -4,8 +4,8 @@ using Newtonsoft.Json.Linq;
 namespace Sorcha;
 
 // /sorcha test browse: opens the studio and visits every section and part the way the navigation buttons do, on its
-// Installed tab (tests never search XIV Mod Archive, so its tab would draw no cards), then Saved looks, twice: the
-// first pass pays one-time costs (first draw of each panel, first thumbnail loads), the second shows what every later
+// Installed tab (tests never search XIV Mod Archive, so its tab would draw no cards), then Current look and
+// Saved looks, twice: the first pass pays one-time costs (first draw of each panel, first thumbnail loads), the second shows what every later
 // visit costs. It times every frame Sorcha draws on the way. A stop whose slowest frame passes SlowDrawMilliseconds is
 // traced; one that passes DroppedFrameMilliseconds fails the test. Every stop also checks the outfit
 // (SorchaWindow.BareBody.cs): hidden on Body, Tattoos and Piercings unless the player shows it, worn
@@ -204,6 +204,7 @@ internal sealed partial class SorchaWindow
                 browseStops.Add((name, () => SelectBrowseStop(sectionIndex, categoryIndex)));
             }
         }
+        browseStops.Add(("Current look", OpenCurrentLook));
         browseStops.Add(("Saved looks", SelectLooksStop));
         browseStops.AddRange(browseStops.Select(stop => (stop.Name + " again", stop.Select)).ToArray());
     }

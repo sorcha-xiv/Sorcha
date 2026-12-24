@@ -10,7 +10,7 @@ namespace Sorcha;
 // /sorcha test clothes reads the same PreviewProblemOf and presses the same fix.
 internal sealed partial class SorchaWindow
 {
-    private (string Directory, object? Files, ulong Head, ulong Chest, ulong Hands, ulong Legs, int Slots, bool? Hat, PreviewProblem? Problem)? previewProblem;
+    private (string Directory, object? Files, ulong Head, ulong Chest, ulong Hands, ulong Legs, int Slots, bool? Hat, bool Pierced, PreviewProblem? Problem)? previewProblem;
 
     private void DrawPreviewProblem(ModChoice mod)
     {
@@ -73,9 +73,10 @@ internal sealed partial class SorchaWindow
         var hands = glamourer.WornItem(ApiEquipSlot.Hands);
         var legs = glamourer.WornItem(ApiEquipSlot.Legs);
         var hat = glamourer.HeadgearShown;
+        var pierced = coveredPieces.HidesPiecesOf(preview.FolderOf(mod.Directory));
         if (previewProblem is { } cached && cached.Directory == mod.Directory && ReferenceEquals(cached.Files, visible)
             && cached.Head == (head?.Id ?? 0) && cached.Chest == (chest?.Id ?? 0) && cached.Hands == (hands?.Id ?? 0)
-            && cached.Legs == (legs?.Id ?? 0) && cached.Slots == selectedEquipment.Count && cached.Hat == hat)
+            && cached.Legs == (legs?.Id ?? 0) && cached.Slots == selectedEquipment.Count && cached.Hat == hat && cached.Pierced == pierced)
             return cached.Problem;
 
         // A hidden hat covers nothing.
@@ -94,8 +95,8 @@ internal sealed partial class SorchaWindow
         var problem = PreviewCheck.Of(new PreviewFacts(files, requirement is { NeedsBase: true, Met: false }, gear,
             covers, hat == false, glamourer.IsMale, glamourer.Race, preview.GearModelsOf(mod), preview.ChangesGearMaterials(mod),
             preview.ChangesOnlyTextures(mod), preview.MeasuredGamePaths, higher, Companion: mod.Companions.Length > 0,
-            Emote: (mod.Categories & ModCategory.Emotes) != 0));
-        previewProblem = (mod.Directory, visible, head?.Id ?? 0, chest?.Id ?? 0, hands?.Id ?? 0, legs?.Id ?? 0, selectedEquipment.Count, hat, problem);
+            Emote: (mod.Categories & ModCategory.Emotes) != 0, PiercingCovered: pierced));
+        previewProblem = (mod.Directory, visible, head?.Id ?? 0, chest?.Id ?? 0, hands?.Id ?? 0, legs?.Id ?? 0, selectedEquipment.Count, hat, pierced, problem);
         return problem;
     }
 }

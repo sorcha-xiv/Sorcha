@@ -1,6 +1,6 @@
 namespace Sorcha;
 
-// Current appearance's rows grouped under the part each layer's mod belongs to, so emotes do not mix with clothes.
+// The Current look page's rows grouped under the part each layer's mod belongs to, so emotes do not mix with clothes.
 // Groups follow the navigation's section order; inside a group the rows keep the stack's order, top first, so Penumbra's
 // priority still reads from the top. Mods that replace the same files are nearly always in one part, and a row's
 // "Wins over" tooltip still names a winner in another part.

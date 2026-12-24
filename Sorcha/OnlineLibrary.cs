@@ -533,6 +533,10 @@ internal sealed class OnlineLibrary
         return $"{modId}-{hash}{Path.GetExtension(new Uri(url).AbsolutePath).ToLowerInvariant()}";
     }
 
+    // The mod id in a picture's file name: PictureName's, or one without the address ("7.jpg", "7-2.jpg").
+    internal static string PictureOwner(string fileName)
+        => System.Text.RegularExpressions.Regex.Replace(Path.GetFileNameWithoutExtension(fileName), "-(?:[0-9a-f]{8}|[0-9]{1,2})$", string.Empty);
+
 #if DEBUG
     public static void SelfCheck()
     {
@@ -544,6 +548,8 @@ internal sealed class OnlineLibrary
             || card == PictureName("7", "https://static.xivmodarchive.com/mod-thumbnails/b.jpg")
             || card == PictureName("8", "https://static.xivmodarchive.com/mod-thumbnails/a.JPG"))
             throw new InvalidOperationException("Site picture names must follow the mod and its address.");
+        if (PictureOwner(card) != "7" || PictureOwner("7.jpg") != "7" || PictureOwner("7-2.png") != "7" || PictureOwner("90028-77b38ba2.jpg") != "90028")
+            throw new InvalidOperationException("A site picture's name must give back its mod.");
     }
 #endif
 

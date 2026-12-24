@@ -28,6 +28,7 @@ internal sealed partial class SorchaWindow
     {
         while (preview.TakeMovedDirectory(out var from, out var to))
         {
+            settings.MoveMod(from, to);
             if (!(to is null ? tryoutLedger.Forget(from) : tryoutLedger.Rename(from, to)))
                 log.Warning("Sorcha could not update its record of installed tryouts: {Problem}", tryoutLedger.Problem);
         }

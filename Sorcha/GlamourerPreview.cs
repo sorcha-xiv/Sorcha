@@ -652,6 +652,7 @@ internal sealed partial class GlamourerPreview
             || AllowsValue(choices, 1))
             throw new InvalidOperationException("Glamourer self-check failed.");
         CheckLookGear();
+        CheckPartnerGear();
         CheckDyes();
         CheckClan();
         CheckCreatorDefaults();

@@ -9,9 +9,9 @@ using static Sorcha.StudioTheme;
 
 namespace Sorcha;
 
-// Installed-mod cards and the shared card grid, option groups, affected gear, and layer moves. The part list
+// Installed-mod cards and the shared card grid, option groups and affected gear. The part list
 // (SorchaWindow.PartList.cs) shows these cards on its Installed tab and online ones on its XIV Mod Archive tab;
-// Current appearance (SorchaWindow.CurrentLook.cs) draws the layer stack.
+// Current look (SorchaWindow.CurrentLook.cs) draws the layer stack.
 internal sealed partial class SorchaWindow
 {
     // The selected mod's affected items, gear and options; changing gear or options previews it again. Installed and
@@ -211,11 +211,13 @@ internal sealed partial class SorchaWindow
         var name = layers.FirstOrDefault(layer => IsSelectedMod(layer.ModDirectory, directory))?.ModName;
         var left = layers.Where(layer => !IsSelectedMod(layer.ModDirectory, directory)
             && (name is null || BodyFit.FittedTo(layer.ModName, name) is null)).ToArray();
+        RememberWornSwitch(directory);
+        var held = HeldBy(left);
         return RunPreview(() =>
         {
             var removed = preview.ApplyLayers(left, brio.Actor, "Mod removed from this preview.");
             status = preview.Status;
-            if (removed && !PutBackSwitch(directory))
+            if (removed && !PutBackSwitch(directory, held))
             {
                 status = glamourer.Status;
                 return false;
@@ -487,8 +489,8 @@ internal sealed partial class SorchaWindow
         LayerConflict[] conflicts = [new(0, 1, ["Body"])];
         var files = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["TOP"] = 4, ["low"] = 0, ["other"] = 0 };
         if (HiddenLayerNote(0, layers, conflicts, files) is not null ||
-            HiddenLayerNote(1, layers, conflicts, files) != "Hidden by Top: none of its files are on screen." ||
-            HiddenLayerNote(2, layers, conflicts, files) != "None of its files are on screen right now." ||
+            HiddenLayerNote(1, layers, conflicts, files) != "Hidden by Top" ||
+            HiddenLayerNote(2, layers, conflicts, files) != "Not on screen right now" ||
             HiddenLayerNote(1, layers, conflicts, null) is not null ||
             HiddenLayerNote(1, layers, conflicts, new Dictionary<string, int>()) is not null)
         {
@@ -515,7 +517,7 @@ internal sealed partial class SorchaWindow
     }
 
     private bool MatchesCategory(ModChoice mod)
-        => selectedSection >= 0 && (mod.Categories & CurrentCategory.Category) != 0;
+        => OnPart && (mod.Categories & CurrentCategory.Category) != 0;
 
     private void SelectMod(ModChoice mod)
     {
@@ -749,8 +751,8 @@ internal sealed partial class SorchaWindow
             return null;
         var coveredBy = conflicts.Where(conflict => conflict.Loser == index).Select(conflict => layers[conflict.Winner].ModName).ToArray();
         return coveredBy.Length > 0
-            ? $"Hidden by {Summarize(coveredBy)}: none of its files are on screen."
-            : "None of its files are on screen right now.";
+            ? $"Hidden by {Summarize(coveredBy)}"
+            : "Not on screen right now";
     }
 
     // An installed card's hover text, made once per item list: cards are drawn every frame, the text shows on hover only.

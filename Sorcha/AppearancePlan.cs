@@ -7,7 +7,7 @@ namespace Sorcha;
 internal sealed record LayerConflict(int Winner, int Loser, string[] SharedItems);
 
 // Pure planning rules for the mod layer stack. Index 0 is the top layer: PenumbraPreview.ApplyLayers gives
-// it priority int.MaxValue, and each layer below it one less, so the order alone decides every conflict.
+// it the highest priority (TopLayerPriority), and each layer below it one less, so the order alone decides every conflict.
 internal static class AppearancePlan
 {
     // The new layer on top. A hair mod takes off every other hair mod, except a recolor of it or the hair it recolors
@@ -80,6 +80,20 @@ internal static class AppearancePlan
     // off there: ApplyLayers turns these off on the actor until the studio ends.
     public static RecipeLayer[] TakenOff(IReadOnlyList<RecipeLayer> stack, IReadOnlyList<RecipeLayer> worn)
         => [.. worn.Where(layer => !stack.Any(shown => shown.ModDirectory.Equals(layer.ModDirectory, StringComparison.OrdinalIgnoreCase)))];
+
+    public static bool SameLayer(RecipeLayer left, RecipeLayer right)
+        => left.ModDirectory.Equals(right.ModDirectory, StringComparison.OrdinalIgnoreCase)
+            && left.Enabled == right.Enabled
+            && left.Options.Count == right.Options.Count
+            && left.Options.All(option => right.Options.TryGetValue(option.Key, out var values) && values.SequenceEqual(option.Value));
+
+    // Whether two stacks hold the same mods in the same order and at least one mod's options differ. False for equal
+    // stacks: applying one again asks for every layer to be set.
+    public static bool OnlyOptionsDiffer(IReadOnlyList<RecipeLayer> from, IReadOnlyList<RecipeLayer> to)
+        => from.Count == to.Count
+            && from.Zip(to).All(pair => pair.First.ModDirectory.Equals(pair.Second.ModDirectory, StringComparison.OrdinalIgnoreCase)
+                && pair.First.Enabled == pair.Second.Enabled)
+            && !from.Zip(to).All(pair => SameLayer(pair.First, pair.Second));
 
     // Every pair of layers that Penumbra reports changing a common item, top layer first. Shared items are an
     // indicator, not a file-level diff: the winner overrides only the files both mods actually replace.
@@ -186,6 +200,10 @@ internal static class AppearancePlan
         var layers = WithLayer(WithLayer([first], second, [], none), updated, [], none);
         if (layers.Length != 2 || layers[0] != updated || layers[1] != second || first.Options.Count != 0)
             throw new InvalidOperationException("Appearance layer planning failed.");
+        if (!OnlyOptionsDiffer([first, second], [updated, second]) || OnlyOptionsDiffer([first, second], [first, second])
+            || OnlyOptionsDiffer([first, second], [second, updated]) || OnlyOptionsDiffer([first, second], [updated])
+            || OnlyOptionsDiffer([first], [updated with { Enabled = false }]))
+            throw new InvalidOperationException("Only the same mods in the same order with other options may change in place.");
 
         ModChoice[] hairMods = [new("first", "First", ModCategory.Hair, [], [], 184, null, []), new("second", "Second", ModCategory.Hair, [], [], 140, null, [])];
         var tattoo = new RecipeLayer("tattoo", "Tattoo", true, []);

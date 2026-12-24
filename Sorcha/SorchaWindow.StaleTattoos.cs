@@ -3,8 +3,8 @@ namespace Sorcha;
 // Built tattoos whose skin changed are flagged, not rebuilt. A tattoo built from a loose texture (TattooBuilder) is the
 // skin of the click with the tattoo laid over it, so after a race or body change it shows the old skin, or nothing.
 // Once a change has settled (AdvanceVisibleFiles), each previewed layer that Sorcha built is checked against the body
-// skin textures on the actor (TattooBuilder.SkinChanged), and Current appearance marks a changed one with a warning
-// icon whose tooltip says to take it off and click its card again. An automatic rebuild would delete the old mod from
+// skin textures on the actor (TattooBuilder.SkinChanged), and Current look marks a changed one with a warning
+// line whose tooltip says to take it off and click its card again. An automatic rebuild would delete the old mod from
 // Penumbra (leaving saved looks that use it incomplete) and hold the one tryout slot about 10 s.
 internal sealed partial class SorchaWindow
 {

@@ -146,7 +146,7 @@ internal sealed partial class SorchaWindow
         var draw = ImGui.GetWindowDrawList();
         var padding = ImGui.GetStyle().FramePadding;
         draw.AddText(start + padding, ImGui.GetColorU32(ImGuiCol.Text), label);
-        // In a row-high square at the right, like a Current appearance header's chevron.
+        // In a row-high square at the right.
         DrawIconCentered(draw, FontAwesomeIcon.ChevronDown, start + new Vector2(width - height / 2f, height / 2f), ImGui.GetColorU32(Muted));
         PlacePickerPopup(start, width, height, maxHeight, scale);
     }

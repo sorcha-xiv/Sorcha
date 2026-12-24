@@ -16,6 +16,8 @@ namespace Sorcha;
 // /sorcha test idle runs the same steps for an idle mod: the package swaps standing pose 1's loop for pose 2's, which
 // Penumbra ties to no emote, so the studio must list it under Emotes from its "Animation" item and find the pose from
 // its files (SorchaWindow.Emotes.cs, ReplacedPose).
+// /sorcha test effect runs them for a mod that only changes /dote's effect: Penumbra names no emote for it either, so the
+// studio must find /dote from the game's animations (EmoteEffects).
 internal sealed partial class SorchaWindow
 {
     private enum AnimationTestStep
@@ -33,6 +35,9 @@ internal sealed partial class SorchaWindow
 
     private const string AnimationTestPrefix = "Sorcha animation test ";
     private const string AnimationTestSource = "/harvestdance";
+    private const string EffectTestSource = "/dote";
+    private const string EffectTestSourceFile = "vfx/emote_sp/nage_kiss/eff/nk_emosp04_t0p.avfx";
+    private const string EffectTestTargetFile = "vfx/emote_sp/bubble_emt/eff/em_bubble1_0c.avfx";
     // Dances whose loop the test mod plays in its place, the first one the character's race has.
     private static readonly string[] AnimationTestTargets = ["/stepdance", "/balldance", "/songbird", "/thavnairiandance"];
     // Long enough for the unmodded dance's loop to load after any intro.
@@ -41,9 +46,16 @@ internal sealed partial class SorchaWindow
     private static readonly TimeSpan AnimationTestWait = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan AnimationTestLimit = TimeSpan.FromSeconds(120);
 
+    // The test's variants; each one's traces are test.<name>.*, in lower case.
+    private enum AnimationTestKind
+    {
+        Animation,
+        Idle,
+        Effect,
+    }
+
     private AnimationTestStep animationTestStep;
-    // The idle variant (/sorcha test idle); its traces are test.idle.*.
-    private bool animationTestIdle;
+    private AnimationTestKind animationTestKind;
     private long animationTestStarted;
     private long animationTestWaitStarted;
     private ulong animationTestNextFrame;
@@ -58,26 +70,34 @@ internal sealed partial class SorchaWindow
     private nint animationTestActor;
     private bool animationTestSourceResolvedUnmodded;
 
-    private string AnimationTestTag => animationTestIdle ? "idle" : "animation";
+    private string AnimationTestTag => animationTestKind.ToString().ToLowerInvariant();
 
     // What the test mod replaces, as the player would name it.
-    private string AnimationTestLabel => animationTestIdle ? animationTestEmote?.Name ?? "standing pose" : AnimationTestSource;
-
-    public void StartAnimationTest() => StartAnimationTest(idle: false);
-
-    public void StartIdleTest() => StartAnimationTest(idle: true);
-
-    private void StartAnimationTest(bool idle)
+    private string AnimationTestLabel => animationTestKind switch
     {
-        if (!CanStartTest($"[Sorcha {(idle ? "idle" : "animation")}]", idle ? "idle" : "animation"))
+        AnimationTestKind.Idle => animationTestEmote?.Name ?? "standing pose",
+        AnimationTestKind.Effect => EffectTestSource,
+        _ => AnimationTestSource,
+    };
+
+    public void StartAnimationTest() => StartAnimationTest(AnimationTestKind.Animation);
+
+    public void StartIdleTest() => StartAnimationTest(AnimationTestKind.Idle);
+
+    public void StartEffectTest() => StartAnimationTest(AnimationTestKind.Effect);
+
+    private void StartAnimationTest(AnimationTestKind kind)
+    {
+        var tag = kind.ToString().ToLowerInvariant();
+        if (!CanStartTest($"[Sorcha {tag}]", tag))
             return;
-        animationTestIdle = idle;
+        animationTestKind = kind;
         animationTestName = AnimationTestPrefix + Guid.NewGuid().ToString("N")[..8];
         animationTestEmote = null;
         animationTestSourceResolvedUnmodded = false;
         animationTestResolves.Clear();
         AnimationTrace("start", true, "Opening the studio before installing a test mod.");
-        chatGui.Print($"[Sorcha {AnimationTestTag}] Installing a small test {(idle ? "idle" : "emote")} mod through Penumbra, then deleting it again.");
+        chatGui.Print($"[Sorcha {AnimationTestTag}] Installing a small test {(kind == AnimationTestKind.Idle ? "idle" : "emote")} mod through Penumbra, then deleting it again.");
         Open();
         animationTestStep = AnimationTestStep.WaitingForStudio;
         animationTestStarted = Stopwatch.GetTimestamp();
@@ -108,7 +128,7 @@ internal sealed partial class SorchaWindow
                 var actor = animationTestActor;
                 animationTestWatch = preview.WatchResolves((gameObject, gamePath, fullPath) =>
                 {
-                    if (gameObject == actor && gamePath.EndsWith(".pap", StringComparison.OrdinalIgnoreCase))
+                    if (gameObject == actor && (gamePath.EndsWith(".pap", StringComparison.OrdinalIgnoreCase) || gamePath.EndsWith(".avfx", StringComparison.OrdinalIgnoreCase)))
                         animationTestResolves.Enqueue((gamePath, fullPath));
                 });
                 if (!brio.PlayEmote(animationTestEmote!))
@@ -130,8 +150,8 @@ internal sealed partial class SorchaWindow
                     return;
                 }
                 AnimationTrace("unmodded", true, animationTestSourceResolvedUnmodded
-                    ? $"Played the unmodded {AnimationTestLabel}; Penumbra resolved its loop for the studio actor."
-                    : $"Played the unmodded {AnimationTestLabel}; Penumbra reported no load of its loop (already loaded before the test).");
+                    ? $"Played the unmodded {AnimationTestLabel}; Penumbra resolved its file for the studio actor."
+                    : $"Played the unmodded {AnimationTestLabel}; Penumbra reported no load of its file (already loaded before the test).");
                 brio.StopEmote();
                 if (!preview.InstallPackage(animationTestPackage!))
                 {
@@ -152,12 +172,12 @@ internal sealed partial class SorchaWindow
                 }
                 // An idle mod names no emote, so its pose is found only once previewed.
                 if (offered.Categories != ModCategory.Emotes
-                    || (animationTestIdle ? emotes.For(offered) is not null : emotes.For(offered)?.Id != animationTestEmote!.Id))
+                    || (animationTestKind == AnimationTestKind.Idle ? emotes.For(offered) is not null : emotes.For(offered)?.Id != animationTestEmote!.Id))
                 {
                     FailAnimationTest($"The test mod was listed under {ModCatalog.Label(offered.Categories)} with emote rows [{string.Join(", ", offered.EmoteIds)}], not as a {AnimationTestLabel} mod under Emotes.");
                     return;
                 }
-                AnimationTrace("arrived", true, animationTestIdle ? "Listed under Emotes, naming no emote." : $"Listed under Emotes as a {AnimationTestSource} mod.");
+                AnimationTrace("arrived", true, animationTestKind == AnimationTestKind.Idle ? "Listed under Emotes, naming no emote." : $"Listed under Emotes as a {AnimationTestLabel} mod.");
                 DrainAnimationResolves();
                 OpenModCard(offered);
                 if (!PreviewMod(offered) || CurrentCategory.Category != ModCategory.Emotes || !IsPreviewed(offered))
@@ -187,7 +207,7 @@ internal sealed partial class SorchaWindow
                     var loads = DrainAnimationResolves().Where(resolve => SamePath(resolve.GamePath, animationTestSourceFile)).ToList();
                     if (loads.Any(resolve => SamePath(resolve.FullPath, animationTestTargetFile)))
                     {
-                        AnimationTrace("swap", true, "Penumbra served the mod's animation for the loop, so the game did not keep its own copy.");
+                        AnimationTrace("swap", true, "Penumbra served the mod's file in place of the game's, so the game did not keep its own copy.");
                         RemoveMod(FindAnimationTestMod()!.Directory);
                         animationTestWaitStarted = Stopwatch.GetTimestamp();
                         animationTestStep = AnimationTestStep.WaitingForIdle;
@@ -195,12 +215,12 @@ internal sealed partial class SorchaWindow
                     }
                     if (loads.Count > 0)
                     {
-                        FailAnimationTest($"Penumbra resolved the {AnimationTestLabel} loop for the studio actor, but not to the mod's file.");
+                        FailAnimationTest($"Penumbra resolved the {AnimationTestLabel} file for the studio actor, but not to the mod's.");
                         return;
                     }
                     if (Stopwatch.GetElapsedTime(animationTestWaitStarted) < TimeSpan.FromSeconds(6))
                         return;
-                    FailAnimationTest($"The game played {AnimationTestLabel} without loading its loop again, so it kept the game's own animation (the cache case).");
+                    FailAnimationTest($"The game played {AnimationTestLabel} without loading its file again, so it kept the game's own (the cache case).");
                     return;
                 }
 
@@ -231,7 +251,7 @@ internal sealed partial class SorchaWindow
                 if (FindAnimationTestMod() is not null)
                     return;
                 DeleteAnimationTestPackage();
-                FinishAnimationTest(true, $"The test mod was listed under Emotes, its preview played {AnimationTestLabel} with the mod's animation, and taking it off brought back the idle; the mod was deleted again.");
+                FinishAnimationTest(true, $"The test mod was listed under Emotes, its preview played {AnimationTestLabel} with the mod's file, and taking it off brought back the idle; the mod was deleted again.");
                 break;
         }
     }
@@ -245,8 +265,15 @@ internal sealed partial class SorchaWindow
             problem = "The studio cannot play emotes on its actor (no human model, or a kept GPose pose).";
             return false;
         }
-        if (animationTestIdle)
+        if (animationTestKind == AnimationTestKind.Idle)
             return PrepareIdleTest(race, out problem);
+        if (animationTestKind == AnimationTestKind.Effect)
+        {
+            if (emotes.FindByCommand(EffectTestSource) is { } dote && preview.GameHas(EffectTestSourceFile) && preview.GameHas(EffectTestTargetFile))
+                return WriteAnimationTestPackage(dote, EffectTestSourceFile, EffectTestTargetFile, out problem);
+            problem = $"The game has no {EffectTestSource} or its effects moved.";
+            return false;
+        }
         if (emotes.FindByCommand(AnimationTestSource) is not { } source || emotes.LoopFile(source, race) is not { } sourceFile)
         {
             problem = $"The game has no {AnimationTestSource} loop for race code {race}.";

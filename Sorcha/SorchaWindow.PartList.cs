@@ -53,7 +53,7 @@ internal sealed partial class SorchaWindow
     private string siteSearch = string.Empty;
     private long partSearchEdited;
     // Set by a click on a section, part or list tab: the search takes the keyboard on its next draw, so the player can
-    // type at once. A part opened any other way (a card from Current appearance) leaves the keyboard alone.
+    // type at once. A part opened any other way (a row of Current look) leaves the keyboard alone.
     private bool focusPartSearch;
     // The shown tab's page.
     private int partPage;

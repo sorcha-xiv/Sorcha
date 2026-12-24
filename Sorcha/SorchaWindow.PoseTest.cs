@@ -17,6 +17,7 @@ internal sealed partial class SorchaWindow
         WaitingForStudio,
         WaitingAfterPreviews,
         WaitingForVisibleFiles,
+        WaitingAfterReorder,
         WaitingForExit,
         WaitingAfterExit,
         WaitingForMovingActor,
@@ -259,6 +260,35 @@ internal sealed partial class SorchaWindow
                 Trace("test.pose.files", true, poseTestTattooFits
                     ? $"The tattoo layer shows {counts[0]} files on the actor, the chin layer {counts[1]}; measured in {preview.VisibleFilesMilliseconds:0.0} ms."
                     : $"No installed tattoo fits this body, so the tattoo layer's files were not required; measured {counts[0]} and {counts[1]} in {preview.VisibleFilesMilliseconds:0.0} ms.");
+                // What dropping the lower mod on the upper one's row in Current look does (DropLayer), then Undo.
+                var stacked = preview.ActiveLayers;
+                var reordered = LayerOrder.Move(stacked, BodyFit.FitSources([.. stacked.Select(layer => layer.ModName)]),
+                    IndexOfLayer(stacked, poseTestChin!.Directory), IndexOfLayer(stacked, poseTestTattoo!.Directory));
+                if (!ApplyLayerOrder(reordered)
+                    || TestPreviewedLayers() is not [var raised, var lowered]
+                    || !IsSelectedMod(raised.ModDirectory, poseTestChin.Directory) || !IsSelectedMod(lowered.ModDirectory, poseTestTattoo.Directory))
+                {
+                    FailPoseTest($"Dragging the lower mod up did not put it on top: {actionStatus}");
+                    return;
+                }
+                if (!UndoLastStep() || !SameLayers(preview.ActiveLayers, stacked))
+                {
+                    FailPoseTest($"Undo did not bring the mods' order back: {actionStatus}");
+                    return;
+                }
+                poseTestStep = PoseTestStep.WaitingAfterReorder;
+                poseTestNextFrame = frame + PoseSettleFrames;
+                break;
+
+            case PoseTestStep.WaitingAfterReorder:
+                if (frame < poseTestNextFrame)
+                    return;
+                if (!HoldsTestPose())
+                {
+                    FailPoseTest($"Changing the mods' order unfroze or moved the player's pose ({DescribeTestPose()}).");
+                    return;
+                }
+                Trace("test.pose.reorder", true, "Dragging the lower mod up put it on top, and one Undo brought the order back.");
                 Close();
                 poseTestStep = PoseTestStep.WaitingForExit;
                 break;

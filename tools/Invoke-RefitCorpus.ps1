@@ -1,28 +1,38 @@
 <#
 .SYNOPSIS
-Runs the Proteus fork's corpus gates for Rue+ tops and bottoms and says what changed since an earlier run.
+Runs the Proteus fork's corpus gates and says what changed since an earlier run; with -Inspect, lists one mod's faults.
 
 .DESCRIPTION
-The gates (in .tmp\proteus-fork) refit the installed Rue+ garments onto RueXB+ and count the skin showing through the
-cloth against the author's own model on Rue+:
+The gates (in .tmp\proteus-fork) refit the installed garments onto RueXB+ and count what shows wrong against the
+author's own model:
   Tops     RueTopsCorpusLocalTests: onto Small, Puffy and Puffy+Buff, near the nipples;
   Bottoms  RueBottomsCorpusLocalTests: onto Gen A, Gen B and Gen C, near the crotch, standing and with the thighs
-           turned (a stride, the legs spread, seated). A fit fails on the pose that shows the most past its author's.
-This builds the fork's tests into bin\refit-qa, so the Proteus build the game has loaded stays untouched, runs the
-gates one after the other, and leaves in .tmp\refit-corpus\<time>-<fork commit>-<full|quick|some>\:
+           turned (a stride, the legs spread, seated). A fit fails on the pose that shows the most past its author's;
+  Outfits  OutfitsCorpusLocalTests: the tops, legs and shoes of mods made on Eve, Gen3, Tre, Bibo+ or YAB, worn together, onto
+           Small and Puffy+Buff, all round and from below. Counts holes, skin through the cloth and cloth under the
+           skin; a fit fails on any view showing more of one than the author's.
+Tops and Bottoms take Rue+ garments. This builds the fork's tests into bin\refit-qa, so the Proteus build the game has
+loaded stays untouched, runs the gates one after the other, and leaves in .tmp\refit-corpus\<time>-<fork commit>-<full|quick|some>\:
   corpus.tsv   the tops, one line per fit: result (ok, FAIL or refused), mod, file, chest, skin pixels shown, the
-               author's, and the seconds the refit took, a hash of the fitted model, its creases and teeth (below)
-               and the seconds of each stage;
+               author's, and the seconds the refit took, a hash of the fitted model, its creases and teeth (below),
+               where the creases lie closest together (mm, as below) and the seconds of each stage;
   bottoms.tsv  the bottoms, the same with legs for chest, then the pose the counts are of and every pose's count
                beside the author's;
+  outfits.tsv  the outfits, the same, then each fault past the author's: its pixels, its view, and where its largest
+               spot lies on the body in mm (x to the wearer's left, y up from the floor, z forward);
   *.png        one sheet per garment, with the author's model on Rue+ above its fit onto each size. The body is
-               grey and cloth blue. Yellow through red marks increasing overlap depth, and red also marks enclosed
+               grey, cloth blue and the body's own hair and piercings, which a fit onto another body mod leaves
+               off, tan. Yellow through red marks increasing overlap depth, and red also marks enclosed
                spots without a depth reading. Tops show three angles and highlight the whole view. Only the area
                near the tips counts toward the tops gate. Bottoms show the counted pixels from the front, below
                and behind in each pose. Names starting with FAIL- flag failures. Check the sheets for dents and
-               openings too wide for the pixel count to catch.
+               openings too wide for the pixel count to catch. Each top has a second sheet, <name>-below.png, from
+               behind at three quarters on each side of the front, all from below, with the skin's inside in
+               magenta: a hole, or the open waist, neck and sleeves, which the author's row shows too. No count
+               covers these views. Outfits have three, <name>.png, <name>-low.png and <name>-below.png, with holes in
+               magenta, and every view of them is counted;
   test.log     the test run's own output.
-The whole corpus leaves about 300 MB of sheets, so every run deletes the sheets of any checkout's runs over a week old;
+The whole corpus leaves about 400 MB of sheets, so every run deletes the sheets of any checkout's runs over a week old;
 their result files stay to compare with.
 The skin count misses a panel the refit crumpled over skin it still covers, so each fit also counts its creases (cloth
 edges bent over 45 degrees more than as authored) and its teeth (hem corners sharpened over 45 degrees).
@@ -36,20 +46,29 @@ creased or toothed.
 A worker PC runs the corpus through Invoke-RefitCorpusWorker.ps1; its run, copied into .tmp\refit-corpus here, is
 compared with -Compare, since the earlier runs live on this PC. Several PCs share one run with -Share, joined and
 compared by Merge-RefitCorpusShares.ps1.
+A run takes every processor the game needs, so without -Here only -Inspect, -Compare and -SelfCheck work.
 
 .PARAMETER ModDirectory
 Penumbra's mod directory, where the garments and both body mods are installed. Defaults to PROTEUS_MODS.
 
+.PARAMETER Inspect
+Looks into one mod: the mods and garments these parts name, as for -Only, as whole outfits, whichever body they were made
+on, Rue+ among them. It lists every fault of every fit instead of what changed alone, and leaves the fitted models beside
+the sheets as <name>-<1 Small, 2 Puffy+Buff>_<slot>.mdl. Run it on this PC at any time, about a minute for a mod.
+
+.PARAMETER Onto
+With -Inspect, the body the outfits are fitted onto instead of RueXB+ Small and Puffy+Buff, Gen A: its mod's folder, one
+or more chest options and its legs option, split at '|', as a fit's name gives them.
+
 .PARAMETER Quick
-Only the reference garments below (60 fits of tops and 27 of bottoms, about 2 minutes instead of 8): run it after
-every change to the refit, and the whole corpus before a push.
+Only the reference garments below: run it after every change to the refit, and the whole corpus before a push.
 
 .PARAMETER Only
 Only the garments whose "<mod>/<path inside it>" contains one of these parts, split at '|' (the gates'
 PROTEUS_CORPUS_MODS): 'lotus dust' or 'confession|sloppy fiend/top/rue m/'. Also -Tops.
 
 .PARAMETER Gate
-Only Tops or only Bottoms, instead of both.
+Only these of Tops, Bottoms and Outfits, instead of all three.
 
 .PARAMETER Against
 The earlier run to compare with (a folder of .tmp\refit-corpus, by name or path) instead of the newest that fits.
@@ -67,6 +86,10 @@ How many fits run at once (the gate's PROTEUS_CORPUS_PARALLEL) instead of three 
 This PC's share of the garments (the gate's PROTEUS_CORPUS_SHARE), as first-last/of: '0-5/10' takes the first six of
 every ten and '6-9/10' the rest. Every PC must run the same fork commit on the same staged mods folder.
 
+.PARAMETER Here
+Runs the gates on the PC this is started on. Invoke-RefitCorpusWorker.ps1 passes it; on the player's PC it is for when no
+worker PC can take the run.
+
 .PARAMETER Compare
 A run made elsewhere and copied into .tmp\refit-corpus, by name or path: runs nothing and compares that run with the
 earlier ones as if it had just run here.
@@ -75,10 +98,12 @@ earlier ones as if it had just run here.
 Checks the comparison on made-up rows and runs nothing.
 
 .EXAMPLE
-.\tools\Invoke-RefitCorpus.ps1 -ModDirectory D:\mods -Quick
-.\tools\Invoke-RefitCorpus.ps1 -ModDirectory D:\mods
-.\tools\Invoke-RefitCorpus.ps1 -ModDirectory D:\mods -Only 'lotus dust'
-.\tools\Invoke-RefitCorpus.ps1 -ModDirectory D:\mods -Only 'ivette' -Gate Bottoms
+.\tools\Invoke-RefitCorpus.ps1 -ModDirectory D:\mods -Inspect 'cowkini'
+.\tools\Invoke-RefitCorpus.ps1 -ModDirectory D:\mods -Inspect 'cowkini' -Onto 'Rue+|Yiggle - Large|Skull Crushers - A'
+.\tools\Invoke-RefitCorpus.ps1 -ModDirectory D:\mods -Here -Quick
+.\tools\Invoke-RefitCorpus.ps1 -ModDirectory D:\mods -Here
+.\tools\Invoke-RefitCorpus.ps1 -ModDirectory D:\mods -Here -Only 'lotus dust'
+.\tools\Invoke-RefitCorpus.ps1 -ModDirectory D:\mods -Here -Only 'ivette' -Gate Bottoms
 .\tools\Invoke-RefitCorpus.ps1 -Compare 20261221-150000-23fcfc6a-full
 #>
 #Requires -Version 7.0
@@ -87,13 +112,16 @@ param(
     [switch]$Quick,
     [Alias('Tops')]
     [string]$Only,
-    [ValidateSet('Tops', 'Bottoms')]
-    [string[]]$Gate = @('Tops', 'Bottoms'),
+    [string]$Inspect,
+    [string]$Onto,
+    [ValidateSet('Tops', 'Bottoms', 'Outfits')]
+    [string[]]$Gate = @('Tops', 'Bottoms', 'Outfits'),
     [string]$Against,
     [string]$Fork,
     [int]$AtOnce,
     [ValidatePattern('^\d+-\d+/\d+$')]
     [string]$Share,
+    [switch]$Here,
     [string]$Compare,
     [switch]$SelfCheck
 )
@@ -117,6 +145,7 @@ $creaseShare = 0.05
 $gates = @{
     Tops    = @{ Test = 'RueTopsCorpusLocalTests'; File = 'corpus.tsv'; Size = 'chest' }
     Bottoms = @{ Test = 'RueBottomsCorpusLocalTests'; File = 'bottoms.tsv'; Size = 'legs' }
+    Outfits = @{ Test = 'OutfitsCorpusLocalTests'; File = 'outfits.tsv'; Size = 'chest' }
 }
 
 # One garment per kind of outcome seen on the whole corpus, so a change to the refit shows within minutes. Each part ends
@@ -163,6 +192,17 @@ $reference = @(
     "Virgin Slayer for YAS/files/legs - taoist's slops/masc rue/"
     'Corvette, Outfit/panties/rue wc/'
     'Sloppy Fiend- Rue SML/bottoms/rue wc - no fishnet/'
+    # Outfits made on other bodies, each reported by a player: two versions of itself in one top; a see-through waist,
+    # unfitted boots and a slit under the breasts; a torn underbust band; panties rigged to the hips; a nipple's shape standing in the cloth.
+    'Cowkini/top/top.mdl'
+    'Dragon Princess/robe/top.mdl'
+    'Sadist/harness/top.mdl'
+    'Tight&Firm-Lingerie-HighCut/'
+    'Bnuuy Suit/bnuuy suit/top.mdl'
+    # Fur in many small loose tufts, on Bibo+; crumpled by the layer order.
+    'Frostfang Shirtless Edit/options/bibo m/'
+    # Legs and bare feet in one skin mesh; the old belly came through the top.
+    'Isabella/items/'
 )
 
 function Get-RowKey($Row, [string]$Size) {
@@ -250,8 +290,22 @@ if ($Compare) {
     }
 }
 else {
-    if ($Quick -and $Only) {
-        throw 'Use -Quick or -Only, not both.'
+    if (@($Quick, [bool]$Only, [bool]$Inspect | Where-Object { $_ }).Count -gt 1) {
+        throw 'Use one of -Quick, -Only and -Inspect.'
+    }
+    if ($Onto -and -not $Inspect) {
+        throw 'Use -Onto with -Inspect.'
+    }
+    if (-not $Inspect -and -not $Here) {
+        throw 'Corpus runs go to the worker PCs, so this one stays free for the game: follow "Run the refit corpus" in agent.procedures.md, which takes -Quick, -Only and the whole corpus. Pass -Here only when that procedure sends the run back to this PC.'
+    }
+    if ($Inspect) {
+        $Gate = @('Outfits')
+    }
+    # A fork commit from before a gate runs the others.
+    $Gate = @($Gate | Where-Object { Test-Path -LiteralPath (Join-Path $fork "Proteus.Tests\$($gates[$_].Test).cs") })
+    if ($Gate.Count -eq 0) {
+        throw "The fork at $fork has none of these gates."
     }
     if (-not (Test-Path -LiteralPath (Join-Path $fork '.git'))) {
         throw "No Proteus fork checkout at $fork."
@@ -260,8 +314,8 @@ else {
         throw "Pass Penumbra's mod directory as -ModDirectory, or set PROTEUS_MODS to it."
     }
 
-    $filter = if ($Quick) { $reference -join '|' } else { $Only }
-    $scope = if ($Quick) { 'quick' } elseif ($Only) { 'some' } else { 'full' }
+    $filter = if ($Quick) { $reference -join '|' } else { "$Only$Inspect" }
+    $scope = if ($Quick) { 'quick' } elseif ($filter) { 'some' } else { 'full' }
     $commit = & git -C $fork rev-parse --short=8 HEAD
     $changed = if (& git -C $fork status --porcelain) { '+changes' } else { '' }
     $run = Join-Path $runs ('{0}-{1}{2}-{3}{4}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $commit, $changed, $scope, $(if ($Share) { '-share' + $Share.Replace('/', 'of') }))
@@ -287,7 +341,7 @@ else {
         ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Filter '*.png' | Remove-Item -Force }
     $log = Join-Path $run 'test.log'
     $started = Get-Date
-    $saved = $env:PROTEUS_MODS, $env:PROTEUS_RENDERS, $env:PROTEUS_CORPUS_MODS, $env:PROTEUS_CORPUS_SHARE, $env:PROTEUS_CORPUS_PARALLEL, $env:DOTNET_gcServer
+    $saved = $env:PROTEUS_MODS, $env:PROTEUS_RENDERS, $env:PROTEUS_CORPUS_MODS, $env:PROTEUS_CORPUS_SHARE, $env:PROTEUS_CORPUS_PARALLEL, $env:DOTNET_gcServer, $env:PROTEUS_OUTFIT_INSPECT, $env:PROTEUS_UVMAPS, $env:PROTEUS_OUTFIT_ONTO
     try {
         # Many refits at once allocate into one heap: with the default collector they spent over a third of their time
         # stopped for each other's collections (45 fits, 12 at once: 1099 s of refits, 671 s with the server collector).
@@ -296,6 +350,13 @@ else {
         $env:PROTEUS_RENDERS = $run
         $env:PROTEUS_CORPUS_MODS = $filter
         $env:PROTEUS_CORPUS_SHARE = $Share
+        $env:PROTEUS_OUTFIT_INSPECT = $Inspect
+        $env:PROTEUS_OUTFIT_ONTO = $Onto
+        # A worker's fork holds only pointers to the texture-layout maps, so they come with the staged mods.
+        $maps = Join-Path $ModDirectory '.uvmaps'
+        if (Test-Path -LiteralPath $maps) {
+            $env:PROTEUS_UVMAPS = $maps
+        }
         if ($AtOnce -gt 0) {
             $env:PROTEUS_CORPUS_PARALLEL = $AtOnce
         }
@@ -310,7 +371,7 @@ else {
         }
     }
     finally {
-        $env:PROTEUS_MODS, $env:PROTEUS_RENDERS, $env:PROTEUS_CORPUS_MODS, $env:PROTEUS_CORPUS_SHARE, $env:PROTEUS_CORPUS_PARALLEL, $env:DOTNET_gcServer = $saved
+        $env:PROTEUS_MODS, $env:PROTEUS_RENDERS, $env:PROTEUS_CORPUS_MODS, $env:PROTEUS_CORPUS_SHARE, $env:PROTEUS_CORPUS_PARALLEL, $env:DOTNET_gcServer, $env:PROTEUS_OUTFIT_INSPECT, $env:PROTEUS_UVMAPS, $env:PROTEUS_OUTFIT_ONTO = $saved
     }
 
     Write-Output ('The run took {0:0.0} min. Sheets and results are in {1}' -f ((Get-Date) - $started).TotalMinutes, $run)
@@ -333,6 +394,16 @@ foreach ($name in $Gate) {
     Write-Output ('{0}: {1} fits of {2} garments, {3} failing, {4} refused.' -f $name, $rows.Count,
         @($rows | ForEach-Object { "$($_.mod)`t$($_.file)" } | Select-Object -Unique).Count, $failing.Count,
         @($rows | Where-Object result -eq 'refused').Count)
+    if ($Inspect) {
+        foreach ($row in $rows) {
+            '  {0}: {1}, {2} creases, {3} teeth' -f (Get-FitName $row $size), $row.result, $row.creases, $row.teeth
+            if ($row.crumpled) {
+                "    crumpled: $($row.crumpled)"
+            }
+            "    $($row.message)"
+            $row.faults -split '; ' | Where-Object { $_ } | ForEach-Object { "    $_" }
+        }
+    }
 
     $baseline = if ($Against) {
         Get-Item -LiteralPath ($(if ([IO.Path]::IsPathRooted($Against)) { $Against } else { Join-Path $runs $Against }))
@@ -351,6 +422,9 @@ foreach ($name in $Gate) {
             Select-Object -First 1 -ExpandProperty Run
     }
     if (-not $baseline -or -not (Test-Path -LiteralPath (Join-Path $baseline.FullName $file))) {
+        if ($Inspect) {
+            continue
+        }
         Write-Output '  No earlier run shares a fit with this one, so nothing is compared; the failing fits follow.'
         $failing | ForEach-Object { '  {0}: {1} px [author {2} px]' -f (Get-FitName $_ $size), $_.shown, $_.author }
         continue

@@ -28,7 +28,7 @@ internal sealed partial class PenumbraPreview
             }
             if (layer.Enabled)
             {
-                if (!SetPreviewLayer(objectIndex, layer, int.MaxValue - MaxLayers))
+                if (!SetPreviewLayer(objectIndex, layer, TopLayerPriority - MaxLayers))
                     return false;
             }
             // A worn mod stays on through the player's collection unless the preview turns it off.

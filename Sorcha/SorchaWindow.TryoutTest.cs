@@ -277,13 +277,13 @@ internal sealed partial class SorchaWindow
                 // Measured with the visible files: on the skin it was built for, the pack must not be flagged.
                 if (staleTattoos.Contains(built.Directory))
                 {
-                    FailTryoutTest("Current appearance flagged the tattoo as made for another skin on the skin it was just built for.");
+                    FailTryoutTest("Current look flagged the tattoo as made for another skin on the skin it was just built for.");
                     return;
                 }
                 // File names with their digits masked: which kinds of skin texture were found, not whose.
                 var kinds = string.Join(", ", skin.Select(texture => new string([.. Path.GetFileName(texture.GamePath).Select(character => char.IsAsciiDigit(character) ? '#' : character)])).Distinct());
                 Trace($"test.{tryoutTestKind}.shown", true, $"{shown} built texture(s) are among the files on the character ({kinds}), each with its bare skin kept for the next tattoo.");
-                // Another race draws other skin files, which the pack does not redirect: Current appearance must flag it.
+                // Another race draws other skin files, which the pack does not redirect: Current look must flag it.
                 if (glamourer.ControlsFor(ModCategory.Body).FirstOrDefault(control => control.Field == "Race") is not { } race
                     || race.Choices.FirstOrDefault(choice => choice.Value != glamourer.GetValue(race)) is not { } otherRace
                     || !PreviewNative(race, otherRace.Value))
@@ -299,7 +299,7 @@ internal sealed partial class SorchaWindow
                     return;
                 if (FindTryoutTestMod() is not { } changed || !staleTattoos.Contains(changed.Directory))
                 {
-                    FailTryoutTest("After a race change, Current appearance did not flag the tattoo as made for another skin.");
+                    FailTryoutTest("After a race change, Current look did not flag the tattoo as made for another skin.");
                     return;
                 }
                 // Undo puts the race back, and with it the skin the tattoo was built for.

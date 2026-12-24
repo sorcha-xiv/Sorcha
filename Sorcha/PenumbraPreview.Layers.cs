@@ -8,7 +8,10 @@ namespace Sorcha;
 internal sealed partial class PenumbraPreview
 {
     private const int PreviewKey = -0x534F5243;
-    // The most layers a stack holds; ApplyLayers gives them priorities int.MaxValue down to int.MaxValue - MaxLayers + 1.
+    // The top layer's priority; each layer below has one less. The one above is left to what must stand over the whole look
+    // (CoveredPriority).
+    private const int TopLayerPriority = int.MaxValue - 1;
+    // The most layers a stack holds.
     private const int MaxLayers = 64;
     // How Penumbra's UI names the studio's temporary settings.
     private const string PreviewSource = "Sorcha (studio preview)";
@@ -16,6 +19,8 @@ internal sealed partial class PenumbraPreview
     private Guid? activeCollectionId;
     private int? activeObjectIndex;
     private IReadOnlyList<RecipeLayer> activeLayers = [];
+    // The worn layers the whole stack was last set over. Another worn look changes what the stack turns off.
+    private IReadOnlyList<RecipeLayer>? activeOverWorn;
 
     public bool IsActive => activeCollectionId.HasValue;
 
@@ -82,23 +87,22 @@ internal sealed partial class PenumbraPreview
             // Every worn layer on this collection is about to be set or turned off. Restoring them in
             // between would rebuild Penumbra's cache for each and queue an extra redraw of the same actor.
             var replacing = activeCollectionId == collection.Id && activeObjectIndex == objectIndex;
+            if (replacing && ReferenceEquals(activeOverWorn, wornLayers) && AppearancePlan.OnlyOptionsDiffer(activeLayers, enabled))
+                return ChangeOptionsInPlace(collection.Id, objectIndex, enabled, takenOff, successStatus, redraw);
             if (!ClearPreview(redraw, replacing))
                 return false;
             activeCollectionId = collection.Id;
             activeObjectIndex = objectIndex;
             for (var index = 0; index < enabled.Length; index++)
-                if (!SetPreviewLayer(objectIndex, enabled[index], int.MaxValue - index))
+                if (!SetPreviewLayer(objectIndex, enabled[index], TopLayerPriority - index))
                     return RejectPreview();
             if (wornCollectionId == collection.Id)
                 foreach (var layer in takenOff)
                     if (!TurnOffWornLayer(objectIndex, layer))
                         return RejectPreview();
 
-            activeLayers = enabled;
-            appearanceVersion++;
-            if (redraw)
-                TryRedraw(objectIndex);
-            Status = successStatus ?? $"{enabled.Length} saved mod layer(s) active.";
+            activeOverWorn = wornLayers;
+            ShowStack(objectIndex, enabled, successStatus, redraw);
             return true;
         }
         catch (Exception exception)
@@ -110,6 +114,45 @@ internal sealed partial class PenumbraPreview
             log.Warning("Sorcha could not apply Penumbra recipe layers ({ErrorType}).", exception.GetType().Name);
             return false;
         }
+    }
+
+    // The same mods in the same order with other options. Penumbra rebuilds its cache for every setting it is given, so only
+    // the changed layers are set again, with any whose setting Penumbra dropped (a reloaded mod) or holds at another
+    // priority (ChangeLayerInPlace).
+    private bool ChangeOptionsInPlace(Guid collectionId, int objectIndex, RecipeLayer[] enabled, RecipeLayer[] takenOff, string? successStatus, bool redraw)
+    {
+        for (var index = 0; index < enabled.Length; index++)
+        {
+            var priority = TopLayerPriority - index;
+            if (AppearancePlan.SameLayer(activeLayers[index], enabled[index]) && HoldsPreviewSetting(collectionId, enabled[index], true, priority))
+                continue;
+            if (!SetPreviewLayer(objectIndex, enabled[index], priority))
+                return RejectPreview();
+        }
+        if (wornCollectionId == collectionId)
+            foreach (var layer in takenOff)
+                if (!HoldsPreviewSetting(collectionId, layer, false, 0) && !TurnOffWornLayer(objectIndex, layer))
+                    return RejectPreview();
+
+        visibleFiles = null;
+        CompanionFiles = null;
+        if (redraw && playerRedrawOwed)
+            RedrawPlayer();
+        ShowStack(objectIndex, enabled, successStatus, redraw);
+        return true;
+    }
+
+    private bool HoldsPreviewSetting(Guid collectionId, RecipeLayer layer, bool enabled, int priority)
+        => queryCollectionModSettings.Invoke(collectionId, layer.ModDirectory, out var settings, out var source, PreviewKey) == PenumbraApiEc.Success
+            && source == PreviewSource && settings is { ForceInherit: false } held && held.Enabled == enabled && held.Priority == priority;
+
+    private void ShowStack(int objectIndex, RecipeLayer[] enabled, string? successStatus, bool redraw)
+    {
+        activeLayers = enabled;
+        appearanceVersion++;
+        if (redraw)
+            TryRedraw(objectIndex);
+        Status = successStatus ?? $"{enabled.Length} saved mod layer(s) active.";
     }
 
     private bool SetPreviewLayer(int objectIndex, RecipeLayer layer, int priority)

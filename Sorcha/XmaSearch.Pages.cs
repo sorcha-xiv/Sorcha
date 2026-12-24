@@ -134,7 +134,7 @@ internal sealed partial class XmaSearch
         return new OnlineMod(
             Source,
             id,
-            $"https://{Source.Host}/modid/{id}",
+            PageAddress(id),
             name,
             author.Length > 0 ? author : "Unknown",
             version,
@@ -324,6 +324,8 @@ internal sealed partial class XmaSearch
     internal static bool IsXmaId(string id)
         => long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value > 0
             && value.ToString(CultureInfo.InvariantCulture) == id;
+
+    internal static string PageAddress(string id) => $"https://{Source.Host}/modid/{id}";
 
     // The mod id of an XMA mod page address as creators write it in an installed mod's Website (with or without
     // https:// and www.), else empty. A profile or any other page names no mod.

@@ -12,7 +12,7 @@ namespace Sorcha;
 // row is the base's gear (LoadModGear, AppearancePlan.GearSource; a skin or tattoo recolor keeps its own, since its base
 // is a body mod) and its hairstyle the base's (RequiredHairstyle), since its own items are Penumbra's guess from its
 // texture paths and can name another game item, which dyeing would then put on instead of the base's. Current
-// appearance adds a hint to a hidden recolor's tooltip.
+// look adds a hint to a hidden recolor's tooltip.
 // A model-only mod (ModRequirements) is offered its base the same way. When no base is installed and its description
 // links the original on Heliosphere, as model-only mods do, "Install it from Heliosphere" installs that original
 // through a tryout (XmaSearch.OriginalEntry) and previews the mod over it on arrival.

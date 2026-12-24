@@ -1,10 +1,12 @@
 using Glamourer.Api.Enums;
+using Lumina.Excel.Sheets;
 using Newtonsoft.Json.Linq;
 
 namespace Sorcha;
 
 // The look of the studio's partner (SorchaWindow.Partner.cs): the studio actor's outfit on the other gender of its race,
-// with the character creator's defaults for that gender (ApplyIdentityPreset, as the Gender picker does). The partner is a
+// with the character creator's defaults for that gender (ApplyIdentityPreset, as the Gender picker does) and nothing worn
+// where a piece has no model for that body (WithGearItDraws). The partner is a
 // Brio actor with its own Glamourer identity, so nothing here reaches the player's look, and Revert puts the clone back
 // before Brio deletes it: Glamourer keeps states by identity, and Brio names its actors by slot, so a later Brio actor in
 // that slot would otherwise inherit the partner's look.
@@ -54,14 +56,18 @@ internal sealed partial class GlamourerPreview
     }
 
     // The studio actor's look as the other gender of its race, for WearOnPartner; null when Glamourer refused.
-    public JObject? OtherGenderOf(int actorIndex)
+    // partnerRaceSexId: that body's code (1701: male Viera), null when unknown.
+    public JObject? OtherGenderOf(int actorIndex, ushort? partnerRaceSexId)
     {
         if (CopyState(actorIndex) is not { } state || state["Customize"]?["Gender"]?["Value"]?.Value<int>() is not { } gender)
             return null;
         try
         {
             if (ApplyIdentityPreset(state, "Gender", 1 - gender))
-                return state;
+            {
+                var bodies = GearBodies(partnerRaceSexId, female: gender == 0);
+                return WithGearItDraws(state, (slot, id) => HasModel(slot, id, bodies));
+            }
             log.Warning("The game has no creator row for the partner's gender.");
             return null;
         }
@@ -71,6 +77,43 @@ internal sealed partial class GlamourerPreview
             return null;
         }
     }
+
+    // The bodies whose gear models a body draws: its own, then the shared ones the game falls back to. Women use men's
+    // models where a piece has no women's, but men never use women's, so a women's swimsuit leaves a man without a chest.
+    private static ushort[] GearBodies(ushort? raceSexId, bool female)
+        => [.. new ushort?[] { raceSexId, raceSexId == 1201 ? 1101 : null, female ? 201 : null, 101 }.OfType<ushort>().Distinct()];
+
+    // A state wearing Glamourer's empty item in each armor slot whose piece is not drawn, so the slot shows the body.
+    // Glamourer swaps such gear only with its restricted gear protection on, a setting that is the player's.
+    private static JObject WithGearItDraws(JObject state, Func<ApiEquipSlot, ulong, bool> drawn)
+    {
+        foreach (var slot in (ApiEquipSlot[])[ApiEquipSlot.Head, .. BareSlots])
+            if (state["Equipment"]?[slot.ToString()] is JObject gear && gear["ItemId"]?.Value<ulong>() is { } id && !drawn(slot, id))
+                gear["ItemId"] = NothingFor(slot)!.Id;
+        return state;
+    }
+
+    // Whether the game has the item's model for one of the bodies. True for what is not an item of the game (Glamourer's
+    // empty and custom ones), which stays as it is.
+    private bool HasModel(ApiEquipSlot slot, ulong id, ushort[] bodies)
+    {
+        if (id > uint.MaxValue || dataManager.GetExcelSheet<Item>().GetRowOrDefault((uint)id) is not { ModelMain: not 0 } item
+            || ReshapedModels.Folder(slot, item.ModelMain) is not { } set)
+            return true;
+        return bodies.Any(body => dataManager.FileExists($"chara/equipment/{set}/model/c{body:D4}{set}_{ReshapedModels.SlotSuffix(slot)}.mdl"));
+    }
+
+#if DEBUG
+    private static void CheckPartnerGear()
+    {
+        var state = JObject.Parse("{\"Equipment\":{\"Body\":{\"ItemId\":10},\"Legs\":{\"ItemId\":11},\"Ears\":{\"ItemId\":10}}}");
+        var worn = WithGearItDraws(state, (_, id) => id != 10)["Equipment"]!;
+        if (worn["Body"]!["ItemId"]!.Value<ulong>() != NothingFor(ApiEquipSlot.Body)!.Id || worn["Legs"]!["ItemId"]!.Value<ulong>() != 11
+            || worn["Ears"]!["ItemId"]!.Value<ulong>() != 10 || !GearBodies(1701, false).SequenceEqual<ushort>([1701, 101])
+            || !GearBodies(1801, true).SequenceEqual<ushort>([1801, 201, 101]) || !GearBodies(null, false).SequenceEqual<ushort>([101]))
+            throw new InvalidOperationException("The other gender must wear nothing where a piece has no model for it, and keep the rest.");
+    }
+#endif
 
     public bool RevertPartner(int partnerIndex)
     {

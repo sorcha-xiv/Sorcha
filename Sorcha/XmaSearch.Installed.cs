@@ -12,7 +12,7 @@ internal sealed partial class XmaSearch
 {
     private const string InstalledPicturesName = "installed-pictures.json";
 
-    // Guarded by sync: whether InstalledFrom started the load, resolved mods' ids by name, its cards by id, what lookups
+    // Guarded by sync: whether StartLoad started the load, resolved mods' ids by name, its cards by id, what lookups
     // found by installed mod name (loaded with files.json), and this session's lookups by installed mod name.
     private bool loadStarted;
     private int namesIndexed = -1;
@@ -31,22 +31,31 @@ internal sealed partial class XmaSearch
     {
         lock (sync)
         {
-            if (resolved is null)
-            {
-                if (!loadStarted)
-                {
-                    loadStarted = true;
-                    _ = Task.Run(EnsureLoaded);
-                }
-                return null;
-            }
-            if (KnownSource(xmaId, name) is not { } found)
+            if (!StartLoad() || KnownSource(xmaId, name) is not { } found)
                 return null;
             if (!installedCards.TryGetValue(found.Id, out var card) || !ReferenceEquals(card.Mod, found))
                 installedCards[found.Id] = card = new OnlineEntry(found, OnlineCatalog.DisplayText(found.Name), folder, string.Empty, false,
                     new PackageReport(PackageKind.Unsupported, string.Empty, [], null, string.Empty), null);
             return card;
         }
+    }
+
+    // The title of a mod whose page was read, this session or an earlier one, else null, like InstalledFrom's card.
+    public string? TitleOf(string xmaId)
+    {
+        lock (sync)
+            return StartLoad() ? resolved!.GetValueOrDefault(xmaId)?.Name : null;
+    }
+
+    // Guarded by sync: whether files.json is loaded, which the first call starts off the frame thread.
+    private bool StartLoad()
+    {
+        if (resolved is null && !loadStarted)
+        {
+            loadStarted = true;
+            _ = Task.Run(EnsureLoaded);
+        }
+        return resolved is not null;
     }
 
     // Called every frame by an installed mod's details panel while it shows no picture; part: the open part when the mod
@@ -160,7 +169,7 @@ internal sealed partial class XmaSearch
 
     // A found picture as a card's mod, enough for OnlineLibrary's picture fetch.
     private static OnlineMod PictureSource(FoundPicture found, string name)
-        => new(Source, found.Id, $"https://{Source.Host}/modid/{found.Id}", name, string.Empty, string.Empty, string.Empty, string.Empty, [],
+        => new(Source, found.Id, PageAddress(found.Id), name, string.Empty, string.Empty, string.Empty, string.Empty, [],
             string.Empty, DateOnly.MinValue, ModCategory.None, OnlineFile.Pending, found.Picture);
 
     // installed-pictures.json as LookUpAsync writes it. Only plain ids, names of at most MaxText and pictures on XMA's

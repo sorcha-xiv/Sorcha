@@ -66,11 +66,12 @@ public sealed class Plugin : IDalamudPlugin
 #if DEBUG
         SelfChecks.RunAll();
 #endif
-        brio = new BrioPreview(PluginInterface, ClientState, ObjectTable, GameGui, Log);
-        chatTwo = new ChatTwoBridge(PluginInterface, CommandManager, Log);
-        glamourer = new GlamourerPreview(PluginInterface, DataManager, Log);
-        preview = new PenumbraPreview(PluginInterface, DataManager, Log);
-        window = new SorchaWindow(PluginInterface, preview, glamourer, brio, chatTwo, ObjectTable, TextureProvider, TextureReadback, ChatGui, CommandManager, KeyState, DataManager, Log);
+        var log = new RecentLog(Log);
+        brio = new BrioPreview(PluginInterface, ClientState, ObjectTable, GameGui, log);
+        chatTwo = new ChatTwoBridge(PluginInterface, CommandManager, log);
+        glamourer = new GlamourerPreview(PluginInterface, DataManager, log);
+        preview = new PenumbraPreview(PluginInterface, DataManager, log);
+        window = new SorchaWindow(PluginInterface, preview, glamourer, brio, chatTwo, ObjectTable, TextureProvider, TextureReadback, ChatGui, CommandManager, KeyState, DataManager, log);
         tests = PluginInterface.IsDev ?
         [
             ("presentation", window.StartPresentationTest),
@@ -89,6 +90,7 @@ public sealed class Plugin : IDalamudPlugin
             ("dawntrail", window.StartDawntrailTest),
             ("ears", window.StartEarsTest),
             ("outfit", window.StartOutfitTest),
+            ("covered", window.StartCoveredTest),
             ("tattoo", window.StartTattooTest),
             ("xma", window.StartXmaTest),
             ("required", window.StartRequiredTest),
@@ -108,6 +110,7 @@ public sealed class Plugin : IDalamudPlugin
             ("companions", window.StartCompanionsTest),
             ("animation", window.StartAnimationTest),
             ("idle", window.StartIdleTest),
+            ("effect", window.StartEffectTest),
             ("pair", window.StartPairTest),
             ("parts", window.StartPartsTest),
             ("duet", window.StartDuetTest),
@@ -122,8 +125,8 @@ public sealed class Plugin : IDalamudPlugin
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
             HelpMessage = PluginInterface.IsDev
-                ? "Open Sorcha, wear a saved look (wear <look name>), take off a worn look (takeoff), share your looks with sync pairs (share on|off) or read your target's (share check), restore the native UI, run doctor and live tests, or report frame costs (audit)."
-                : "Open Sorcha, wear a saved look (wear <look name>), take off a worn look (takeoff), share your looks with sync pairs (share on|off) or read your target's (share check), restore the native UI, or check its dependencies (doctor).",
+                ? "Open Sorcha, wear a saved look (wear <look name>), take off a worn look (takeoff), share your looks with sync pairs (share on|off) or read your target's (share check), restore the native UI, copy a problem report (report), run doctor and live tests, or report frame costs (audit)."
+                : "Open Sorcha, wear a saved look (wear <look name>), take off a worn look (takeoff), share your looks with sync pairs (share on|off) or read your target's (share check), restore the native UI, check its dependencies (doctor), or copy a problem report (report).",
         });
 
         PluginInterface.UiBuilder.Draw += window.Draw;
@@ -187,6 +190,9 @@ public sealed class Plugin : IDalamudPlugin
             case "doctor":
                 window.RunDoctor();
                 break;
+            case "report":
+                window.ReportByCommand();
+                break;
             case "takeoff":
             case "take off":
                 window.TakeOffWornRecipe();
@@ -210,12 +216,13 @@ public sealed class Plugin : IDalamudPlugin
                 break;
             default:
                 var testCommands = PluginInterface.IsDev ? string.Concat(tests.Select(test => $", /sorcha test {test.Name}")) + ", /sorcha audit" : string.Empty;
-                ChatGui.Print($"[Sorcha] Use /sorcha, /sorcha wear <look name>, /sorcha takeoff, /sorcha share on|off|check, /sorcha doctor{testCommands}, or /sorcha restore ui.");
+                ChatGui.Print($"[Sorcha] Use /sorcha, /sorcha wear <look name>, /sorcha takeoff, /sorcha share on|off|check, /sorcha doctor, /sorcha report{testCommands}, or /sorcha restore ui.");
                 break;
         }
     }
 
-    // "test" alone is the presentation test; "pair <XIV Mod Archive id>" runs the pair test on that mod, "required <XIV Mod
+    // "test" alone is the presentation test; "pair <XIV Mod Archive id>" runs the pair test on that mod and
+    // "pair <words> with <words>" on two installed mods, "required <XIV Mod
     // Archive id>" the required test on that mod's page, and "couple <XIV Mod Archive id> [...]" the couple test with the
     // options CoupleTestOptions reads.
     private Action? FindTest(string name)
@@ -223,6 +230,8 @@ public sealed class Plugin : IDalamudPlugin
         name = name.Length == 0 ? "presentation" : name;
         if (ModIdAfter(name, "pair ") is { } pairModId)
             return () => window.StartPairTest(pairModId);
+        if (name.StartsWith("pair ", StringComparison.Ordinal) && SorchaWindow.InstalledPairOf(name["pair ".Length..]) is { } installed)
+            return () => window.StartPairTest(installed.Actor, installed.Partner);
         if (ModIdAfter(name, "required ") is { } requiredModId)
             return () => window.StartRequiredTest(requiredModId);
         if (name.StartsWith("couple ", StringComparison.Ordinal) && CoupleTestOptions.Parse(name["couple ".Length..]) is { } coupleOptions)

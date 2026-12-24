@@ -5,7 +5,7 @@ namespace Sorcha;
 // until then its slider stops at 100. Past 100 the slider previews the option for the size's hundred as one more layer
 // of the stack, and Glamourer's value places the character on the option's line; at 100 or below it takes that layer
 // off. Both happen in one RunPreview, so a change is one undo step, and a drag touches Penumbra only when it crosses a
-// hundred, without a redraw (ApplySize). Any change also takes off an older version's size layer. A size layer's row in Current appearance, "Bust size
+// hundred, without a redraw (ApplySize). Any change also takes off an older version's size layer. A size layer's row in Current look, "Bust size
 // past 100" or "Height past 100" under Body, opens the sliders' page and takes it off like any mod's, and a saved look
 // carries it like any mod.
 internal sealed partial class SorchaWindow
@@ -25,7 +25,7 @@ internal sealed partial class SorchaWindow
 
     private static bool IsBustSize(NativeControl control) => control.Field == SizeBoost.Bust.Field;
 
-    // A size layer's row in Current appearance opens the sliders, since the mod has no card of its own.
+    // A size layer's row in Current look opens the sliders, since the mod has no card of its own.
     private void OpenBodyPage()
     {
         selectedSection = AppearanceNavigation.CharacterSectionIndex;

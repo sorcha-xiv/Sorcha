@@ -14,8 +14,8 @@ internal sealed partial class PenumbraPreview
 {
     private const int WornKey = PreviewKey - 1;
     private const string WornSource = "Sorcha (worn recipe)";
-    // The studio uses int.MaxValue down to int.MaxValue - 63 (ApplyLayers allows 64 layers).
-    private const int WornTopPriority = int.MaxValue - 64;
+    // Below every layer the studio can set.
+    private const int WornTopPriority = TopLayerPriority - MaxLayers;
     private const int PlayerObjectIndex = 0;
     private static readonly TimeSpan WornSettingsCheckInterval = TimeSpan.FromSeconds(2);
 

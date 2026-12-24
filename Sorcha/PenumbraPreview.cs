@@ -15,7 +15,8 @@ internal sealed record ModChoice(
     uint[] EquipmentItemIds,
     int? RequiredHairstyle,
     string? ThumbnailPath,
-    // Emote sheet rows whose animation files the mod replaces (ModCatalog.EmoteId), lowest first.
+    // Emote sheet rows whose animation files the mod replaces (ModCatalog.EmoteId), or whose effects when it replaces no
+    // animation (WithEffectEmotes), lowest first.
     uint[] EmoteIds,
     // The XIV Mod Archive mod its meta.json names as its page (XmaSearch.ModIdOf), else empty. Like ThumbnailPath, set
     // by the background pass over the packages.
@@ -77,6 +78,8 @@ internal sealed partial class PenumbraPreview
         this.pluginInterface = pluginInterface;
         this.log = log;
         this.dataManager = dataManager;
+        partnerAnimations = new PartnerAnimations(Path.Combine(pluginInterface.GetPluginConfigDirectory(), "partner-animations"), dataManager, log);
+        emoteEffects = Task.Run(() => EmoteEffects.Read(dataManager, log));
         Companions = new CompanionCatalog(ReadCompanions(dataManager));
         apiVersion = new ApiVersion(pluginInterface);
         getModList = new GetModListAdapterOld(pluginInterface);
@@ -237,18 +240,19 @@ internal sealed partial class PenumbraPreview
 
             var packages = new Dictionary<string, (string Path, string Image)>(StringComparer.OrdinalIgnoreCase);
             var folders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var files = new ConcurrentDictionary<string, ModFiles>(StringComparer.OrdinalIgnoreCase);
             var refreshed = installed
                 .Select(mod =>
                 {
                     packages[mod.Identifier] = (mod.ModPath.FullName, mod.Image);
                     folders[mod.Identifier] = mod.ModPath.FullName;
-                    return CreateMod(mod.Identifier, mod.Name, changedItems.GetValueOrDefault(mod.Identifier));
+                    return WithEffectEmotes(CreateMod(mod.Identifier, mod.Name, changedItems.GetValueOrDefault(mod.Identifier)),
+                        mod.ModPath.FullName, files, wait: false);
                 })
                 .OrderBy(mod => mod.Name, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
             Volatile.Write(ref mods, refreshed);
             Volatile.Write(ref modFolders, folders);
-            var files = new ConcurrentDictionary<string, ModFiles>(StringComparer.OrdinalIgnoreCase);
             Volatile.Write(ref modFiles, files);
             ReadPackagesInBackground(refreshed, packages, files);
             var categorized = refreshed.Count(mod => mod.Categories != ModCategory.Other);
@@ -339,7 +343,7 @@ internal sealed partial class PenumbraPreview
                 PublishRequirements(files, packages, published);
                 IReadOnlyList<ModChoice> withThumbnails = published
                     .Select(mod => packages.TryGetValue(mod.Directory, out var package)
-                        ? mod with
+                        ? WithEffectEmotes(mod, package.Path, files, wait: true) with
                         {
                             ThumbnailPath = FindThumbnail(package.Path, package.Image),
                             XmaId = files.TryGetValue(mod.Directory, out var read) ? XmaSearch.ModIdOf(read.Website) : string.Empty,
@@ -430,6 +434,9 @@ internal sealed partial class PenumbraPreview
 
     // The gear model game paths a mod replaces in any option (ModFiles.GearModels), read like ReshapedBy.
     public IReadOnlyCollection<string> GearModelsOf(ModChoice mod) => FilesOf(mod).GearModels;
+
+    // Whether a mod replaces the body itself (BodyMods.ReplacesBody). One whose files cannot be read is taken at its name.
+    public bool ReplacesBody(ModChoice mod) => FilesOf(mod) is var files && (ReferenceEquals(files, ModFiles.None) || BodyMods.ReplacesBody(files.GearModels));
 
     public bool ChangesGearMaterials(ModChoice mod) => FilesOf(mod).GearMaterials.Length > 0;
 

@@ -54,7 +54,7 @@ internal sealed partial class SorchaWindow
 
         var layers = step.Layers.Where(layer => FindInstalled(layer.ModDirectory) is not null).ToArray();
         var nativeRestored = step.HadNativePreview ? glamourer.ApplySavedState(step.NativeState, step.HadLookChanges) : glamourer.Cancel();
-        // ApplyLayers cancels and redraws every time, so a step that changed only Glamourer leaves the mods alone.
+        // ApplyLayers redraws every time, so a step that changed only Glamourer leaves the mods alone.
         var modsRestored = SameLayers(layers, preview.ActiveLayers) || preview.ApplyLayers(layers, brio.Actor);
         // A companion belongs to its page. Undoing a layer elsewhere must not remount the actor.
         var companionRestored = step.CompanionPart == ModCategory.None || step.CompanionPart != CompanionPart || ChangeCompanion(step.Companion);
@@ -78,11 +78,5 @@ internal sealed partial class SorchaWindow
     }
 
     private static bool SameLayers(IReadOnlyList<RecipeLayer> left, IReadOnlyList<RecipeLayer> right)
-        => left.Count == right.Count && left.Zip(right).All(pair => SameLayer(pair.First, pair.Second));
-
-    private static bool SameLayer(RecipeLayer left, RecipeLayer right)
-        => IsSelectedMod(left.ModDirectory, right.ModDirectory)
-            && left.Enabled == right.Enabled
-            && left.Options.Count == right.Options.Count
-            && left.Options.All(option => right.Options.TryGetValue(option.Key, out var values) && values.SequenceEqual(option.Value));
+        => left.Count == right.Count && left.Zip(right).All(pair => AppearancePlan.SameLayer(pair.First, pair.Second));
 }
