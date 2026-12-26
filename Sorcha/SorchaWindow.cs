@@ -141,7 +141,7 @@ internal sealed partial class SorchaWindow
         tryoutLedger = new TryoutLedger(pluginInterface.GetPluginConfigDirectory());
         textureCodec = new PenumbraTextureCodec(preview, log);
         tattooBuilder = new TattooBuilder(textureCodec, log);
-        dawntrailUpgrade = new DawntrailUpgrade(textureCodec, log);
+        dawntrailUpgrade = new DawntrailUpgrade(textureCodec, dataManager, log);
         if (tryoutLedger.Problem.Length > 0)
             log.Warning("Sorcha starts with no removable tryouts: {Problem}", tryoutLedger.Problem);
         posePlacements = new PosePlacements(pluginInterface.GetPluginConfigDirectory());

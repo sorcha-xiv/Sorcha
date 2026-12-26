@@ -195,7 +195,7 @@ internal sealed partial class SorchaWindow
                     PreparePairTestMod(listed);
                     return;
                 }
-                pairTestLinked = XmaSearch.ReadLinkedModAsync(page.Result, nsfw, xma.Mega, xma.Drive, xma.Patreon, CancellationToken.None);
+                pairTestLinked = XmaSearch.ReadLinkedModAsync(page.Result, nsfw, xma, CancellationToken.None);
                 pairTestStep = PairTestStep.ReadingLink;
                 break;
 

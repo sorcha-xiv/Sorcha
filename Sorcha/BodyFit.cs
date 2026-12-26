@@ -143,6 +143,19 @@ internal static class BodyFit
         return null;
     }
 
+    // How the mod names the size of one garment, for a Proteus that reads any words (API 1.43, ProteusRefit.ReadsSizeWords),
+    // the most telling line first: the chosen option serving its file (served, ModOptionFiles), then that option's group,
+    // each after the source body's name, since one body mod can hold two bodies' sizes; null when no option serves it. A
+    // size the mod names for itself (hint, SizeHint) is its main garment's: a dress's "M" says nothing of its garters.
+    public static string? SizeWords(string sourceBody, IReadOnlyCollection<Garment> garments, Garment garment, IEnumerable<ModOptionFiles.Served> served, string modFolder, string? hint)
+    {
+        var file = ModOptionFiles.Normal(Path.GetRelativePath(modFolder, garment.File));
+        var option = served.FirstOrDefault(candidate => candidate.GamePath == garment.GamePath && candidate.File == file);
+        string?[] lines = [option is null ? null : $"{sourceBody} {option.Option}", option is null ? null : $"{sourceBody} {option.Group}",
+            garment.Slot == "_top" || garment.Slot == "_dwn" && garments.All(worn => worn.Slot != "_top") ? hint : null];
+        return string.Join('\n', lines.OfType<string>()) is { Length: > 0 } words ? words : null;
+    }
+
     // A mod's description from its meta.json, else empty.
     public static string Description(string modFolder) => MetaText(modFolder, "Description");
 
@@ -187,7 +200,7 @@ internal static class BodyFit
     // body (bare, BareBodyFiles), since that is the body the character shows without clothes; else the listed size whose
     // option its settings choose; else the only size listed; else null.
     public static Size? TargetSize(IReadOnlyList<Size> sizes, IReadOnlyDictionary<string, List<string>> chosen, IReadOnlySet<string> bare)
-        => sizes.FirstOrDefault(size => bare.Contains(BareBodyFiles.Normal(size.Rel)))
+        => sizes.FirstOrDefault(size => bare.Contains(ModOptionFiles.Normal(size.Rel)))
             ?? sizes.FirstOrDefault(size => chosen.TryGetValue(size.Group, out var options) && options.Contains(size.Name, StringComparer.Ordinal))
             ?? (sizes.Count == 1 ? sizes[0] : null);
 
@@ -236,9 +249,9 @@ internal static class BodyFit
     public static string? OutfitLegs(IEnumerable<Garment> garments, Garment worn)
         => TakesLegs(worn.Slot) || worn.Slot == "_sho" ? garments.FirstOrDefault(garment => garment.Slot == "_dwn" && garment.Race == worn.Race)?.File : null;
 
-    // The top model drawn with an accessory or a glove, which Proteus reads the source chest size off (Request), else null.
+    // The top model drawn with an accessory, a glove or legs, which Proteus reads the source chest size off (Request), else null.
     public static string? OutfitTop(IEnumerable<Garment> garments, Garment worn)
-        => IsAccessory(worn.Slot) || worn.Slot == "_glv" ? garments.FirstOrDefault(garment => garment.Slot == "_top" && garment.Race == worn.Race)?.File : null;
+        => IsAccessory(worn.Slot) || worn.Slot is "_glv" or "_dwn" ? garments.FirstOrDefault(garment => garment.Slot == "_top" && garment.Race == worn.Race)?.File : null;
 
     // Proteus.Refit.Start's request (docs/refit-ipc.md in the Proteus fork). The source sizes are left for Proteus to read
     // off the models' own body meshes (it reads them reliably), and the source body takes its defaults. A top's skirt,
@@ -249,9 +262,12 @@ internal static class BodyFit
     // reads the sizes it was made on off, and the legs size besides its chest size. A piercing mod's names no outfit, which
     // tells Proteus to read it as piercings. A shoe names the outfit's legs and a
     // glove its top (API 1.27, ProteusRefit.ReadsEndsByOutfit; an older one refuses them): one with no body skin, such as a
-    // thigh-high boot, is read by them, and a shoe is kept outside the stockings those legs draw.
+    // thigh-high boot, is read by them, and a shoe is kept outside the stockings those legs draw. Legs name the chest size
+    // their waistband moves onto (targetTop) and the outfit's top, and the outfit's legs bring their own size words
+    // (outfitLegsHint, SizeWords): both API 1.43 (ProteusRefit.ReadsSizeWords). Legs then answer the top's request too, which
+    // refits them beside it, as long as both name the same.
     public static string Request(Garment garment, string sourceFolder, string targetFolder, string targetSize, IReadOnlyDictionary<string, List<string>> targetChosen,
-        string? targetLegs = null, string? outfitLegs = null, string? sourceHint = null, string? outfitTop = null)
+        string? targetLegs = null, string? outfitLegs = null, string? sourceHint = null, string? outfitTop = null, string? outfitLegsHint = null, string? targetTop = null)
         => JsonSerializer.Serialize(new
         {
             garment = garment.File,
@@ -266,7 +282,9 @@ internal static class BodyFit
             targetSelected = targetChosen,
             targetLegs = TakesLegs(garment.Slot) ? targetLegs : null,
             outfitLegs = garment.Slot == "_sho" || TakesLegs(garment.Slot) && targetLegs is not null ? outfitLegs : null,
-            outfitTop = IsAccessory(garment.Slot) || garment.Slot == "_glv" ? outfitTop : null,
+            outfitLegsHint = garment.Slot == "_dwn" || outfitLegs is null ? null : outfitLegsHint,
+            outfitTop = IsAccessory(garment.Slot) || garment.Slot == "_glv" || garment.Slot == "_dwn" && targetTop is not null ? outfitTop : null,
+            targetTop = garment.Slot == "_dwn" ? targetTop : null,
         });
 
     // A Penumbra modpack whose only content is the models, each at its game path. stamp (Stamp) is its version. The files
@@ -426,6 +444,15 @@ internal static class BodyFit
             || SizeHint("RUE+", ["Dress (Rue+ Large)"]) != "Large" || SizeHint("RUE+", ["Sloppy Fiend- Rue SML", null]) is not null
             || SizeHint("RUE+", ["RueXB+ M", "YAB M"]) is not null || SizeHint("YAB", ["Rue+ M, YAB L"]) != "L")
             throw new InvalidOperationException("A fit's size hint must be the size word right after the source body's name.");
+        // Chosen in two groups: the top, and a cheekier cut of the same legs that the actor does not draw.
+        ModOptionFiles.Served[] served =
+        [
+            new("Chest size", "Medium_Buff", garments[0].GamePath, "top/rue_m.mdl"), new("Panties", "sc small", garments[1].GamePath, "legs/cheeky.mdl"),
+            new("Panties", "wc", garments[1].GamePath, "legs/pants.mdl"),
+        ];
+        if (SizeWords("YAB", garments, garments[0], served, mod, "M") != "YAB Medium_Buff\nYAB Chest size\nM" || SizeWords("YAB", garments, garments[1], served, mod, "M") != "YAB wc\nYAB Panties"
+            || SizeWords("YAB", garments[1..], garments[1], [], mod, "M") != "M" || SizeWords("YAB", garments, garments[1], [], mod, "M") is not null)
+            throw new InvalidOperationException("A garment's size words must be those of the option serving its file, and the mod's own size its main garment's.");
 
         Size[] sizes = [new("chest/small.mdl", "Chest", "Small"), new("Chest\\EXQB.mdl", "Chest", "EXQB")];
         var noBare = new HashSet<string>();
@@ -461,6 +488,15 @@ internal static class BodyFit
                 || root.GetProperty("targetLegs").ValueKind != JsonValueKind.Null || root.GetProperty("outfitLegs").ValueKind != JsonValueKind.Null
                 || root.GetProperty("sourceHint").ValueKind != JsonValueKind.Null)
                 throw new InvalidOperationException("A refit request must name the garment, its slot and race, and the chosen target size.");
+        }
+        using (var waist = JsonDocument.Parse(Request(garments[1], "C:/mods/Rue+", "C:/mods/RUEXB+", "legs/a.mdl", new Dictionary<string, List<string>>(), null, null, "YAB wc", OutfitTop(garments, garments[1]), "YAB wc", "chest/small.mdl")))
+        using (var beneath = JsonDocument.Parse(Request(garments[0], "C:/mods/Rue+", "C:/mods/RUEXB+", "chest/small.mdl", new Dictionary<string, List<string>>(), "legs/a.mdl", garments[1].File, "M", null, "YAB wc", "chest/small.mdl")))
+        using (var older = JsonDocument.Parse(Request(garments[1], "C:/mods/Rue+", "C:/mods/RUEXB+", "legs/a.mdl", new Dictionary<string, List<string>>(), outfitTop: garments[0].File)))
+        {
+            if (waist.RootElement.GetProperty("targetTop").GetString() != "chest/small.mdl" || waist.RootElement.GetProperty("outfitTop").GetString() != garments[0].File
+                || waist.RootElement.GetProperty("outfitLegsHint").ValueKind != JsonValueKind.Null || beneath.RootElement.GetProperty("outfitLegsHint").GetString() != "YAB wc"
+                || beneath.RootElement.GetProperty("targetTop").ValueKind != JsonValueKind.Null || older.RootElement.GetProperty("outfitTop").ValueKind != JsonValueKind.Null)
+                throw new InvalidOperationException("Only legs may name the chest their waistband moves onto, and their outfit's top only with it.");
         }
         using (var hinted = JsonDocument.Parse(Request(garments[0], "C:/mods/Rue+", "C:/mods/RUEXB+", "chest/small.mdl", new Dictionary<string, List<string>>(), sourceHint: "M")))
         {

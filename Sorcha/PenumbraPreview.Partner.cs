@@ -110,6 +110,9 @@ internal sealed partial class PenumbraPreview
             var animations = FolderOf(mod.Directory) is { } folder
                 ? files.Layout.Files(choices, files.Defaults, folder)
                 : new Dictionary<string, string>(StringComparer.Ordinal);
+            // The partner can take a mod or an option the actor does not wear, so CrashingMod has not covered it.
+            foreach (var path in animations.Where(animation => files.CrashingFiles?.Contains(animation.Value) == true).Select(animation => animation.Key).ToArray())
+                animations.Remove(path);
             if (animations.Count == 0)
             {
                 log.Warning("The partner's choices give it none of the mod's animation files.");

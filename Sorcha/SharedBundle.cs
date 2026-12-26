@@ -3,6 +3,7 @@ using SharpCompress.Common;
 
 namespace Sorcha;
 
+// Which version of a bundle a shared look asks for, by the name of its mod (BundleVersion decides for a card's click).
 // One race-specific modpack can be listed only under its creator's bundle. A numbered face distinguishes
 // the vanilla bundle from the same creator's named sculpts. It doesn't identify the individual modpack.
 internal static partial class SharedBundle
@@ -24,13 +25,13 @@ internal static partial class SharedBundle
 
     // A local body mod cannot decide a partner's race or piercing version. Some ZIP bundles
     // put the race only in a folder and give the actual modpack an unrelated filename.
-    public static int Version(string path, PackageReport report, string? name, string bodyMod, CancellationToken cancellation)
+    public static int Version(string path, PackageReport report, string name, string bodyMod, CancellationToken cancellation)
     {
         string[] labels = [.. report.Variants.Select(item => item.Label)];
-        var version = name is null ? -1 : SharedModMatch.Version(labels, name);
+        var version = SharedModMatch.Version(labels, name);
         if (version >= 0)
             return version;
-        if (name is null || !HasRaceVersion(name))
+        if (!HasRaceVersion(name))
             return BodyMods.FittingVersion(labels, bodyMod);
         if (report.Kind != PackageKind.Bundle)
             return -1;

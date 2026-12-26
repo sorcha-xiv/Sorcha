@@ -24,7 +24,7 @@ internal sealed partial class XmaSearch
     // A mod XMA hosts no file of (SearchItem.Hosted) that no earlier read decided at this version is a card at once, with
     // its picture, and its action icon spins (IsChecking) until its page is read: one linking to Heliosphere
     // or another supported package (ReadLinkedModAsync) becomes one click. The others open on XMA for the session and
-    // stay out of later ones (not-one-click-6.json). Each such page is read once rather than checked on click, and
+    // stay out of later ones (not-one-click-7.json). Each such page is read once rather than checked on click, and
     // behind the cards: waiting for those reads before showing a page would make a first visit take about a second per
     // such mod with nothing on screen. A card that turns out to open on XMA keeps its place, so the page does not drift.
     // Only the list page on screen is checked, in card order, after the search pages it needs and before the next page's
@@ -59,7 +59,7 @@ internal sealed partial class XmaSearch
             await read.WaitAsync(cancellation).ConfigureAwait(false);
         }
         catch (InvalidDataException exception) when (readBefore || exception.Message is NsfwHidden or MegaClient.NotAnswering or DriveClient.NotAnswering
-            or PatreonClient.NotAnswering or TrelloCard.NotAnswering)
+            or PatreonClient.NotAnswering or TrelloCard.NotAnswering or ShortLinks.NotAnswering)
         {
         }
         catch (InvalidDataException)

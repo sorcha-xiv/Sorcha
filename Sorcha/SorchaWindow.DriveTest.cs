@@ -74,7 +74,7 @@ internal sealed partial class SorchaWindow
                     FinishDriveTest(false, $"The mod page links to no Google Drive folder ({XmaPageFacts(page.Result)}; links: {DownloadLinkFacts(page.Result)}).");
                     return;
                 }
-                driveTestChoice = XmaSearch.ReadLinkedModAsync(page.Result, nsfw: true, xma.Mega, xma.Drive, xma.Patreon, CancellationToken.None);
+                driveTestChoice = XmaSearch.ReadLinkedModAsync(page.Result, nsfw: true, xma, CancellationToken.None);
                 SetDriveTestStep(DriveTestStep.Choosing);
                 break;
 

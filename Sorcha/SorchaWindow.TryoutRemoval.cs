@@ -56,9 +56,10 @@ internal sealed partial class SorchaWindow
 
     // An installed mod's card picture: the site picture of a tryout, else the package's own, else the thumbnail of the
     // XIV Mod Archive mod it came from when Sorcha read that mod's page (XmaSearch.InstalledFrom), fetched like an XMA
-    // card's when first shown.
+    // card's when first shown. A mod being updated leaves the ledger until its update arrives, so its card keeps the
+    // picture it had.
     private string? InstalledPicture(ModChoice mod)
-        => tryoutLedger.Picture(mod.Directory) ?? mod.ThumbnailPath
+        => tryoutLedger.Picture(mod.Directory) ?? (IsUpdating(mod) ? tryout!.Entry.ThumbnailPath : null) ?? mod.ThumbnailPath
             ?? (xmaSearch.InstalledFrom(mod.XmaId, mod.Name) is { } source ? online.Picture(source) : null);
 
     // True while that XMA thumbnail is on its way, so the card shows the loading spinner rather than its part's icon.

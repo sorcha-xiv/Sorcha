@@ -117,6 +117,16 @@ internal sealed partial class XmaSearch
             || LinkedOf(Page(1, 4, "Ribbon", trello, $$"""{ "m": { "link": "{{mega}}", "order": 1, "upload_id": null } }""")) != mega
             || ReadMod(Page(1, 4, "Ribbon", trello)) is not null)
             throw new InvalidOperationException("A Trello card can lead to a package only when a direct download is missing.");
+        // Mod 7560's shape: no primary download, the original mod's page, then a short link to the file.
+        const string shortened = "https://bit.ly/2kuEEPB";
+        var behindShort = $$"""{ "o": { "link": "https://www.xivmodarchive.com/modid/7349", "order": 0, "upload_id": null }, "s": { "link": "{{shortened}}", "order": 1, "upload_id": null } }""";
+        if (LinkedOf(Page(1, 1, "Topless", string.Empty, behindShort)) != shortened || LinkedOf(Page(1, 1, "Topless", mega, behindShort)) != mega
+            || LinkedOf(Page(1, 1, "Topless", trello, behindShort)) != trello || LinkedSiteOf(shortened).NotAnswering != ShortLinks.NotAnswering)
+            throw new InvalidOperationException("A short link must be asked only when the page names no host Sorcha knows.");
+        const string oldUpload = """{ "n": { "link": "/modid/1/files/new.zip", "order": 2, "upload_id": 3 } }""";
+        if (ReadMod(Page(1, 4, "Old", "/modid/1/files/old.ttmp"))?.File.Name != "old.ttmp"
+            || ReadMod(Page(1, 4, "Both", "/modid/1/files/old.ttmp", oldUpload))?.File.Name != "new.zip")
+            throw new InvalidOperationException("An old TexTools pack XMA hosts counts only when nothing newer is beside it.");
 
         // Mod 20415's shape: the primary download is a Drive folder; a Mega link before it in the page's order wins.
         const string drive = "https://drive.google.com/drive/folders/1uZlSocvNOGbryPESvzeLlTmVtUL2XfYG";

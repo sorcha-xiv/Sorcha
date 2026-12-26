@@ -7,7 +7,8 @@ namespace Sorcha;
 // Which body mod the character uses, read from the actor's gender and the body mods on for it: a bundle's version named
 // for it is the one a click installs (BodyMods.FittingVersion) and its row says it fits, the online body filter starts on
 // it, and Fit to my body fits onto it. Only a mod that replaces the body itself counts (ReplacesBody), since skins and
-// outfits are named for a body too. When that leaves the body open, nothing can be fitted, and a clothing card says why.
+// outfits are named for a body too. When that leaves the body open, nothing can be fitted, and the card of clothes or
+// body piercings says why.
 internal sealed partial class SorchaWindow
 {
     // How often an unsettled body is read again: turning a body mod on or off in Penumbra changes nothing Sorcha keeps.
@@ -16,10 +17,10 @@ internal sealed partial class SorchaWindow
     // Label: the body (a BodyMods label), empty when none is on or several are. Mods: the names of the mods it was read from.
     private sealed record CharacterBody(string Label, string[] Mods)
     {
-        // Why clothes cannot be fitted while Label is empty, for their card.
+        // Why a mod cannot be fitted while Label is empty, for its card.
         public string Problem { get; } = Label.Length > 0 ? string.Empty
-            : Mods.Length == 0 ? "Cannot fit clothes: Sorcha finds no body mod on your character."
-            : $"Cannot fit clothes with several bodies on: {string.Join(", ", Mods)}.";
+            : Mods.Length == 0 ? "Cannot fit this: Sorcha finds no body mod on your character."
+            : $"Cannot fit this with several bodies on: {string.Join(", ", Mods)}.";
     }
 
     private CharacterBody? characterBody;
@@ -61,11 +62,13 @@ internal sealed partial class SorchaWindow
         => preview.ActiveLayers.FirstOrDefault(layer => IsSelectedMod(layer.ModDirectory, mod.Directory)) is { } layer
             ? layer.Enabled : preview.IsEnabledFor(brio.Actor, mod.Directory);
 
-    // Whether a mod is clothing made per body, on the chest or legs, with a model to fit (a recolor has none).
+    // Whether a mod is made per body, with a model to fit (a recolor has none): clothing on the chest or legs, or piercings
+    // through the body's skin.
     private bool IsMadePerBody(ModChoice mod)
-        => (mod.Categories & ClothingParts) != 0 && !RequirementOf(mod).NeedsBase && modEquipment.Any(item => item.Slot is ApiEquipSlot.Body or ApiEquipSlot.Legs);
+        => !RequirementOf(mod).NeedsBase && (IsBodyPiercingMod(mod)
+            || (mod.Categories & ClothingParts) != 0 && modEquipment.Any(item => item.Slot is ApiEquipSlot.Body or ApiEquipSlot.Legs));
 
-    // On a clothing card, in place of the Fit to switch, why there is none. A character with no body mod at all is told only
+    // On the card of such a mod, in place of the Fit to switch, why there is none. A character with no body mod at all is told only
     // when Sorcha Refit runs, since a player without it may well wear the game's own body.
     private void DrawUnsettledBody(ModChoice mod)
     {

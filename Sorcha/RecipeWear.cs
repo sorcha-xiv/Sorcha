@@ -104,6 +104,11 @@ internal sealed class RecipeWear
             Status = $"{recipe.Name} cannot be worn: {string.Join("; ", missing)}.";
             return false;
         }
+        if (preview.CrashingMod(recipe.Layers) is { } crashing)
+        {
+            Status = crashing;
+            return false;
+        }
         if (preview.PlayerCollection() is not { } collection)
         {
             Status = preview.Status;

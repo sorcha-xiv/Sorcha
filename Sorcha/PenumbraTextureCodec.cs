@@ -1,13 +1,14 @@
 using System.Buffers.Binary;
 using System.Text.RegularExpressions;
 using Dalamud.Plugin.Services;
+using Penumbra.Api.Enums;
 
 namespace Sorcha;
 
 // Penumbra's texture conversion as Sorcha uses it, so Sorcha holds no image decoder or encoder of its own: any texture
 // Penumbra reads is decoded to the uncompressed .tex that TattooBuilder.ReadRgbaTex reads back, and pixels are written as
 // a BC7 .tex with mipmaps. Every conversion has a time limit, and a refusal is logged without the paths Penumbra's
-// message may hold. Used by TattooBuilder (a tattoo laid over the skin) and DawntrailUpgrade (old hair textures repacked).
+// message may hold. Used by TattooBuilder (a tattoo laid over the skin) and DawntrailUpgrade (old textures repacked).
 internal sealed partial class PenumbraTextureCodec(PenumbraPreview penumbra, IPluginLog log)
 {
     private const int HeaderBytes = 80;
@@ -36,11 +37,11 @@ internal sealed partial class PenumbraTextureCodec(PenumbraPreview penumbra, IPl
         throw new InvalidDataException($"Penumbra could not {action}.");
     }
 
-    // Red, green, blue, alpha bytes, width pixels a row, written to output as a BC7 .tex with mipmaps. Throws
-    // InvalidDataException with a message for the player.
-    public async Task WriteAsync(byte[] rgba, int width, string output, string action, CancellationToken cancellation)
+    // Red, green, blue, alpha bytes, width pixels a row, written to output as a .tex of the given kind with mipmaps.
+    // Throws InvalidDataException with a message for the player.
+    public async Task WriteAsync(byte[] rgba, int width, string output, string action, CancellationToken cancellation, TextureType type = TextureType.Bc7Tex)
     {
-        if (!await ConvertAsync(() => penumbra.WriteTexture(rgba, width, output), action, "its pixels", cancellation).ConfigureAwait(false))
+        if (!await ConvertAsync(() => penumbra.WriteTexture(rgba, width, output, type), action, "its pixels", cancellation).ConfigureAwait(false))
             throw new InvalidDataException($"Penumbra could not {action}.");
     }
 

@@ -5,13 +5,13 @@ namespace Sorcha;
 // /sorcha test bust: shows bust sizes and heights past 100 on a female body long enough to record
 // (tools\Record-Sorcha.ps1 -Test bust). It opens Character > Body, which shows the body without its outfit, makes the
 // actor female if it is not (a preview, like the Gender row), then holds bust size 100, 185, the maximum (300), 100 and
-// the maximum, then height 150, 100 and the maximum (200), with the sliders on screen. Each size goes through the
-// slider's path (PreviewNative), and at each stop both sliders must still show exactly their last size. The numbers
-// alone do not prove the drawing (a Glamourer bust past 100 held its value but was drawn as 100); a recording
-// (tools\Record-Sorcha.ps1 -Test bust) does. Both maximums must then hold
-// through a change to another race, which starts from the creator's defaults (KeepBoostSizes). Exit puts everything
-// back. The real character shares the studio's Glamourer state, so sync pairs may see the female preset for the test's
-// 30 seconds, as with the presentation test.
+// the maximum, then height 150, 100, 101 and the maximum (200), with the sliders on screen. Each size goes through the
+// slider's path (PreviewNative), and at each stop both sliders must still show exactly their last size, and the skeleton
+// must be drawn at that height's scale. The slider's number alone does not prove a bust's drawing (a Glamourer bust past
+// 100 held its value but was drawn as 100); a recording (tools\Record-Sorcha.ps1 -Test bust) does. Both maximums must
+// then hold through a change to another race, which starts from the creator's defaults (KeepBoostSizes). Exit puts
+// everything back. The real character shares the studio's Glamourer state, so sync pairs may see the female preset for
+// the test's 35 seconds, as with the presentation test.
 internal sealed partial class SorchaWindow
 {
     private enum BustTestStep
@@ -29,7 +29,7 @@ internal sealed partial class SorchaWindow
     private static readonly (SizeBoost Boost, int Size)[] BustTestStops =
     [
         (SizeBoost.Bust, 100), (SizeBoost.Bust, 185), (SizeBoost.Bust, SizeBoost.Bust.Maximum), (SizeBoost.Bust, 100), (SizeBoost.Bust, SizeBoost.Bust.Maximum),
-        (SizeBoost.Height, 150), (SizeBoost.Height, 100), (SizeBoost.Height, SizeBoost.Height.Maximum),
+        (SizeBoost.Height, 150), (SizeBoost.Height, 100), (SizeBoost.Height, 101), (SizeBoost.Height, SizeBoost.Height.Maximum),
     ];
 
     private BustTestStep bustTestStep;
@@ -42,8 +42,8 @@ internal sealed partial class SorchaWindow
     {
         if (!CanStartTest("[Sorcha bust]", "bust"))
             return;
-        Trace("test.bust.start", true, $"Opening the studio to show bust sizes 100, 185 and {SizeBoost.Bust.Maximum}, then heights 150, 100 and {SizeBoost.Height.Maximum}, on a female body.");
-        chatGui.Print("[Sorcha bust] Showing bust sizes and heights past 100 in GPose for about 30 seconds.");
+        Trace("test.bust.start", true, $"Opening the studio to show bust sizes 100, 185 and {SizeBoost.Bust.Maximum}, then heights 150, 100, 101 and {SizeBoost.Height.Maximum}, on a female body.");
+        chatGui.Print("[Sorcha bust] Showing bust sizes and heights past 100 in GPose for about 35 seconds.");
         Open();
         bustTestStep = BustTestStep.WaitingForStudio;
         bustTestRaceChanged = false;
@@ -84,7 +84,7 @@ internal sealed partial class SorchaWindow
                     return;
                 foreach (var boost in SizeBoost.All)
                 {
-                    if (BustTestSize(boost) is { } held && !SizeHeld(boost, held, out var problem))
+                    if (BustTestSize(boost) is { } held && !(SizeHeld(boost, held, out var problem) && (boost != SizeBoost.Height || HeightDrawn(held, out problem))))
                     {
                         FailBustTest(problem);
                         return;
@@ -120,7 +120,7 @@ internal sealed partial class SorchaWindow
             case BustTestStep.WaitingForExit:
                 if (isOpen || !IsSessionRestored || brio.IsGPosing)
                     return;
-                FinishBustTest(true, $"Bust sizes 100, 185 and {SizeBoost.Bust.Maximum} and heights 150, 100 and {SizeBoost.Height.Maximum} showed on the bare body under Character > Body, both maximums held through a race change, and the studio closed with everything restored.");
+                FinishBustTest(true, $"Bust sizes 100, 185 and {SizeBoost.Bust.Maximum} and heights 150, 100, 101 and {SizeBoost.Height.Maximum} showed on the bare body under Character > Body, both maximums held through a race change, and the studio closed with everything restored.");
                 break;
         }
     }
@@ -157,6 +157,16 @@ internal sealed partial class SorchaWindow
         var slider = glamourer.Control(boost.Field) is { } control ? NativeSliderValue(control) : (int?)null;
         problem = native == SizeBoost.Native(size) && block == SizeBoost.Block(size) && !old && slider == size ? string.Empty
             : $"{boost.GroupName} {size} did not hold (Glamourer reports {native}, size mod option {(block > 0 ? $"past {100 * block}" : "off")}{(old ? ", an older size layer on" : string.Empty)}, slider {slider?.ToString() ?? "missing"}).";
+        return problem.Length == 0;
+    }
+
+    // The actor's skeleton is drawn at the scale its clan's height gives the size, whatever model scale it has.
+    private bool HeightDrawn(int size, out string problem)
+    {
+        var wanted = ActorHeightRange()?.Scale(size);
+        var drawn = brio.Actor is { } actor && CharacterHeight.Read(actor.Address) is { ModelScale: > 0 } height ? height.SkeletonScale / height.ModelScale : (float?)null;
+        problem = wanted is { } expected && drawn is { } scale && MathF.Abs(expected - scale) < 0.002f ? string.Empty
+            : $"Height {size} is drawn at scale {drawn?.ToString("F3") ?? "unknown"} instead of {wanted?.ToString("F3") ?? "unknown"}.";
         return problem.Length == 0;
     }
 

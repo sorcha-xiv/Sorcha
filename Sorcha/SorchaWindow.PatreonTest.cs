@@ -74,7 +74,7 @@ internal sealed partial class SorchaWindow
                     FinishPatreonTest(false, $"The mod page links to no Patreon post ({XmaPageFacts(page.Result)}; links: {DownloadLinkFacts(page.Result)}).");
                     return;
                 }
-                patreonTestChoice = XmaSearch.ReadLinkedModAsync(page.Result, nsfw: true, xma.Mega, xma.Drive, xma.Patreon, CancellationToken.None);
+                patreonTestChoice = XmaSearch.ReadLinkedModAsync(page.Result, nsfw: true, xma, CancellationToken.None);
                 SetPatreonTestStep(PatreonTestStep.Choosing);
                 break;
 

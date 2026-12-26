@@ -46,6 +46,8 @@ internal sealed partial class SorchaWindow
     private static readonly TimeSpan TryoutTestLimit = TimeSpan.FromSeconds(90);
     // The tattoo test downloads through Sorcha's browser first.
     private static readonly TimeSpan TattooTestLimit = TimeSpan.FromMinutes(4);
+    // The dawntrail test ends by building the update of every installed mod that needs one, seconds each.
+    private static readonly TimeSpan DawntrailTestLimit = TimeSpan.FromMinutes(20);
     // "HEARTSTEEL Kayn Tattoo for TBSE": one transparent overlay, "Tattoo Overlay.png", hosted on XMA.
     private const string TattooTestModId = "104670";
     // A built texture streams in after the redraw; the files on the character are measured again this long.
@@ -128,8 +130,7 @@ internal sealed partial class SorchaWindow
     {
         if (tryoutTestStep == TryoutTestStep.Idle)
             return;
-        // The dawntrail test ends by updating the installed mods that need it, seconds each.
-        if (Stopwatch.GetElapsedTime(tryoutTestStarted) > (tryoutTestKind is "tattoo" or "dawntrail" ? TattooTestLimit : TryoutTestLimit))
+        if (Stopwatch.GetElapsedTime(tryoutTestStarted) > (tryoutTestKind switch { "tattoo" => TattooTestLimit, "dawntrail" => DawntrailTestLimit, _ => TryoutTestLimit }))
         {
             FailTryoutTest($"Timed out. {actionStatus}");
             return;

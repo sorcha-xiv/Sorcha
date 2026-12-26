@@ -3,7 +3,7 @@
     "Author": "Sorcha",
     "Name": "Sorcha",
     "InternalName": "Sorcha",
-    "AssemblyVersion": "0.1.9.0",
+    "AssemblyVersion": "0.1.10.0",
     "Punchline": "Try appearance mods on your character, then keep the look you like.",
     "Description": "Pick a body part and browse your installed Penumbra mods, XIV Mod Archive, Glamour Dresser and the game's own options for it. One click downloads a mod and previews it on your character in GPose, and Exit puts everything back. Keep this look saves it and wears it on your character. Needs Penumbra, Glamourer and Brio; keeps Chat 2 usable in the studio when it is installed. To fit clothing made for another body mod to yours, also install Sorcha Refit from this repository.",
     "Tags": [
@@ -19,20 +19,20 @@
     "DalamudApiLevel": 15,
     "RepoUrl": "https://github.com/sorcha-xiv/Sorcha",
     "IconUrl": "https://github.com/sorcha-xiv/Sorcha/raw/main/Sorcha/images/icon.png",
-    "DownloadLinkInstall": "https://github.com/sorcha-xiv/Sorcha/releases/download/v0.1.9/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/sorcha-xiv/Sorcha/releases/download/v0.1.9/latest.zip",
+    "DownloadLinkInstall": "https://github.com/sorcha-xiv/Sorcha/releases/download/v0.1.10/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/sorcha-xiv/Sorcha/releases/download/v0.1.10/latest.zip",
     "IsHide": false,
     "IsTestingExclusive": false,
     "AcceptsFeedback": false,
-    "LastUpdate": 1798152157
+    "LastUpdate": 1798298842
   },
   {
     "Author": "Solona, Sorcha",
     "Name": "Sorcha Refit",
     "InternalName": "SorchaRefit",
-    "AssemblyVersion": "2612.2389.0.0",
+    "AssemblyVersion": "2612.2402.0.0",
     "Punchline": "Proteus's body refit for Sorcha's Fit to your body switch",
-    "Description": "The body refit from Proteus by Solona, on its own, for Sorcha's Fit to your body switch. It has no window or command and changes no mod: it refits a piece of clothing only when Sorcha asks, and Sorcha installs the result as a separate mod. It installs beside Proteus, which you can keep or leave out. On first start it downloads Proteus's body texture maps (about 270 MB). Covered by the Proteus Licence 2.0, including Part 1, section B: https://github.com/sorcha-xiv/proteus/blob/sorcha-refit-v2612.2389.0.0/LICENSE",
+    "Description": "The body refit from Proteus by Solona, on its own, for Sorcha's Fit to your body switch. It has no window or command and changes no mod: it refits a piece of clothing only when Sorcha asks, and Sorcha installs the result as a separate mod. It installs beside Proteus, which you can keep or leave out. On first start it downloads Proteus's body texture maps (about 270 MB). Covered by the Proteus Licence 2.0, including Part 1, section B: https://github.com/sorcha-xiv/proteus/blob/sorcha-refit-v2612.2402.0.0/LICENSE",
     "Tags": [
       "sorcha",
       "refit",
@@ -44,11 +44,11 @@
     "DalamudApiLevel": 15,
     "RepoUrl": "https://github.com/sorcha-xiv/proteus",
     "IconUrl": "https://raw.githubusercontent.com/sorcha-xiv/proteus/refs/heads/sorcha/refit-ipc/SorchaRefit/images/icon.png",
-    "DownloadLinkInstall": "https://raw.githubusercontent.com/sorcha-xiv/proteus/packages/sorcha-refit/v2612.2389.0.0/latest.zip",
-    "DownloadLinkUpdate": "https://raw.githubusercontent.com/sorcha-xiv/proteus/packages/sorcha-refit/v2612.2389.0.0/latest.zip",
+    "DownloadLinkInstall": "https://raw.githubusercontent.com/sorcha-xiv/proteus/packages/sorcha-refit/v2612.2402.0.0/latest.zip",
+    "DownloadLinkUpdate": "https://raw.githubusercontent.com/sorcha-xiv/proteus/packages/sorcha-refit/v2612.2402.0.0/latest.zip",
     "IsHide": false,
     "IsTestingExclusive": false,
     "AcceptsFeedback": false,
-    "LastUpdate": 1798152157
+    "LastUpdate": 1798298842
   }
 ]

@@ -117,7 +117,7 @@ internal static class PieceCover
             throw new InvalidOperationException("Only solid cloth next to a piece on the trunk may cover it.");
 
         // Studs a and d: a has a second part above the shirt, d is all under it. A part without a variant attribute counts for none.
-        var studs = new ModelFile(["atr_rv_d", "atr_nek", "atr_rv_a"],
+        var studs = new ModelFile(["atr_rv_d", "atr_nek", "atr_rv_a"], [],
             [Square(0.005f, 0, 1.2f, 0.12f, 0b001), Square(0.005f, 0.03f, 1.2f, 0.12f, 0b011), Square(0.005f, 0, 1.2f, 0.12f, 0b100), Square(0.005f, 0, 1.4f, 0.12f, 0b100),
                 Square(0.005f, 0, 1.2f, 0.12f, 0b010)]);
         if (CoveredAttributes([new(Square(0.1f, 0, 1.2f, 0.13f), solid)], studs) != 1 << 3 || CoveredAttributes([], studs) != 0

@@ -52,6 +52,8 @@ internal sealed partial class SorchaWindow
         // The Updating stage: the arrival's directory, the pack DawntrailUpgrade writes (null when nothing needed it), and
         // whether the package now installing is that updated pack. Updating is set by the updating thread once it starts.
         public string Arrived { get; set; } = string.Empty;
+        // Set when an installed mod's click started the update rather than an install (UpdateInstalledTryout).
+        public ModChoice? Replaces { get; init; }
         public Task<string?>? Update { get; set; }
         public bool Updated { get; set; }
         public bool Updating;
@@ -97,7 +99,7 @@ internal sealed partial class SorchaWindow
     }
 
     private string TryoutStageText => tryout is not { } current ? "Checking"
-        : current.Stage == TryoutStage.Updating ? Volatile.Read(ref current.Updating) ? "Updating" : "Installing"
+        : current.Stage == TryoutStage.Updating ? Volatile.Read(ref current.Updating) ? "Updating" : current.Replaces is null ? "Installing" : "Checking"
         : current.Stage == TryoutStage.Installing ? "Installing"
         : Volatile.Read(ref current.Building) ? "Building"
         : current.Entry.Downloaded ? "Checking" : "Downloading";
@@ -224,7 +226,10 @@ internal sealed partial class SorchaWindow
             if (!current.Preparing.IsCompletedSuccessfully)
             {
                 var error = current.Preparing.Exception?.GetBaseException();
-                FailTryout(error is InvalidDataException ? error.Message : $"{current.Entry.Title} could not be prepared.", error?.GetType().Name ?? "Canceled");
+                // The versions are listed in the card's details, unless the player went on to another card meanwhile.
+                if (error is ChooseVersionException && current is { Over: null, Finish: null } && selectedOnlineKey == current.Entry.Mod.Key)
+                    detailsOpen = true;
+                FailTryout(error is InvalidDataException or ChooseVersionException ? error.Message : $"{current.Entry.Title} could not be prepared.", error?.GetType().Name ?? "Canceled");
                 return;
             }
 

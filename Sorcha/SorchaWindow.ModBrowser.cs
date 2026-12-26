@@ -261,6 +261,7 @@ internal sealed partial class SorchaWindow
     private bool DrawModCard(ModChoice mod, float width, float imageHeight, float scale)
     {
         var active = IsPreviewed(mod);
+        var progress = UpdateProgress(mod);
         return DrawCard(
             mod.Directory,
             new CardLook(
@@ -270,8 +271,8 @@ internal sealed partial class SorchaWindow
                 active,
                 detailsOpen && selectedOnlineKey.Length == 0 && IsSelectedMod(selectedModDirectory, mod.Directory),
                 installedSummaries.GetValue(mod.AffectedItems, Summarize),
-                null,
-                ActionIcon: active ? FontAwesomeIcon.EyeSlash : FontAwesomeIcon.Eye,
+                progress,
+                ActionIcon: progress is not null ? default : active ? FontAwesomeIcon.EyeSlash : FontAwesomeIcon.Eye,
                 ActionTooltip: active ? "Take it off your character" : "Preview on your character",
                 ActionColor: active ? Success : null,
                 PictureComing: InstalledPictureComing(mod)),
@@ -281,7 +282,7 @@ internal sealed partial class SorchaWindow
             () =>
             {
                 selectedOnlineKey = string.Empty;
-                ToggleMod(mod);
+                ToggleInstalled(mod);
             });
     }
 

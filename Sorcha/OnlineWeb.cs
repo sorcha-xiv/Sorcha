@@ -13,7 +13,8 @@ internal sealed class TransferCutException(string message) : IOException(message
 // (ModSource.OwnsDownload, OwnsPackage); any other address is refused here, whatever a listing or a page says. Mega's
 // API calls and file streams (MegaClient) and Google Drive's folder listings, file probes and streams (DriveClient) come
 // through PostJsonAsync, GetTextAsync, GetFirstByteAsync and GetStreamAsync with those hosts' own rules.
-// Redirects are not followed (a redirect could leave the allowed host), cookies are not kept, only 200 is accepted
+// Redirects are not followed (a redirect could leave the allowed host; GetRedirectAsync only reports where a short link
+// leads, ShortLinks), cookies are not kept, only 200 is accepted
 // (206 too for GetFirstByteAsync's one-byte range), and every body is read with a size cap,
 // so a hostile or broken answer can cost at most that many bytes. Sorcha names itself in the user agent, so a site
 // can tell its requests apart.
@@ -96,6 +97,21 @@ internal sealed class OnlineWeb : IDisposable
             catch (UnauthorizedAccessException) { }
             throw;
         }
+    }
+
+    // Where an address the caller's host rule allows redirects to, without going there; null when it redirects nowhere (a
+    // link that is gone, or a page of its own). The caller checks the address it gets. Throws HttpRequestException for any
+    // other answer, ArgumentException for a refused address, or OperationCanceledException.
+    public async Task<string?> GetRedirectAsync(Uri address, Func<Uri, bool> allowed, CancellationToken cancellation)
+    {
+        if (!allowed(address))
+            throw new ArgumentException("The address is not one this request may reach.", nameof(address));
+        using var response = await GetHeadersAsync(address.AbsoluteUri, cancellation).ConfigureAwait(false);
+        if (response.StatusCode is >= HttpStatusCode.MultipleChoices and < HttpStatusCode.BadRequest)
+            return response.Headers.Location is { IsAbsoluteUri: true } target ? target.AbsoluteUri : null;
+        if (response.StatusCode is not (HttpStatusCode.NotFound or HttpStatusCode.Gone))
+            EnsureOk(response);
+        return null;
     }
 
     // One JSON API call (Mega's), POSTed to an address the caller's host rule allows; the answer as text. Throws like

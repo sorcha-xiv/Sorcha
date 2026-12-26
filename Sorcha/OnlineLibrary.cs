@@ -12,6 +12,9 @@ internal sealed record OnlineEntry(OnlineMod Mod, string Title, string Folder, s
 // A package ready for Penumbra's importer: the file to hand over and the mod name it will arrive under.
 internal sealed record PreparedPackage(string Path, string ModName, long Bytes);
 
+// The downloaded file holds several versions and nothing tells which one to install; the message is for the player.
+internal sealed class ChooseVersionException(string message) : Exception(message);
+
 // The files behind the online cards, under Sorcha's config folder. Each folder online\<site> holds one site's files
 // (online\xma and online\gd), and every site's files are laid out the same way:
 //   listing.json                   a listing on disk (OnlineCatalog): Glamour Dresser's, written from its published index
@@ -244,10 +247,10 @@ internal sealed class OnlineLibrary
     }
 
     // Downloads a listed download first, or checks a placed file against the listing's SHA-256; then takes the
-    // chosen modpack out of a bundle (when the player has not chosen: the only one, else the one named like sharedName,
-    // else a matching body mod for packages without a race version) and checks the package that will go to Penumbra.
+    // chosen modpack out of a bundle (when the player has not chosen: the only one, else the one BundleVersion picks for a
+    // card's click or SharedBundle for sharedName) and checks the package that will go to Penumbra.
     // Progress runs from 0 to 1. Throws InvalidDataException with a message for the player when the package cannot be
-    // installed.
+    // installed, or ChooseVersionException when only the player can tell which version to install.
     // tattoo: what a package of loose textures is built with; null when the click could not offer it.
     // sharedName: the package a shared look asks for, which names its version of a bundle; null for a card's click.
     public Task<PreparedPackage> PrepareAsync(OnlineEntry entry, PackageVariant? variant, Action<double> progress, CancellationToken cancellation,
@@ -285,22 +288,24 @@ internal sealed class OnlineLibrary
             {
                 if (variant is null)
                 {
-                    var fitting = report.Variants.Count == 1 ? 0 : SharedBundle.Version(path, report, sharedName, bodyMod, cancellation);
+                    var fitting = report.Variants.Count == 1 ? 0
+                        : sharedName is null ? BundleVersion.Pick(entry.Mod.Name, report.Variants, bodyMod)
+                        : SharedBundle.Version(path, report, sharedName, bodyMod, cancellation);
                     if (fitting >= 0)
                         variant = report.Variants[fitting];
                 }
                 if (variant is null && report.Variants.Count > 1)
-                    throw new InvalidDataException($"{entry.Title} comes in {report.Variants.Count} versions. Choose one in its details.");
+                    throw new ChooseVersionException($"{entry.Title} comes in {report.Variants.Count} versions. Choose one in its details.");
                 if (variant is null || !report.Variants.Contains(variant))
                     throw new InvalidDataException("Choose a version of this mod first.");
                 // A texture on its own is the downloaded file; one in an archive is taken out like a bundle's modpack.
-                if (variant.Entry.Length > 0)
+                if (variant.Entry.Length > 0 || report.Kind == PackageKind.Bundle)
                 {
                     var limit = report.Kind == PackageKind.Textures ? ModPackage.MaxTextureBytes : ModPackage.MaxPackageBytes;
                     var last = report.Kind == PackageKind.Textures ? 0.7 : 1.0;
                     path = UnpackedPath(entry, report, variant);
-                    if (!File.Exists(path) || new FileInfo(path).Length != variant.Bytes)
-                        Unpack(entry.PackagePath, variant.Entry, path, limit, value => progress(share + value * (last - share)), cancellation);
+                    if (!IsUnpacked(path, report, variant))
+                        Unpack(entry, report, variant, path, limit, value => progress(share + value * (last - share)), cancellation);
                     share = last;
                 }
                 if (report.Kind == PackageKind.Textures)
@@ -346,13 +351,34 @@ internal sealed class OnlineLibrary
             return pack;
         }, cancellation);
 
-    // Takes one modpack out of a bundle (or one texture out of an archive of them), with words for the player when the
-    // archive or the disk refuses.
-    private void Unpack(string bundle, string entryName, string destination, long maxBytes, Action<double> progress, CancellationToken cancellation)
+    // Takes one modpack out of a bundle (or one texture out of an archive of them), an old TexTools pack rewritten on the
+    // way, with words for the player when the archive or the disk refuses.
+    private void Unpack(OnlineEntry entry, PackageReport report, PackageVariant variant, string destination, long maxBytes, Action<double> progress, CancellationToken cancellation)
     {
+        var bundle = entry.PackagePath;
         try
         {
-            PackageArchive.CopyEntry(bundle, entryName, destination, maxBytes, progress, cancellation);
+            if (!IsLegacy(report, variant))
+            {
+                PackageArchive.CopyEntry(bundle, variant.Entry, destination, maxBytes, progress, cancellation);
+            }
+            else if (variant.Entry.Length == 0)
+            {
+                LegacyTexToolsPack.Convert(bundle, destination, BundleVersion.ModName(entry.Title, variant.Label), maxBytes, cancellation);
+            }
+            else
+            {
+                var old = destination + ".old";
+                try
+                {
+                    PackageArchive.CopyEntry(bundle, variant.Entry, old, maxBytes, progress, cancellation);
+                    LegacyTexToolsPack.Convert(old, destination, BundleVersion.ModName(entry.Title, variant.Label), maxBytes, cancellation);
+                }
+                finally
+                {
+                    File.Delete(old);
+                }
+            }
         }
         catch (InvalidDataException)
         {
@@ -495,7 +521,7 @@ internal sealed class OnlineLibrary
         foreach (var variant in entry.Package.Variants)
         {
             var path = built ? TattooPath(entry, entry.Package, variant) : UnpackedPath(entry, entry.Package, variant);
-            if (!File.Exists(path) || (!built && new FileInfo(path).Length != variant.Bytes))
+            if (built ? !File.Exists(path) : !IsUnpacked(path, entry.Package, variant))
                 continue;
             var package = ModPackage.Inspect(path);
             if (package.CanInstall)
@@ -504,7 +530,16 @@ internal sealed class OnlineLibrary
     }
 
     private static string UnpackedPath(OnlineEntry entry, PackageReport report, PackageVariant variant)
-        => Path.Combine(UnpackedFolder(entry), report.Variants.ToList().IndexOf(variant) + Path.GetExtension(variant.Entry).ToLowerInvariant());
+        => Path.Combine(UnpackedFolder(entry), report.Variants.ToList().IndexOf(variant)
+            + (IsLegacy(report, variant) ? ".ttmp2" : Path.GetExtension(variant.Entry).ToLowerInvariant()));
+
+    // A bundle's version that is an old TexTools pack, in an archive or (without an entry) the downloaded file itself.
+    private static bool IsLegacy(PackageReport report, PackageVariant variant)
+        => report.Kind == PackageKind.Bundle && (variant.Entry.Length == 0 || LegacyTexToolsPack.IsName(variant.Entry));
+
+    // Whether the version was taken out before. A rewritten one has a size of its own, and is only ever there whole.
+    private static bool IsUnpacked(string path, PackageReport report, PackageVariant variant)
+        => File.Exists(path) && (IsLegacy(report, variant) || new FileInfo(path).Length == variant.Bytes);
 
     // The modpack Sorcha builds from a texture variant, beside the textures taken out of the archive.
     private static string TattooPath(OnlineEntry entry, PackageReport report, PackageVariant variant)

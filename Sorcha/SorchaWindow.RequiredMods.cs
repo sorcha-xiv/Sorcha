@@ -7,7 +7,8 @@ namespace Sorcha;
 // mod in the description's order, one tryout at a time, previewed under the mod as it arrives (StartTryout's over,
 // PreviewOver). XMA's pacing holds: one click starts the chain, the linked pages were already read for the panel's linked
 // cards, and each install reads only its own page and file through XmaClient. A failed or stopped tryout ends the
-// chain; the mods it did not reach stay as linked cards. A mod hosted where Sorcha cannot install it is left out, so the
+// chain; the mods it did not reach stay as linked cards. Another body mod than the character's is not one of them: it would
+// replace the character's body, and Fit to my body gets it itself when a fit needs it. A mod hosted where Sorcha cannot install it is left out, so the
 // details still say what is missing once the mod is installed (SorchaWindow.Requirements.cs).
 internal sealed partial class SorchaWindow
 {
@@ -22,7 +23,7 @@ internal sealed partial class SorchaWindow
     private RequiredChain? requiredChain;
     // The required mods last worked out for the main button, kept while the page's linked cards and Penumbra's mod list
     // stay the same, since the button's tooltip asks every frame it is hovered.
-    private (XmaSearch.Details Details, IReadOnlyList<OnlineEntry> Linked, IReadOnlyList<ModChoice> Mods, OnlineEntry[] Required, string Tooltip)? requiredShown;
+    private (XmaSearch.Details Details, IReadOnlyList<OnlineEntry> Linked, IReadOnlyList<ModChoice> Mods, string Body, OnlineEntry[] Required, string Tooltip)? requiredShown;
 
     // The one-click mods the page's description calls required that are not installed, in its order, once every
     // linked page was read; empty before.
@@ -32,16 +33,20 @@ internal sealed partial class SorchaWindow
             return ([], string.Empty);
         var linked = xmaSearch.LinkedFor(entry, details);
         var mods = preview.Mods;
-        if (requiredShown is { } shown && ReferenceEquals(shown.Details, details) && ReferenceEquals(shown.Linked, linked) && ReferenceEquals(shown.Mods, mods))
+        var body = CharacterBodyMod;
+        if (requiredShown is { } shown && ReferenceEquals(shown.Details, details) && ReferenceEquals(shown.Linked, linked) && ReferenceEquals(shown.Mods, mods) && shown.Body == body)
             return (shown.Required, shown.Tooltip);
-        OnlineEntry[] required = [.. linked.Where(card => details.Required.Contains(card.Mod.Id) && GetsInOneClick(card))];
+        OnlineEntry[] required = [.. linked.Where(card => details.Required.Contains(card.Mod.Id) && !IsOtherBody(card, body) && GetsInOneClick(card))];
         var tooltip = required.Length == 0 ? string.Empty : $"Also installs {string.Join(", ", required.Select(card => card.Title))}";
-        requiredShown = (details, linked, mods, required, tooltip);
+        requiredShown = (details, linked, mods, body, required, tooltip);
         return (required, tooltip);
     }
 
     private bool GetsInOneClick(OnlineEntry card)
-        => !IsPoseCard(card) && StateOf(card) is { Installed: null, OpensOnSite: false, Versions: false, CanFetch: true };
+        => !IsPoseCard(card) && StateOf(card) is { Installed: null, OpensOnSite: false, CanFetch: true } state && (!state.Versions || FittingVersion(card) >= 0);
+
+    private static bool IsOtherBody(OnlineEntry card, string characterBody)
+        => characterBody.Length > 0 && BodyMods.OfTitle(ModCatalog.WithoutCreatorTags(card.Title)) is { } body && body.Label != characterBody;
 
     // The main button's click: the mod's own action, and the chain when that started the mod's tryout.
     private void RunOnlineActionWithRequired(OnlineEntry entry, XmaSearch.Details? details)

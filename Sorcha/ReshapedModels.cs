@@ -19,11 +19,12 @@ namespace Sorcha;
 // the Body slot, by model set, in any option; GearCover reads which other slots they let draw). FirstModels are the
 // choices that turn on its first gear models when its defaults turn on none (FirstOptions; null reads as none).
 // Models are the options that hold its gear models (null reads as unknown).
+// CrashingFiles are its animation files that would crash the game (PropSlots), as full paths (null reads as none).
 // Website is the page meta.json names as the mod's own (untrusted text, never opened as is; empty when none).
 internal sealed record ModFiles(string[] Reshaped, string[] OnlyTextures, IReadOnlyDictionary<string, string[]> Defaults, string[] PoseLoops,
     string[] Materials, AnimationLayout Layout, string[] GearModels, string[] GearMaterials, HeliosphereLink[] Originals,
     IReadOnlyDictionary<int, ulong>? ChestFlags = null, IReadOnlyDictionary<string, string[]>? FirstModels = null, string Website = "",
-    ModelOptions? Models = null)
+    ModelOptions? Models = null, IReadOnlySet<string>? CrashingFiles = null)
 {
     public static readonly ModFiles None = new([], [], new Dictionary<string, string[]>(), [], [], AnimationLayout.None, [], [], []);
 }
@@ -105,7 +106,8 @@ internal static partial class ReshapedModels
 
     // modFolder: the mod's own folder in Penumbra's library. An unreadable or oversized meta.json reshapes nothing,
     // which leaves every listed item and hairstyle to choose from.
-    public static ModFiles Read(string modFolder) => ReadMeta(modFolder, FromMeta) ?? ModFiles.None;
+    public static ModFiles Read(string modFolder)
+        => ReadMeta(modFolder, FromMeta) is { } files ? files with { CrashingFiles = PropSlots.BrokenFiles(files.Layout, modFolder) } : ModFiles.None;
 
     // Where a mod's look files sit (AnimationLayout.ReadLook), read on demand: kept for every mod, whole file lists would
     // cost far more than the rest of ModFiles.

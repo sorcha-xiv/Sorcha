@@ -1,3 +1,5 @@
+using Newtonsoft.Json.Linq;
+
 namespace Sorcha;
 
 // /sorcha test edit: editing a saved look the way the player does (SorchaWindow.LookEditing.cs), on a copy of the worn
@@ -96,6 +98,28 @@ internal sealed partial class SorchaWindow
     private static bool SameLook(AppearanceRecipe? left, AppearanceRecipe? right)
         => left is not null && right is not null && left.Name == right.Name && left.GlamourerState == right.GlamourerState
             && SameLayers(left.Layers, right.Layers);
+
+    // The mods the player picked, without the size layers: the height step replaces an older size mod's layer with the
+    // current one (ApplySize).
+    private static bool SamePickedMods(AppearanceRecipe left, AppearanceRecipe right)
+        => SameLayers([.. left.Layers.Where(layer => !SizeBoost.IsAnyLayer(layer))], [.. right.Layers.Where(layer => !SizeBoost.IsAnyLayer(layer))]);
+
+    // What Save to left other than expected, by the names of the state's fields and never their values.
+    private string DescribeSaveTo(AppearanceRecipe? saved, AppearanceRecipe original)
+    {
+        if (saved is null)
+            return "the copy is gone";
+        if (wear.WornRecipeId != saved.Id)
+            return "the copy is not worn";
+        if (!SamePickedMods(saved, original))
+            return "its mods are not the look's";
+        var expected = JObject.Parse(editTestState!).Descendants().OfType<JValue>().ToDictionary(value => value.Path);
+        var kept = JObject.Parse(saved.GlamourerState).Descendants().OfType<JValue>().ToDictionary(value => value.Path);
+        var changed = expected.Keys.Union(kept.Keys)
+            .Where(path => !JToken.DeepEquals(expected.GetValueOrDefault(path), kept.GetValueOrDefault(path)))
+            .Take(8);
+        return $"the state differs at {string.Join(", ", changed)}";
+    }
 
     private void AdvanceEditTest()
     {
@@ -227,7 +251,7 @@ internal sealed partial class SorchaWindow
                     return;
                 }
                 // The slider's size, which past 100 is not Glamourer's value; one step that stays within its hundred, so
-                // the size layer and with it the look's mods stay as they are (SizeBoost.Block).
+                // the look keeps its size layer (SizeBoost.Block), unless an older size mod's gives way to the current one.
                 var current = NativeSliderValue(height);
                 if (!PreviewNative(height, current % 100 == 0 && current > 0 ? current - 1 : current + 1) || !HasLookToKeep
                     || !glamourer.TryCaptureState(out var state))
@@ -262,9 +286,9 @@ internal sealed partial class SorchaWindow
                 }
                 var before = EditTestRecipe(editTestCopyId);
                 if (before is null || wear.WornRecipeId != before.Id || before.GlamourerState != editTestState
-                    || !SameLayers(before.Layers, original.Layers))
+                    || !SamePickedMods(before, original))
                 {
-                    FailEditTest("Save to the copy did not save the height change over it in place and wear it.");
+                    FailEditTest($"Save to the copy did not save the height change over it in place and wear it: {DescribeSaveTo(before, original)}.");
                     return;
                 }
                 if (recipeStore.Recipes.Count != editTestKnownRecipes.Count + 1 || !SameLook(EditTestRecipe(original.Id), original))

@@ -28,14 +28,17 @@ internal static class LinkedFiles
     public static bool IsReadFailure(Exception exception)
         => exception is HttpRequestException or InvalidDataException or JsonException or TimeoutException or OperationCanceledException;
 
-    // What a click installs from a link's files: the only package, else the only modpack (.pmp, .ttmp2) beside archives
+    // What a click installs from a link's files: the only package, else the only modpack (IsModpack) beside archives
     // of loose files, else every modpack as a bundle's versions, else the first archive by path; null when none is a
     // package Sorcha installs. Sorted by path, so the same folder always gives the same answer. A file of unknown size
-    // counts as fitting; its download enforces the limit.
+    // counts as fitting; its download enforces the limit. Old TexTools packs (LegacyTexToolsPack) count only when the link
+    // holds nothing newer, which is then the same mod saved again.
     public static IReadOnlyList<T>? Choose<T>(IReadOnlyList<T> files) where T : ILinkedFile
     {
         var packages = files.Where(file => (file.Size < 0 || file.Size is > 0 and <= ModPackage.MaxPackageBytes) && ModPackage.IsInstallable(Name(file)))
             .OrderBy(file => file.Path, StringComparer.OrdinalIgnoreCase).ToList();
+        if (packages.Any(file => !LegacyTexToolsPack.IsName(Name(file))))
+            packages.RemoveAll(file => LegacyTexToolsPack.IsName(Name(file)));
         if (packages.Count == 0)
             return null;
         var modpacks = packages.Where(file => IsModpack(file)).ToList();
@@ -56,7 +59,7 @@ internal static class LinkedFiles
             : null;
     }
 
-    public static bool IsModpack(ILinkedFile file) => System.IO.Path.GetExtension(Name(file)).ToLowerInvariant() is ".pmp" or ".ttmp2";
+    public static bool IsModpack(ILinkedFile file) => System.IO.Path.GetExtension(Name(file)).ToLowerInvariant() is ".pmp" or ".ttmp2" || LegacyTexToolsPack.IsName(Name(file));
 
     // A bundle entry's name: the file's path under the folder, each part made a plain file name, and a repeat numbered.
     public static string EntryName(string path, HashSet<string> taken)
@@ -190,6 +193,8 @@ internal static class LinkedFiles
             || !Paths(Choose([File("Mod.rar"), File("Mod.pmp"), File("Read me.txt")])).SequenceEqual(["Mod.pmp"])
             || !Paths(Choose([File("b.rar"), File("a.7z")])).SequenceEqual(["a.7z"])
             || !Paths(Choose([File("Only.ttmp2")])).SequenceEqual(["Only.ttmp2"])
+            || !Paths(Choose([File("Flat.ttmp"), File("Body.ttmp"), File("Guide.txt")])).SequenceEqual(["Body.ttmp", "Flat.ttmp"])
+            || !Paths(Choose([File("Mod.ttmp"), File("Mod.ttmp2")])).SequenceEqual(["Mod.ttmp2"]) || !Paths(Choose([File("Mod.ttmp"), File("Mod.zip")])).SequenceEqual(["Mod.zip"])
             || Choose([File("preview.png"), File("textures/a.dds")]) is not null
             || Choose([File("Empty.pmp", 0), File("Huge.pmp", ModPackage.MaxPackageBytes + 1)]) is not null
             || Choose([.. Enumerable.Range(0, MaxVersions + 1).Select(index => File($"{index}.pmp"))]) is not null)

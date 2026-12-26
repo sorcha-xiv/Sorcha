@@ -46,8 +46,8 @@ internal sealed partial class SorchaWindow
         public bool CanFit => Bodies is not null || Skin is not null;
     }
 
-    // The installed body mods' folders, and the character's body mod's options.
-    private sealed record BodyFitBodies(string SourceFolder, string TargetFolder, Dictionary<string, List<string>> TargetChosen);
+    // The installed body mods' folders, the character's body mod's options, and the mod's own (Worn).
+    private sealed record BodyFitBodies(string SourceFolder, string TargetFolder, Dictionary<string, List<string>> TargetChosen, Dictionary<string, List<string>> Worn);
 
     // PackPath is null when a fit by that name was already installed at the start. Refits: Proteus's message for each
     // model, which names the sizes it went from and onto; Skipped: why each model left as it is was not refitted (a plain
@@ -118,6 +118,14 @@ internal sealed partial class SorchaWindow
         var layer = layers[at];
         var description = ModDescription(mod.Directory);
         var worn = ActorOptions(mod, layer);
+        // ActiveLayers[0] is on top: only a fit above the mod shows.
+        var fit = layers.Take(at).FirstOrDefault(candidate => candidate.Enabled && BodyFit.FittedTo(candidate.ModName, mod.Name) is not null);
+        // A piercing pack holds one model per option and names its body only once, so the option names the variant.
+        var models = IsPiercingMod(mod) ? preview.ModelOptionsOf(mod) : null;
+        var drawn = models?.Drawn(worn);
+        // Every piercing is switched off in the options.
+        if (fit is null && drawn is null && models is { ByDefault: false })
+            return null;
         var chosen = BodyFit.DecidingOptions(worn, mod.Name, description);
         var madeFor = BodyFit.MadeFor(mod.Name, chosen, description, page);
         if (BodyFit.IsUnsettled(madeFor, body))
@@ -125,15 +133,7 @@ internal sealed partial class SorchaWindow
         var sourceBody = BodyFit.SourceBody(madeFor, body, picked);
         if (sourceBody.Length == 0)
             return null;
-        // A piercing pack holds one model per option and names its body only once, so the option names the variant.
-        var models = IsPiercingMod(mod) ? preview.ModelOptionsOf(mod) : null;
-        var drawn = models?.Drawn(worn);
         var from = drawn ?? BodyFit.From(chosen, sourceBody);
-        // ActiveLayers[0] is on top: only a fit above the mod shows.
-        var fit = layers.Take(at).FirstOrDefault(candidate => candidate.Enabled && BodyFit.FittedTo(candidate.ModName, mod.Name) is not null);
-        // Every piercing is switched off in the options.
-        if (fit is null && drawn is null && models is { ByDefault: false })
-            return null;
         // Proteus refits from the source body's own sizes, so that body must be installed, not only named; a missing one is
         // got first (GetsSource).
         if (proteus != ProteusRefit.Status.Ready)
@@ -149,7 +149,7 @@ internal sealed partial class SorchaWindow
             || preview.FolderOf(source.Directory) is not { } sourceFolder || preview.FolderOf(target.Directory) is not { } targetFolder)
             return new(body, sourceBody, from, null, fit, "Penumbra did not say where the body mods are");
         var targetChosen = ActorOptions(target, layers.FirstOrDefault(candidate => IsSelectedMod(candidate.ModDirectory, target.Directory)));
-        return new(body, sourceBody, from, new(sourceFolder, targetFolder, targetChosen), fit,
+        return new(body, sourceBody, from, new(sourceFolder, targetFolder, targetChosen, worn), fit,
             FitOutdated: fit is not null && (!BodyFit.IsFrom(fit.ModName, mod.Name, from) || FindInstalled(fit.ModDirectory) is { } shown && IsOutdatedFit(shown)),
             FitShowsSkin: fit is not null && FitShowsSkin(fit.ModDirectory));
     }
@@ -229,18 +229,19 @@ internal sealed partial class SorchaWindow
         var cancellation = new CancellationTokenSource();
         var modFolder = preview.FolderOf(mod.Directory);
         var work = Task.Run(() => RefitAsync(mod.Name, modFolder, plan, bodies, garments, installed, stamp,
-            ProteusRefit.ReadsEndsByOutfit(version), folder, cancellation.Token), cancellation.Token);
+            version, folder, cancellation.Token), cancellation.Token);
         bodyFit = new BodyFitJob(mod, work, cancellation);
         Trace("fit.start", true, $"Refitting {garments.Length} model(s) made on {plan.SourceBody} onto {plan.Body}.");
     }
 
     // Off the framework thread: each garment's size (and a top's or an accessory's legs size), the bare body's first (BareBodyFiles, its
-    // meta.json read here), then one refit after another, then the pack. The size the mod names for its source body goes
-    // along as a hint (BodyFit.SizeHint), its description read here too.
-    // installed leaves out the outdated fits this one replaces; stamp is the fit's mod version (BodyFit.Stamp); endsByOutfit
-    // sends the outfit's legs with a shoe and its top with a glove.
+    // meta.json read here), then one refit after another, then the pack. The size the mod names goes along as a hint, by the
+    // garment where Proteus reads any words (BodyFit.SizeWords), else the word beside its source body's name (SizeHint, its
+    // description read here too).
+    // installed leaves out the outdated fits this one replaces; stamp is the fit's mod version (BodyFit.Stamp); version is
+    // the refit API that will make it, which says what a request may name (ProteusRefit).
     private async Task<BodyFitOutcome> RefitAsync(string modName, string? modFolder, BodyFitPlan plan, BodyFitBodies bodies, BodyFit.Garment[] garments,
-        IReadOnlySet<string> installed, string stamp, bool endsByOutfit, string folder, CancellationToken cancellation)
+        IReadOnlySet<string> installed, string stamp, (int Major, int Minor)? version, string folder, CancellationToken cancellation)
     {
         var sized = new List<(BodyFit.Garment Garment, BodyFit.Size Size, BodyFit.Size? Legs)>();
         var bare = BareBodyFiles.Read(bodies.TargetFolder, bodies.TargetChosen);
@@ -259,6 +260,11 @@ internal sealed partial class SorchaWindow
             return new(name, null, 0, [], [], []);
 
         var hint = BodyFit.SizeHint(plan.SourceBody, [plan.From, modName, modFolder is null ? null : BodyFit.Description(modFolder)]);
+        var readsWords = ProteusRefit.ReadsSizeWords(version);
+        var served = readsWords && modFolder is not null ? ModOptionFiles.Read(modFolder, bodies.Worn) : [];
+        string? Hint(BodyFit.Garment garment)
+            => readsWords && modFolder is not null ? BodyFit.SizeWords(plan.SourceBody, garments, garment, served, modFolder, hint) : hint;
+        BodyFit.Garment? Drawn(string slot, string race) => garments.FirstOrDefault(garment => garment.Slot == slot && garment.Race == race);
         var models = new List<(string GamePath, byte[] Model)>();
         var refits = new List<string>();
         var skipped = new List<string>();
@@ -267,9 +273,14 @@ internal sealed partial class SorchaWindow
         foreach (var (garment, size, hips) in sized)
         {
             cancellation.ThrowIfCancellationRequested();
-            var byOutfit = endsByOutfit || !BodyFit.IsEnd(garment.Slot);
+            var byOutfit = ProteusRefit.ReadsEndsByOutfit(version) || !BodyFit.IsEnd(garment.Slot);
+            // A piece read by the outfit's top is named by it too.
+            var named = BodyFit.IsAccessory(garment.Slot) || garment.Slot == "_glv" ? Drawn("_top", garment.Race) ?? garment : garment;
+            var waist = readsWords && garment.Slot == "_dwn"
+                ? BodyFit.TargetSize(proteusRefit.Sizes(bodies.TargetFolder, "_top", garment.Race), bodies.TargetChosen, bare) : null;
             var (job, message) = proteusRefit.Start(BodyFit.Request(garment, bodies.SourceFolder, bodies.TargetFolder, size.Rel, bodies.TargetChosen,
-                hips?.Rel, byOutfit ? BodyFit.OutfitLegs(garments, garment) : null, hint, byOutfit ? BodyFit.OutfitTop(garments, garment) : null));
+                hips?.Rel, byOutfit ? BodyFit.OutfitLegs(garments, garment) : null, Hint(named), byOutfit ? BodyFit.OutfitTop(garments, garment) : null,
+                readsWords && Drawn("_dwn", garment.Race) is { } legs ? Hint(legs) : null, waist?.Rel));
             if (job == 0)
             {
                 refusal = message;

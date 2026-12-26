@@ -1,16 +1,16 @@
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Text;
-using System.Text.Json;
 
 namespace Sorcha;
 
 // Hair, ear, tail and hair accessory mods made before Dawntrail (game patch 7.0) draw flat and grey today: their
 // hair.shpk materials carry Endwalker's shader constants, and their normal and mask textures pack their channels the old
 // way. TexTools updates such files when it imports a mod, which XIV Mod Archive's "DT+ Compatible via TexTools" mark relies
-// on; Penumbra's importer updates only gear materials (character.shpk). So Sorcha does what TexTools does for these
-// (DawntrailUpgrade writes the files, SorchaWindow.TryoutUpgrade.cs installs them). This is the pure part, after TexTools'
-// xivModdingFramework (EndwalkerUpgrade.UpdateEndwalkerHairMaterial and TextureHelpers.CreateHairMaps):
+// on; Penumbra imports them as they are. So Sorcha does what TexTools does for these, as it does for gear (DawntrailGear):
+// DawntrailPlan finds the files, DawntrailUpgrade writes them and SorchaWindow.TryoutUpdate.cs installs them. This is the
+// pure part, after TexTools' xivModdingFramework (EndwalkerUpgrade.UpdateEndwalkerHairMaterial and
+// TextureHelpers.CreateHairMaps):
 // - A material needs it when its shader is hair.shpk and it holds both Endwalker constants OldConstant1 and OldConstant2
 //   (DoesMtrlNeedDawntrailUpdate). Skin materials (skin.shpk) stay as they are, as TexTools leaves them.
 // - Its shader constants and additional data become those of a base game Dawntrail hair material (SampleMaterial), with
@@ -18,8 +18,6 @@ namespace Sorcha;
 // - Its mask (g_SamplerMask) becomes: red = old green (specular power), green = inverted old red lifted to 10..255
 //   (roughness; the new shader breaks at 0), blue = 49 (subsurface thickness), alpha = old red (albedo). Its normal map
 //   (g_SamplerNormal) gets the old mask's alpha (highlight colour) in blue. Sides are rounded up to powers of two.
-// A mask's new pixels depend on it alone, so every mask is converted once; a normal map takes the alpha of the first mask
-// it is paired with (Floppiest Viera Ears' male and female ears share one normal map over two masks).
 // Not done: hair textures shipped without their material under Endwalker's file names (TexTools' "unclaimed" hair
 // textures), eye masks and skin texture renames.
 internal static class DawntrailHair
@@ -44,10 +42,6 @@ internal static class DawntrailHair
     internal sealed record Material(uint Version, ushort DataSetSize, ushort StringTableSize, ushort ShaderNameOffset, byte TextureCount,
         byte UvSetCount, byte ColorSetCount, byte[] Head, byte[] Additional, byte[] DataSet, uint Flags, byte[] Keys, Constant[] Constants,
         byte[] Samplers, byte[] Values, string Shader, string?[] TexturePaths);
-
-    // What an update changes in an installed mod, as its files' paths relative to its folder (lower case, '/'): the
-    // materials to rewrite, the masks to convert, and each normal map with the mask whose alpha it takes.
-    internal sealed record Plan(string[] Materials, string[] Masks, IReadOnlyDictionary<string, string> Normals);
 
     public static Material? Parse(ReadOnlySpan<byte> data)
     {
@@ -149,8 +143,7 @@ internal static class DawntrailHair
         return bytes;
     }
 
-    // A hair material that still carries Endwalker's constants. One with a colour table is a gear material, which
-    // Penumbra's importer updates itself.
+    // A hair material that still carries Endwalker's constants.
     public static bool NeedsUpdate(Material material)
         => material.Shader == ShaderName && material.DataSetSize == 0
             && material.Constants.Any(constant => constant.Id == OldConstant1) && material.Constants.Any(constant => constant.Id == OldConstant2);
@@ -226,11 +219,11 @@ internal static class DawntrailHair
         return (rgba, width, height);
     }
 
-    private static int PowerOfTwo(int side) => (int)BitOperations.RoundUpToPowerOf2((uint)side);
+    internal static int PowerOfTwo(int side) => (int)BitOperations.RoundUpToPowerOf2((uint)side);
 
     // The picture as red, green, blue, alpha bytes at width x height, between its four nearest pixels when the size
     // changes. A picture without alpha reads as opaque.
-    private static byte[] Resample(TattooBuilder.Image image, int width, int height)
+    internal static byte[] Resample(TattooBuilder.Image image, int width, int height)
     {
         var rgba = new byte[width * height * 4];
         var same = width == image.Width && height == image.Height;
@@ -270,95 +263,9 @@ internal static class DawntrailHair
         return rgba;
     }
 
-    // What to update in an installed mod, from its meta.json (Penumbra's mod file version 4: DefaultData.Files and every
-    // option's Files, game path to file) and read, which gives a file's bytes by its plan path, or null. A material's
-    // textures are looked up in the option holding it, then the default option, then the first option that has them;
-    // every other option that replaces one of its textures adds its own files.
-    public static Plan PlanFor(JsonElement meta, Func<string, byte[]?> read)
-    {
-        var scopes = new List<Dictionary<string, string>>();
-        Dictionary<string, string>? defaults = null;
-        if (meta.ValueKind == JsonValueKind.Object)
-        {
-            if (meta.TryGetProperty("DefaultData", out var data))
-                CollectScopes(data, scopes);
-            defaults = scopes.FirstOrDefault();
-            if (meta.TryGetProperty("Groups", out var groups))
-                CollectScopes(groups, scopes);
-        }
-
-        var materials = new SortedSet<string>(StringComparer.Ordinal);
-        var masks = new List<string>();
-        var normals = new Dictionary<string, string>(StringComparer.Ordinal);
-        // Each texture file gets one role: true for a mask, false for a normal map.
-        var roles = new Dictionary<string, bool>(StringComparer.Ordinal);
-        var parsed = new Dictionary<string, Material?>(StringComparer.Ordinal);
-        foreach (var scope in scopes)
-        {
-            foreach (var (gamePath, file) in scope)
-            {
-                if (!gamePath.EndsWith(".mtrl", StringComparison.Ordinal))
-                    continue;
-                if (!parsed.TryGetValue(file, out var material))
-                    parsed[file] = material = read(file) is { } bytes ? Parse(bytes) : null;
-                if (material is null || !NeedsUpdate(material))
-                    continue;
-                materials.Add(file);
-                if (TexturesOf(material) is not ({ } normal, { } mask))
-                    continue;
-                foreach (var option in scopes.Where(other => other != scope && (other.ContainsKey(normal) || other.ContainsKey(mask))).Prepend(scope))
-                {
-                    var maskFile = Find(mask, option, scope);
-                    if (maskFile is null)
-                        continue;
-                    if (roles.TryAdd(maskFile, true))
-                        masks.Add(maskFile);
-                    if (roles[maskFile] && Find(normal, option, scope) is { } normalFile && roles.TryAdd(normalFile, false))
-                        normals[normalFile] = maskFile;
-                }
-            }
-        }
-        return new Plan([.. materials], [.. masks], normals);
-
-        string? Find(string gamePath, Dictionary<string, string> option, Dictionary<string, string> holder)
-            => option.GetValueOrDefault(gamePath) ?? holder.GetValueOrDefault(gamePath) ?? defaults?.GetValueOrDefault(gamePath)
-                ?? scopes.Select(other => other.GetValueOrDefault(gamePath)).FirstOrDefault(file => file is not null);
-    }
-
-    // Every object under element with a Files object (an option, or Combining's containers) is one scope.
-    private static void CollectScopes(JsonElement element, List<Dictionary<string, string>> scopes)
-    {
-        if (element.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var item in element.EnumerateArray())
-                CollectScopes(item, scopes);
-            return;
-        }
-        if (element.ValueKind != JsonValueKind.Object)
-            return;
-        if (element.TryGetProperty("Files", out var files) && files.ValueKind == JsonValueKind.Object)
-        {
-            var scope = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var file in files.EnumerateObject())
-            {
-                if (file.Value.ValueKind == JsonValueKind.String)
-                    scope.TryAdd(PlanPath(file.Name), PlanPath(file.Value.GetString()!));
-            }
-            scopes.Add(scope);
-        }
-        foreach (var property in element.EnumerateObject())
-        {
-            if (property.Name != "Files")
-                CollectScopes(property.Value, scopes);
-        }
-    }
-
-    // A game path or a file of the mod as plans hold them: lower case, '/' separators.
-    public static string PlanPath(string path) => path.Replace('\\', '/').TrimStart('/').ToLowerInvariant();
-
-    // A material file with the given parts, for the self-check and the live test's generated mod.
+    // A material file with the given parts, for the self-checks and the live test's generated mod.
     internal static byte[] Build(string shader, (string Path, ushort Flags)[] textures, (uint Id, float[] Values)[] constants, (uint Id, byte Texture)[] samplers,
-        byte[] additional, uint flags = 0x1D)
+        byte[] additional, uint flags = 0x1D, byte[]? dataSet = null)
     {
         var table = new MemoryStream();
         var head = new MemoryStream();
@@ -382,7 +289,7 @@ internal static class DawntrailHair
             return entry;
         }).ToArray();
         var samplerBytes = samplers.SelectMany(sampler => BitConverter.GetBytes(sampler.Id).Concat(BitConverter.GetBytes(0x000F8340u)).Concat(new byte[] { sampler.Texture, 0, 0, 0 })).ToArray();
-        return Write(new Material(0x01030000, 0, (ushort)table.Length, shaderOffset, (byte)textures.Length, 0, 0, head.ToArray(), additional, [], flags, [],
+        return Write(new Material(0x01030000, (ushort)(dataSet?.Length ?? 0), (ushort)table.Length, shaderOffset, (byte)textures.Length, 0, 0, head.ToArray(), additional, dataSet ?? [], flags, [],
             entries, samplerBytes, values.ToArray(), shader, []))!;
     }
 
@@ -428,40 +335,6 @@ internal static class DawntrailHair
         if (maskWidth != 2 || !maskRgba.SequenceEqual<byte>([100, 255, 49, 0, 100, 10, 49, 255])
             || normalWidth != 4 || normalRgba[0] != 128 || normalRgba[1] != 128 || normalRgba[2] != 7 || normalRgba[14] != 200 || normalRgba[3] != 255)
             throw new InvalidOperationException("Hair maps must be repacked the way TexTools does, at power-of-two sizes.");
-
-        // Floppiest Viera Ears' layout, trimmed: the female option ships its own mask but borrows the male option's normal
-        // map; each sex has its own mask at the same game path. A skin material and a vanilla-texture material besides.
-        using var meta = JsonDocument.Parse($$"""
-            {
-              "FileVersion": 4,
-              "DefaultData": { "Files": { "chara/human/c1801/obj/zear/z0003/material/mt_c1801z0003_fac_a.mtrl": "skin.mtrl" } },
-              "Groups": [
-                { "Name": "Male Viera", "Options": [ { "Name": "Just Ears", "Files": {
-                  "chara/human/c1701/obj/zear/z0002/material/mt_c1701z0002_a.mtrl": "Male Viera\\Just Ears\\a.mtrl",
-                  "{{normalPath}}": "Male Viera\\Just Ears\\etc_n.tex",
-                  "{{maskPath}}": "Male Viera\\Just Ears\\etc_s.tex" } } ] },
-                { "Name": "Female Viera", "Options": [ { "Name": "Just Ears", "Files": {
-                  "chara/human/c1801/obj/zear/z0003/material/mt_c1801z0003_a.mtrl": "female viera\\just ears\\a.mtrl",
-                  "{{maskPath}}": "Female Viera\\Just Ears\\etc_s.tex",
-                  "chara/human/c1801/obj/zear/z0004/material/mt_c1801z0004_a.mtrl": "female viera\\vanilla.mtrl" } } ] }
-              ]
-            }
-            """);
-        var vanilla = Build(ShaderName, [("chara/elsewhere_n.tex", 0), ("chara/elsewhere_s.tex", 0)], EndwalkerConstants, HairSamplers, []);
-        var plan = PlanFor(meta.RootElement, file => file switch
-        {
-            "skin.mtrl" => skin,
-            "male viera/just ears/a.mtrl" or "female viera/just ears/a.mtrl" => old,
-            "female viera/vanilla.mtrl" => vanilla,
-            _ => null,
-        });
-        if (!plan.Materials.SequenceEqual(["female viera/just ears/a.mtrl", "female viera/vanilla.mtrl", "male viera/just ears/a.mtrl"])
-            || !plan.Masks.SequenceEqual(["male viera/just ears/etc_s.tex", "female viera/just ears/etc_s.tex"])
-            || plan.Normals.Count != 1 || plan.Normals["male viera/just ears/etc_n.tex"] != "male viera/just ears/etc_s.tex")
-            throw new InvalidOperationException("An update must cover every old hair material and each of its options' textures once.");
-        using var empty = JsonDocument.Parse("""{ "FileVersion": 4, "Groups": [] }""");
-        if (PlanFor(empty.RootElement, _ => old).Materials.Length != 0 || PlanPath("A\\B/C.TEX") != "a/b/c.tex")
-            throw new InvalidOperationException("A mod without files has nothing to update.");
     }
 #endif
 }

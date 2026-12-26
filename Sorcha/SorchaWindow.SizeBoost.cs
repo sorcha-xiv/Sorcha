@@ -90,8 +90,8 @@ internal sealed partial class SorchaWindow
         }
     }
 
-    // The actor's clan's shortest and tallest for its gender, or null while unknown.
-    private (float Smallest, float Largest)? ActorHeightRange()
+    // The actor's clan's heights for its gender, or null while unknown.
+    private SizeBoost.ClanHeight? ActorHeightRange()
         => racialScaling is { } scaling && glamourer.Identity is { } identity ? SizeBoost.HeightRange(scaling, identity.Clan, identity.Gender) : null;
 
     // What the slider shows: the size Glamourer's value gives under the stack's size layers. Butt size is Customize+'s

@@ -76,7 +76,7 @@ internal sealed partial class SorchaWindow
                     FinishMegaTest(false, $"The mod page links to no Mega folder ({XmaPageFacts(page.Result)}; links: {DownloadLinkFacts(page.Result)}).");
                     return;
                 }
-                megaTestChoice = XmaSearch.ReadLinkedModAsync(page.Result, nsfw: true, xma.Mega, xma.Drive, xma.Patreon, CancellationToken.None);
+                megaTestChoice = XmaSearch.ReadLinkedModAsync(page.Result, nsfw: true, xma, CancellationToken.None);
                 SetMegaTestStep(MegaTestStep.Choosing);
                 break;
 
@@ -103,8 +103,7 @@ internal sealed partial class SorchaWindow
                 if (megaTestPrepare is not { IsCompleted: true } download)
                     return;
                 // A bundle of several versions stops at the choice, which is what a card click shows the player.
-                if (download.IsCompletedSuccessfully || download.Exception?.GetBaseException() is not InvalidDataException { Message: var asked }
-                    || !asked.Contains("versions", StringComparison.Ordinal))
+                if (download.IsCompletedSuccessfully || download.Exception?.GetBaseException() is not ChooseVersionException)
                 {
                     FinishMegaTest(false, download.IsCompletedSuccessfully
                         ? "The bundle installed without a version choice, so it held one modpack only."

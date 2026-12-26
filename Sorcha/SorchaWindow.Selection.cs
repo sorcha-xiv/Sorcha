@@ -37,7 +37,8 @@ internal sealed partial class SorchaWindow
             return null;
         if (selectedOnlineKey.Length > 0 && OnlineEntryByKey(selectedOnlineKey) is { } entry)
             return new($"Online{entry.Mod.Key}", entry.Title, entry, null);
-        return selectedModDirectory.Length > 0 && FindInstalled(selectedModDirectory) is { } mod
+        return selectedModDirectory.Length > 0 && (FindInstalled(selectedModDirectory)
+            ?? (UpdatingMod is { } updating && IsSelectedMod(selectedModDirectory, updating.Directory) ? updating : null)) is { } mod
             ? new(mod.Directory, mod.Name, null, mod)
             : null;
     }
@@ -100,7 +101,8 @@ internal sealed partial class SorchaWindow
                     detailsPicture = 0;
                     descriptionOpen = false;
                 }
-                ImGui.BeginDisabled(!CanEdit);
+                // An installed mod being updated is out of Penumbra for a moment, so nothing of it can be changed.
+                ImGui.BeginDisabled(!CanEdit || selection.Installed is { } shown && IsUpdating(shown));
                 if (selection.Online is { } entry)
                     DrawOnlineDetail(entry, scale);
                 else
@@ -139,9 +141,10 @@ internal sealed partial class SorchaWindow
             ImGui.Spacing();
         }
         var label = IsPreviewed(mod) ? "Take it off" : "Preview on your character";
-        if (page is null ? PrimaryButton(label, ButtonHeight.Row)
-                : PrimaryButton(label, ButtonHeight.Row, ImGui.GetContentRegionAvail().X - HeightOf(ButtonHeight.Row) - ImGui.GetStyle().ItemSpacing.X))
-            ToggleMod(mod);
+        var working = UpdateProgress(mod) is { } progress ? new Working(TryoutStageText, $"{progress * 100:0}%") : null;
+        if (page is null ? PrimaryButton(label, ButtonHeight.Row, working: working)
+                : PrimaryButton(label, ButtonHeight.Row, ImGui.GetContentRegionAvail().X - HeightOf(ButtonHeight.Row) - ImGui.GetStyle().ItemSpacing.X, working))
+            ToggleInstalled(mod);
         if (page is not null)
         {
             ImGui.SameLine();

@@ -18,6 +18,19 @@ internal sealed partial class SorchaWindow
     // body is known or the mod needs no fit.
     private string[] bodyFitPicks = [];
 
+    // Whether each piercing mod whose card opened goes through the body's skin (BodyPiercings), by mod directory: its models
+    // are read once a session, in the background, and count as on the face until then.
+    private readonly Dictionary<string, Task<bool>> bodyPiercings = new(StringComparer.OrdinalIgnoreCase);
+
+    private bool IsBodyPiercingMod(ModChoice mod)
+    {
+        if (!IsPiercingMod(mod))
+            return false;
+        if (!bodyPiercings.TryGetValue(mod.Directory, out var reading))
+            bodyPiercings[mod.Directory] = reading = preview.FolderOf(mod.Directory) is { } folder ? Task.Run(() => BodyPiercings.In(folder)) : Task.FromResult(false);
+        return reading.IsCompletedSuccessfully && reading.Result;
+    }
+
     // The title of the site page the mod came from and the bodies the site lists it for, else empty.
     private string FitPage(ModChoice mod)
     {
@@ -65,7 +78,7 @@ internal sealed partial class SorchaWindow
         }
         else if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
         {
-            ImGui.SetTooltip("The body mod these clothes were made for");
+            ImGui.SetTooltip("The body mod this was made for");
         }
         ImGui.EndDisabled();
     }
@@ -79,6 +92,6 @@ internal sealed partial class SorchaWindow
             SwitchBodyFitOff(mod, plan.Fit, !plan.CanFit && GettingSourceBody(plan.SourceBody));
         settings.SetMadeFor(mod.Directory, body);
         bodyFitDeclined.Remove(mod.Directory);
-        Trace("fit.made-for", true, body.Length == 0 ? "The clothes' body was set back to unknown." : $"The clothes are fitted as made for {body}.");
+        Trace("fit.made-for", true, body.Length == 0 ? "The mod's body was set back to unknown." : $"The mod is fitted as made for {body}.");
     }
 }

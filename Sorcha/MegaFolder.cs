@@ -55,7 +55,7 @@ internal sealed record MegaFolder(string Handle, string Name)
 
     private static bool IsBasePack(MegaFile file, string title)
     {
-        if (!LinkedFiles.IsModpack(file))
+        if (!LinkedFiles.IsModpack(file) || LegacyTexToolsPack.IsName(file.Name))
             return false;
         var stem = Path.GetFileNameWithoutExtension(file.Name).Trim();
         if (stem.EndsWith("_dt", StringComparison.OrdinalIgnoreCase))

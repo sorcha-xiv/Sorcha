@@ -340,7 +340,8 @@ internal static class ModCatalog
             ClassifyMod("Au ra height", "Au ra height", ModCategory.None) != ModCategory.Body ||
             ClassifyMod("Sorcha bust size", "Sorcha bust size", ModCategory.Body) != ModCategory.None ||
             ClassifyMod(SizeBoost.Bust.ModName, "Sorcha bust size past 100", ModCategory.Body) != ModCategory.None ||
-            ClassifyMod(SizeBoost.Height.ModName, "Sorcha height past 100", ModCategory.None) != ModCategory.None ||
+            ClassifyMod(SizeBoost.Height.ModName, "Sorcha height over 100", ModCategory.None) != ModCategory.None ||
+            ClassifyMod("Sorcha height past 100", "Sorcha height past 100", ModCategory.None) != ModCategory.None ||
             ClassifyMod("Sorcha height", "Sorcha height", ModCategory.None) != ModCategory.None ||
             ClassifyMod("Classic Paladin skill remake", "Classic Paladin skill remake", ModCategory.Clothing) != ModCategory.Other ||
             HairstyleValue("AuRa Male Hair 140", null) != 140 ||

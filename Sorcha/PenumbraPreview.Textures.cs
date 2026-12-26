@@ -143,7 +143,7 @@ internal sealed partial class PenumbraPreview
     public Task ConvertToRgba(string input, string output, bool mipMaps)
         => convertTextureFile.Invoke(input, output, TextureType.RgbaTex, mipMaps);
 
-    // Red, green, blue, alpha bytes as a BC7 .tex with mipmaps, the format Penumbra's own texture tab suggests.
-    public Task WriteTexture(byte[] rgba, int width, string output)
-        => convertTextureData.Invoke(rgba, width, output, TextureType.Bc7Tex, true);
+    // Red, green, blue, alpha bytes as a .tex with mipmaps, of a kind PenumbraTextureCodec picks.
+    public Task WriteTexture(byte[] rgba, int width, string output, TextureType type)
+        => convertTextureData.Invoke(rgba, width, output, type, true);
 }

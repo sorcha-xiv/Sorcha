@@ -16,7 +16,9 @@ internal enum PackageKind
     // A TexTools modpack: a .ttmp2 zip with TTMPL.mpl and TTMPD.mpd at its root.
     TexTools,
     // A .zip, .7z or .rar that only wraps modpacks, often one per race or style; the player picks one and Sorcha
-    // takes it out (PackageArchive.CopyEntry), since Penumbra installs only an archive holding meta.json.
+    // takes it out (PackageArchive.CopyEntry), since Penumbra installs only an archive holding meta.json. Also an old
+    // TexTools pack (.ttmp) on its own, as its one variant without an archive entry, since Sorcha rewrites it before
+    // Penumbra takes it (LegacyTexToolsPack).
     Bundle,
     // A game texture shared as a loose file (.png, .dds, .tex), alone or in a .zip, .7z or .rar without a modpack; each
     // texture is a variant. Only reported for a mod listed as a tattoo (Inspect's looseTextures): Sorcha lays the
@@ -27,7 +29,7 @@ internal enum PackageKind
     // Only reported for a mod listed as a pose (Inspect's poses). Never installed: Brio loads one onto a character
     // (PosePack, SorchaWindow.Poses.cs).
     Poses,
-    // Anything Penumbra cannot install: loose files, old .ttmp, password-protected or damaged files.
+    // Anything Penumbra cannot install: loose files, password-protected or damaged files.
     Unsupported,
 }
 
@@ -67,8 +69,8 @@ internal static class ModPackage
     // longer names too (RecipeStore), so a mod over it could be tried but never kept.
     public const int MaxModNameLength = 256;
 
-    // The package formats Sorcha installs, by extension (Penumbra picks its importer the same way).
-    public static readonly string[] InstallableExtensions = [".pmp", ".ttmp2", ".zip", ".7z", ".rar"];
+    // The package formats Sorcha installs, by extension (Penumbra picks its importer the same way), .ttmp once rewritten.
+    public static readonly string[] InstallableExtensions = [".pmp", ".ttmp2", ".ttmp", ".zip", ".7z", ".rar"];
     // The picture formats a card can draw, in the order a placed picture is looked for.
     public static readonly string[] ImageExtensions = [".jpg", ".jpeg", ".png"];
 
@@ -105,8 +107,6 @@ internal static class ModPackage
     public static PackageReport Inspect(Stream stream, string fileName, bool looseTextures = false, bool poses = false)
     {
         var extension = Path.GetExtension(fileName).ToLowerInvariant();
-        if (extension == ".ttmp")
-            return Unsupported("This is an old TexTools package. Open it on the site and install it with Penumbra or TexTools.");
         if (poses && IsPoseName(fileName))
         {
             return stream.Length is > 0 and <= MaxPoseBytes
@@ -144,6 +144,13 @@ internal static class ModPackage
                 if (entry.Length > MaxExpandedBytes - expanded)
                     return Unsupported("The package unpacks to more than 8 GB.");
                 expanded += entry.Length;
+            }
+
+            if (LegacyTexToolsPack.IsName(fileName))
+            {
+                return archive.Type == ArchiveType.Zip && LegacyTexToolsPack.IsComplete(archive)
+                    ? new PackageReport(PackageKind.Bundle, string.Empty, [new PackageVariant(string.Empty, Path.GetFileNameWithoutExtension(fileName), stream.Length)], null, string.Empty)
+                    : Unsupported("The TexTools package is incomplete.");
             }
 
             var meta = RootEntry(archive, "meta.json");
@@ -185,7 +192,7 @@ internal static class ModPackage
                 }
             }
 
-            if (extension is ".zip" or ".7z" or ".rar" && Variants(archive, IsModpack) is { Count: > 0 } variants)
+            if (extension is ".zip" or ".7z" or ".rar" && Modpacks(archive) is { Count: > 0 } variants)
             {
                 return variants.Count > MaxVariants
                     ? Unsupported("The archive holds too many modpacks.")
@@ -270,6 +277,11 @@ internal static class ModPackage
     private static bool IsModpack(PackageArchiveEntry entry)
         => entry.Length > 0 && Path.GetExtension(entry.Name).ToLowerInvariant() is ".pmp" or ".ttmp2";
 
+    // The archive's modpacks; old TexTools packs only when it holds nothing newer, which is then the same mod saved again.
+    private static List<PackageVariant> Modpacks(PackageArchive archive)
+        => Variants(archive, IsModpack) is { Count: > 0 } modpacks ? modpacks
+            : Variants(archive, entry => entry.Length > 0 && LegacyTexToolsPack.IsName(entry.Name));
+
     // A texture that may be the skin's base colour, going by its name; TattooBuilder checks the file itself.
     private static bool IsSkinTexture(PackageArchiveEntry entry)
     {
@@ -346,6 +358,12 @@ internal static class ModPackage
         if (bundle.Kind != PackageKind.Bundle || bundle.CanInstall || bundle.ImageEntry != "Eyes/Preview.jpg"
             || !bundle.Variants.Select(variant => variant.Label).SequenceEqual(["Shiny Eyes (Modpacks)", "Wet Eyes", "Shiny Eyes (Vivi)"]))
             throw new InvalidOperationException("A bundle must list its modpacks with distinct labels.");
+        // XMA mod 7036's shape, and an old TexTools pack on its own.
+        if (Check("Happis.zip", ("Happis/Model Only.ttmp", "a"), ("Happis/Everything.ttmp", "b"), ("Happis/Readme.txt", "x")) is not { Kind: PackageKind.Bundle, Variants: [{ Label: "Everything" }, { Label: "Model Only" }] }
+            || Check("Mod.zip", ("Mod.ttmp", "a"), ("Mod.ttmp2", "b")) is not { Kind: PackageKind.Bundle, Variants: [{ Entry: "Mod.ttmp2" }] }
+            || Check("Happis.ttmp", ("TTMPL.mpl", "{}"), ("TTMPD.mpd", "data")) is not { Kind: PackageKind.Bundle, CanInstall: false, Variants: [{ Entry: "", Label: "Happis" }] }
+            || Check("Happis.ttmp", ("TTMPL.mpl", "{}")).Kind != PackageKind.Unsupported)
+            throw new InvalidOperationException("Old TexTools packs must be offered when nothing newer is beside them.");
         // Loose textures count only for a mod listed as a tattoo: the skin's own, without the other maps and pictures.
         var textures = Check("Tat.zip", Zip(("Tat/TBSE/Overlay.png", "a"), ("Tat/Bibo/Overlay.png", "b"), ("Tat/TBSE/Overlay_n.png", "c"), ("Tat/Normal overlay.dds", "d"),
             ("Tat/preview.png", "e"), ("Tat/Legs.TEX", "f"), ("Tat/readme.txt", "g"), ("Tat/empty.png", string.Empty)), looseTextures: true);

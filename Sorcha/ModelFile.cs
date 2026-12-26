@@ -5,10 +5,10 @@ using System.Text;
 namespace Sorcha;
 
 // The parts of a game model (.mdl) Sorcha reads: the triangles of its most detailed version, piece by piece, with each
-// piece's material and attributes. A piece is a submesh, the smallest part the game turns on and off: it draws while all
-// its attributes are on. Model files come from mods, so every offset is checked against the file; a file that does not
-// add up reads as null.
-internal sealed record ModelFile(string[] Attributes, IReadOnlyList<ModelFile.Piece> Pieces)
+// piece's material and attributes, and the names of the bones it moves with. A piece is a submesh, the smallest part the
+// game turns on and off: it draws while all its attributes are on. Model files come from mods, so every offset is checked
+// against the file; a file that does not add up reads as null.
+internal sealed record ModelFile(string[] Attributes, string[] Bones, IReadOnlyList<ModelFile.Piece> Pieces)
 {
     private const int HeaderBytes = 68;
     private const int DeclarationBytes = 17 * 8;
@@ -57,7 +57,7 @@ internal sealed record ModelFile(string[] Attributes, IReadOnlyList<ModelFile.Pi
         at += 8 + stringBytes;
 
         var header = data.Slice(at, ModelHeaderBytes);
-        int meshCount = U16(header, 4), attributeCount = U16(header, 6), submeshCount = U16(header, 8), materialCount = U16(header, 10);
+        int meshCount = U16(header, 4), attributeCount = U16(header, 6), submeshCount = U16(header, 8), materialCount = U16(header, 10), boneCount = U16(header, 12);
         int elementIds = U16(header, 24), terrainShadowMeshes = header[26], terrainShadowSubmeshes = U16(header, 38);
         var extraLods = (header[27] & 0x10) != 0;
         at += ModelHeaderBytes + elementIds * ElementIdBytes;
@@ -70,6 +70,7 @@ internal sealed record ModelFile(string[] Attributes, IReadOnlyList<ModelFile.Pi
         var submeshes = data.Slice(at, submeshCount * SubmeshBytes);
         at += submeshes.Length + terrainShadowSubmeshes * TerrainShadowSubmeshBytes;
         var materials = Names(data, at, materialCount, strings);
+        var bones = Names(data, at + materialCount * 4, boneCount, strings);
 
         var pieces = new List<Piece>();
         for (var index = firstMesh; index < firstMesh + lodMeshes; index++)
@@ -90,7 +91,7 @@ internal sealed record ModelFile(string[] Attributes, IReadOnlyList<ModelFile.Pi
                     Triangles(data, indexData, I32(submesh, 0), I32(submesh, 4), positions.Length)));
             }
         }
-        return new ModelFile(attributes, pieces);
+        return new ModelFile(attributes, bones, pieces);
     }
 
     // The mesh's positions and first UVs, or null when it has none or in a format gear does not use.
@@ -167,11 +168,11 @@ internal sealed record ModelFile(string[] Attributes, IReadOnlyList<ModelFile.Pi
     {
         // One mesh of four corners, positions as floats and UVs as half floats in a second stream, cut in two pieces: the
         // first always draws, the second with attribute b.
-        var strings = Encoding.ASCII.GetBytes("atr_a\0atr_b\0/mt.mtrl\0");
+        var strings = Encoding.ASCII.GetBytes("atr_a\0atr_b\0/mt.mtrl\0j_kosi\0");
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);
         void Zeros(int count) => writer.Write(new byte[count]);
-        const int structureBytes = HeaderBytes + DeclarationBytes + 8 + 21 + ModelHeaderBytes + 3 * LodBytes + MeshBytes + 8 + 2 * SubmeshBytes + 4;
+        const int structureBytes = HeaderBytes + DeclarationBytes + 8 + 28 + ModelHeaderBytes + 3 * LodBytes + MeshBytes + 8 + 2 * SubmeshBytes + 8;
         const int indexStart = structureBytes + 4 * 12 + 4 * 4;
         Zeros(12);
         writer.Write((ushort)1);
@@ -186,9 +187,9 @@ internal sealed record ModelFile(string[] Attributes, IReadOnlyList<ModelFile.Pi
         writer.Write(strings.Length);
         writer.Write(strings);
         Zeros(4);
-        foreach (var count in (ushort[])[1, 2, 2, 1])
+        foreach (var count in (ushort[])[1, 2, 2, 1, 1])
             writer.Write(count);
-        Zeros(ModelHeaderBytes - 12);
+        Zeros(ModelHeaderBytes - 14);
         writer.Write((ushort)0);
         writer.Write((ushort)1);
         Zeros(3 * LodBytes - 4);
@@ -200,7 +201,7 @@ internal sealed record ModelFile(string[] Attributes, IReadOnlyList<ModelFile.Pi
         writer.Write([12, 4, 0, 2]);
         writer.Write(0);
         writer.Write(6);
-        foreach (var value in (int[])[0, 3, 0, 0, 3, 3, 0b10, 0, 12])
+        foreach (var value in (int[])[0, 3, 0, 0, 3, 3, 0b10, 0, 12, 21])
             writer.Write(value);
         foreach (var value in (float[])[0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0.5f])
             writer.Write(value);
@@ -210,11 +211,11 @@ internal sealed record ModelFile(string[] Attributes, IReadOnlyList<ModelFile.Pi
             writer.Write(index);
 
         var file = stream.ToArray();
-        if (Parse(file) is not { Attributes: ["atr_a", "atr_b"], Pieces: [var always, var toggled] } || always.Name != "/mt.mtrl"
+        if (Parse(file) is not { Attributes: ["atr_a", "atr_b"], Bones: ["j_kosi"], Pieces: [var always, var toggled] } || always.Name != "/mt.mtrl"
             || !always.Triangles.SequenceEqual([0, 1, 2]) || !toggled.Triangles.SequenceEqual([0, 2, 3])
             || toggled.Positions[3] != new Vector3(0, 1, 0.5f) || toggled.Uvs[3] != new Vector2(0, 0.5f)
             || !always.DrawsWith(0) || toggled.DrawsWith(0b01) || !toggled.DrawsWith(0b10))
-            throw new InvalidOperationException("A model's pieces must be read with their attributes, corners and UVs.");
+            throw new InvalidOperationException("A model's pieces must be read with their attributes, corners and UVs, and its bones by name.");
         for (var length = 0; length < file.Length; length++)
             if (Parse(file.AsSpan(0, length)) is not null)
                 throw new InvalidOperationException("A model file cut short must read as none.");

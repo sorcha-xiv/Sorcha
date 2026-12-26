@@ -69,7 +69,7 @@ internal sealed partial class SorchaWindow
     // drawn every frame but rebuilt only when the view or that list changes (rebuilding allocates up to 15 KB a frame).
     private PartCard[] partCardsMods = [];
     private object? partCardsSource;
-    // On Glamour Dresser's tab, the link reads the cards were made with (GlamourDresserMods.Chosen).
+    // What else the cards were made with: Glamour Dresser's link reads (GlamourDresserMods.Chosen), or UpdatingMod.
     private object? partCardsChosen;
     // The XIV Mod Archive search of the shown part and filters, and what it was made from.
     private (ModCategory Part, string Body, string Race, string Text, string Sort, bool Nsfw, string BodyMod)? partQueryInputs;
@@ -396,7 +396,7 @@ internal sealed partial class SorchaWindow
         var tab = ShownPartTab;
         var view = new PartView(selectedSection, selectedCategory, tab, partSearch, onlineBody, onlineRace, onlineBodyMod, tattooFitVersion);
         object source = tab == PartTab.Installed ? preview.Mods : online.Entries;
-        object? chosen = tab == PartTab.GlamourDresser ? glamourDresser.Chosen : null;
+        object? chosen = tab == PartTab.GlamourDresser ? glamourDresser.Chosen : tab == PartTab.Installed ? UpdatingMod : null;
         var refix = partCardsView != view || !partCardsLoaded;
         if (refix || !ReferenceEquals(source, partCardsSource) || !ReferenceEquals(chosen, partCardsChosen))
         {
@@ -439,7 +439,8 @@ internal sealed partial class SorchaWindow
 
     private List<PartCard> InstalledPartCards()
     {
-        var matches = preview.Mods.Where(MatchesCategory).Where(MatchesSearch)
+        var mods = UpdatingMod is { } updating && FindInstalled(updating.Directory) is null ? preview.Mods.Append(updating) : preview.Mods;
+        var matches = mods.Where(MatchesCategory).Where(MatchesSearch)
             .Where(mod => companionFilter is null || mod.Companions.Contains(companionFilter)).ToList();
         otherBodyTattooCount = matches.Count(IsOtherBodyTattoo);
         return matches.Where(mod => !HidesTattoo(mod)).Select(mod => new PartCard(mod, null)).ToList();

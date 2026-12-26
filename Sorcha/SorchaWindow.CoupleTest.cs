@@ -119,7 +119,7 @@ internal sealed partial class SorchaWindow
                     OpenCoupleTestStudio(listed);
                     return;
                 }
-                coupleTestLinked = XmaSearch.ReadLinkedModAsync(page.Result, nsfw, xma.Mega, xma.Drive, xma.Patreon, CancellationToken.None);
+                coupleTestLinked = XmaSearch.ReadLinkedModAsync(page.Result, nsfw, xma, CancellationToken.None);
                 coupleTestStep = CoupleTestStep.ReadingLink;
                 break;
 

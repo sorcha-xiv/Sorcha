@@ -17,7 +17,7 @@ namespace Sorcha;
 // 930). It is not proof of a hosted file either: mod 126951, whose only download is its Heliosphere page, counted
 // 18,897; its card is one click once its page is read. A mod nobody downloaded from XMA may still be one click through
 // a link on its page: Heliosphere, which builds its package (HeliosphereLink), or a Mega or Google Drive file or folder
-// (including a Mega file attached to a Trello card) or a public Patreon post. Such a mod shows as a card at once and its
+// (including a Mega file attached to a Trello card) or a public Patreon post, any of them also behind a short link. Such a mod shows as a card at once and its
 // page is read behind it (XmaSearch.Feed.cs), so the card becomes one click or opens on XMA, and later sessions leave
 // the latter out like the others. The site's two levels are kept: a card's click opens its details panel (DetailsFor),
 // read from the mod's own page, and that one read also names its file (ResolveAsync, for the card's download icon):
@@ -26,7 +26,7 @@ namespace Sorcha;
 // session whichever comes first. A mod whose page has no such file keeps its card for the session, marked as opening
 // on XMA, and is left out of later sessions until its creator updates it.
 // What reads found is kept on disk under online\xma: files.json (resolved mods in OnlineCatalog's format, named so
-// that OnlineLibrary does not list them on its own), not-one-click-6.json (mods without a one-click file, by version
+// that OnlineLibrary does not list them on its own), not-one-click-7.json (mods without a one-click file, by version
 // time), pictures.json (each opened mod's first page picture with its version time, for the hover preview in later
 // sessions; OnlineLibrary keeps that picture itself under images\, named after its address) and installed-pictures.json
 // (the XMA picture of installed mods that have none, XmaSearch.Installed.cs).
@@ -73,8 +73,8 @@ internal sealed partial class XmaSearch : IDisposable
     private const string FilesName = "files.json";
     // Renamed whenever a new kind of mod becomes one click (RetiredStateNames holds the old names), so the mods an old
     // file left out for having no one-click file are looked at again (EnsureLoaded deletes it).
-    private const string StateName = "not-one-click-6.json";
-    private static readonly string[] RetiredStateNames = ["state.json", "skipped.json", "unlisted.json", "left-out.json", "not-one-click.json", "not-one-click-2.json", "not-one-click-3.json", "not-one-click-4.json", "not-one-click-5.json"];
+    private const string StateName = "not-one-click-7.json";
+    private static readonly string[] RetiredStateNames = ["state.json", "skipped.json", "unlisted.json", "left-out.json", "not-one-click.json", "not-one-click-2.json", "not-one-click-3.json", "not-one-click-4.json", "not-one-click-5.json", "not-one-click-6.json"];
     // XMA's mod type for tattoos (TypeName), the one type whose loose textures Sorcha installs (TattooBuilder).
     private const int HairType = 4;
     private const int TattooType = 10;
@@ -504,7 +504,7 @@ internal sealed partial class XmaSearch : IDisposable
         {
             try
             {
-                mod = await ReadLinkedModAsync(json, nsfw, client.Mega, client.Drive, client.Patreon, cancellation).ConfigureAwait(false) is { } linked && linked.Id == id ? linked : null;
+                mod = await ReadLinkedModAsync(json, nsfw, client, cancellation).ConfigureAwait(false) is { } linked && linked.Id == id ? linked : null;
             }
             // Not recorded as having no one-click file: the external host may answer next time. The check of other cards
             // goes on (CheckAsync), since XMA itself answered.

@@ -40,9 +40,8 @@ internal sealed partial class SorchaWindow
     private (string Body, string BodyMod, string Race, string Sort, bool WithBodyMod)? onlineFiltersSummaryFor;
     private string onlineFiltersSummary = string.Empty;
 
-    // The index of the downloaded bundle's version a click installs for the character's body mod, else -1.
-    private int FittingVersion(OnlineEntry entry)
-        => BodyMods.FittingVersion([.. entry.Package.Variants.Select(variant => variant.Label)], CharacterBodyMod);
+    // The index of the downloaded bundle's version a click installs (BundleVersion), else -1.
+    private int FittingVersion(OnlineEntry entry) => BundleVersion.Pick(entry.Mod.Name, entry.Package.Variants, CharacterBodyMod);
     // The OnlineMod.Key of the selected online card; empty when none is selected.
     private string selectedOnlineKey = string.Empty;
     // OnlineEntryByKey's last answer and the frame it is for.

@@ -16,7 +16,7 @@ doctor, presentation, recipe, pose, open, stage, browse, arrival, tryout, textur
 order and stops at the first failure). arrival installs a small generated mod with no files through Penumbra and deletes it again;
 tryout does the same through an XIV Mod Archive card's one-click path (check, install, file under Sorcha tryouts,
 preview). texture does it for a generated tattoo shared as a loose texture, which Sorcha builds into a mod for the
-character's skin. dawntrail does it for a generated ear mod made before Dawntrail, which Sorcha updates and installs
+character's skin. dawntrail does it for a generated ear and gear mod made before Dawntrail, which Sorcha updates and installs
 again before showing it. ears previews an installed ear mod that reshapes the character's race's ears (it needs
 one, so all leaves it out) and checks the ear shape it switches to and puts back. outfit puts a chest item on and
 back on Tattoos while the outfit is hidden and requires the chest slot hidden again. covered needs a worn look whose
@@ -35,7 +35,7 @@ dancing from the first. A third package arrives after exit to check that the sha
 couple downloads a couple pose from XIV Mod Archive's Poses (Seraya's Duo Pose Pack 1 unless -ModId names another),
 poses the actor with its first file and a partner with its second where the files place it, holds both for about 10
 seconds and checks that leaving Poses brings the standing idle back; it downloads a real mod, so all leaves it out.
-bust shows bust sizes 100 and 300, then heights 150, 100 and 200, on a female preset of the character, outfit hidden,
+bust shows bust sizes 100 and 300, then heights 150, 100, 101 and 200, on a female preset of the character, outfit hidden,
 for about 30 seconds, for recordings.
 demo previews a hair mod and a clothing mod from their cards at a readable pace, then leaves through Exit (about 20
 seconds), for the README's recording; it refuses to start while a saved look is worn.
@@ -148,6 +148,10 @@ function Get-SorchaTestSpec([string]$Name) {
     }
     elseif ($Name -eq 'fit') {
         $spec.MinimumTimeout = 720
+    }
+    elseif ($Name -eq 'dawntrail') {
+        # It ends by building the update of every installed mod that needs one.
+        $spec.MinimumTimeout = 1260
     }
     elseif ($Name -eq 'skinfit') {
         $spec.MinimumTimeout = 420

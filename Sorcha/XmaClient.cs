@@ -36,6 +36,7 @@ internal sealed class XmaClient : IDisposable
         Mega = new MegaClient(web);
         Drive = new DriveClient(web);
         Patreon = new PatreonClient(web, Mega, Drive);
+        ShortLinks = new ShortLinks(web);
         Account = new XmaAccount(this, accountFile, log);
         BrowserOnly = Account.Remembered;
     }
@@ -50,6 +51,9 @@ internal sealed class XmaClient : IDisposable
 
     // Patreon posts' attachments, likewise.
     public PatreonClient Patreon { get; }
+
+    // Where a shortened download link leads, usually to one of the hosts above.
+    public ShortLinks ShortLinks { get; }
 
     // Set by XmaAccount while the player is signed in (or was, until a check says otherwise).
     public volatile bool BrowserOnly;

@@ -29,7 +29,8 @@ loaded stays untouched, runs the gates one after the other, and leaves in .tmp\r
                openings too wide for the pixel count to catch. Each top has a second sheet, <name>-below.png, from
                behind at three quarters on each side of the front, all from below, with the skin's inside in
                magenta: a hole, or the open waist, neck and sleeves, which the author's row shows too. No count
-               covers these views. Outfits have three, <name>.png, <name>-low.png and <name>-below.png, with holes in
+               covers these views. Outfits have four, <name>.png, <name>-low.png, <name>-below.png and <name>-bust.png
+               (the chest on the game's largest bust size, from around and from below), with holes in
                magenta, and every view of them is counted;
   test.log     the test run's own output.
 The whole corpus leaves about 400 MB of sheets, so every run deletes the sheets of any checkout's runs over a week old;
@@ -46,7 +47,7 @@ creased or toothed.
 A worker PC runs the corpus through Invoke-RefitCorpusWorker.ps1; its run, copied into .tmp\refit-corpus here, is
 compared with -Compare, since the earlier runs live on this PC. Several PCs share one run with -Share, joined and
 compared by Merge-RefitCorpusShares.ps1.
-A run takes every processor the game needs, so without -Here only -Inspect, -Compare and -SelfCheck work.
+A run takes every processor the game needs, so without -Here only -Inspect of one mod, -Compare and -SelfCheck work.
 
 .PARAMETER ModDirectory
 Penumbra's mod directory, where the garments and both body mods are installed. Defaults to PROTEUS_MODS.
@@ -54,7 +55,8 @@ Penumbra's mod directory, where the garments and both body mods are installed. D
 .PARAMETER Inspect
 Looks into one mod: the mods and garments these parts name, as for -Only, as whole outfits, whichever body they were made
 on, Rue+ among them. It lists every fault of every fit instead of what changed alone, and leaves the fitted models beside
-the sheets as <name>-<1 Small, 2 Puffy+Buff>_<slot>.mdl. Run it on this PC at any time, about a minute for a mod.
+the sheets as <name>-<1 Small, 2 Puffy+Buff>_<slot>.mdl. One mod runs on this PC at any time, in about a minute; several,
+split at '|', go to the worker PCs.
 
 .PARAMETER Onto
 With -Inspect, the body the outfits are fitted onto instead of RueXB+ Small and Puffy+Buff, Gen A: its mod's folder, one
@@ -295,6 +297,9 @@ else {
     }
     if ($Onto -and -not $Inspect) {
         throw 'Use -Onto with -Inspect.'
+    }
+    if ($Inspect -and -not $Here -and @($Inspect -split '\|' | Where-Object { $_.Trim() }).Count -gt 1) {
+        throw 'Inspecting several mods goes to the worker PCs, which leaves this one to the game and to other chats: commit the fork change locally and follow "Run the refit corpus" in agent.procedures.md with -Inspect, giving each idle worker different mods. Pass -Here only when that procedure sends the run back to this PC.'
     }
     if (-not $Inspect -and -not $Here) {
         throw 'Corpus runs go to the worker PCs, so this one stays free for the game: follow "Run the refit corpus" in agent.procedures.md, which takes -Quick, -Only and the whole corpus. Pass -Here only when that procedure sends the run back to this PC.'

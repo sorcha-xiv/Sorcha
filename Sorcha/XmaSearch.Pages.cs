@@ -151,8 +151,10 @@ internal sealed partial class XmaSearch
     // The primary download when XMA hosts it as a package, else the first other file XMA hosts as one (in the page's
     // order; XMA marks its own uploads with an upload_id and serves them under /modid/<id>/files/). looseTextures: a
     // texture on its own (.png, .dds, .tex) counts too, for a tattoo. poses: a .pose or .cmp on its own counts too, for a pose.
+    // An old TexTools pack (LegacyTexToolsPack) counts only when XMA hosts nothing newer.
     private static OnlineFile? HostedFile(JsonElement mod, string id, bool looseTextures, bool poses)
     {
+        OnlineFile? old = null;
         foreach (var link in Links(mod, uploadsOnly: true))
         {
             if (!link.StartsWith($"/modid/{id}/files/", StringComparison.Ordinal))
@@ -163,9 +165,14 @@ internal sealed partial class XmaSearch
             var fileName = OnlineCatalog.SafeFileName(Uri.UnescapeDataString(uri.Segments[^1]));
             if (OnlineCatalog.IsBareFileName(fileName)
                 && (ModPackage.IsInstallable(fileName) || looseTextures && ModPackage.IsTextureName(fileName) || poses && ModPackage.IsPoseName(fileName)))
-                return new OnlineFile(fileName, 0, string.Empty, url);
+            {
+                var file = new OnlineFile(fileName, 0, string.Empty, url);
+                if (!LegacyTexToolsPack.IsName(fileName))
+                    return file;
+                old ??= file;
+            }
         }
-        return null;
+        return old;
     }
 
     // The first of the page's download links (the primary download, then the others in order) that is a mod page on
@@ -179,18 +186,23 @@ internal sealed partial class XmaSearch
     }
 
     // When ReadMod finds no file, take a Mega, Drive or public Patreon download, or a Mega file
-    // attached to a public Trello card. Keep the host's filename unless bundling several modpacks.
-    // A missing file returns null. A failed read throws so it never becomes a cached exclusion.
-    internal static async Task<OnlineMod?> ReadLinkedModAsync(string json, bool nsfw, MegaClient mega, DriveClient drive, PatreonClient patreon,
-        CancellationToken cancellation)
+    // attached to a public Trello card, directly or behind a short link. Keep the host's filename unless bundling several
+    // modpacks. A missing file returns null. A failed read throws so it never becomes a cached exclusion.
+    internal static async Task<OnlineMod?> ReadLinkedModAsync(string json, bool nsfw, XmaClient hosts, CancellationToken cancellation)
     {
         // Check visibility before contacting any host. Only the selected file becomes a package URL.
         if (LinkedOf(json) is not { } url || ReadMod(json, nsfw, OnlineFile.Pending) is not { } mod)
             return null;
-        var pick = MegaLink.Parse(url) is { } onMega ? await mega.ChooseAsync(onMega, cancellation).ConfigureAwait(false)
-            : DriveLink.Parse(url) is { } onDrive ? await drive.ChooseAsync(onDrive, cancellation).ConfigureAwait(false)
-            : PatreonLink.Parse(url) is { } onPatreon ? await patreon.ChooseAsync(onPatreon, cancellation).ConfigureAwait(false)
-            : TrelloCard.Parse(url) is { } card ? await mega.ChooseAsync(card, cancellation).ConfigureAwait(false)
+        if (ShortLinks.Parse(url) is { } shortened)
+        {
+            if (await hosts.ShortLinks.ResolveAsync(shortened, cancellation).ConfigureAwait(false) is not { } target)
+                return null;
+            url = target;
+        }
+        var pick = MegaLink.Parse(url) is { } onMega ? await hosts.Mega.ChooseAsync(onMega, cancellation).ConfigureAwait(false)
+            : DriveLink.Parse(url) is { } onDrive ? await hosts.Drive.ChooseAsync(onDrive, cancellation).ConfigureAwait(false)
+            : PatreonLink.Parse(url) is { } onPatreon ? await hosts.Patreon.ChooseAsync(onPatreon, cancellation).ConfigureAwait(false)
+            : TrelloCard.Parse(url) is { } card ? await hosts.Mega.ChooseAsync(card, cancellation).ConfigureAwait(false)
             : null;
         if (pick is null)
             return null;
@@ -202,23 +214,27 @@ internal sealed partial class XmaSearch
         => DriveLink.Parse(url) is not null ? (DriveLink.Name, DriveClient.NotAnswering)
             : PatreonLink.Parse(url) is not null ? (PatreonLink.Name, PatreonClient.NotAnswering)
             : TrelloCard.Parse(url) is not null ? ("Trello or Mega", TrelloCard.NotAnswering)
+            : ShortLinks.Parse(url) is not null ? (ShortLinks.Name, ShortLinks.NotAnswering)
             : (MegaLink.Name, MegaClient.NotAnswering);
 
-    // Prefer direct links in page order. A Trello card requires another read to identify the actual file.
+    // Prefer direct links in page order. A Trello card requires another read to identify the actual file, and a short link
+    // another to learn its host.
     internal static string? LinkedOf(string json)
     {
         try
         {
             using var document = JsonDocument.Parse(json);
-            string? card = null;
+            string? card = null, shortened = null;
             foreach (var link in Links(document.RootElement.GetProperty("mod"), uploadsOnly: false))
             {
                 if (MegaLink.Parse(link) is not null || DriveLink.Parse(link) is not null || PatreonLink.Parse(link) is not null)
                     return link;
                 if (card is null && TrelloCard.Parse(link) is not null)
                     card = link;
+                if (shortened is null && ShortLinks.Parse(link) is not null)
+                    shortened = link;
             }
-            return card;
+            return card ?? shortened;
         }
         catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException)
         {

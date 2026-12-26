@@ -146,20 +146,22 @@ internal static class SkinFit
         => $"{TextureFolder}{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(fitName)))[..12]}/{index}.tex";
 
     // The material with the given textures (index -> game path) named instead, else null when it cannot be read or
-    // written back. Its string table is laid out again the way Penumbra's MtrlFile writes one: texture, UV set and colour
-    // set names, then the shader package's, each once, padded to four bytes.
+    // written back.
     public static byte[]? WithTextures(ReadOnlySpan<byte> data, IReadOnlyDictionary<int, string> paths)
+        => DawntrailHair.Parse(data) is { } material && Rename(material, paths) is { } renamed ? DawntrailHair.Write(renamed) : null;
+
+    // The material with the given textures named instead, another shader package when given, and one more texture after
+    // its own when given (no sampler reads it yet); null when its names cannot be read. Its string table is laid out again
+    // the way Penumbra's MtrlFile writes one: texture, UV set and colour set names, then the shader package's, each once,
+    // padded to four bytes. TexturePaths stay as they were read.
+    public static DawntrailHair.Material? Rename(DawntrailHair.Material material, IReadOnlyDictionary<int, string> paths, string? shader = null, string? added = null)
     {
-        if (DawntrailHair.Parse(data) is not { } material)
-            return null;
         var entries = 4 * (material.TextureCount + material.UvSetCount + material.ColorSetCount);
         var head = material.Head;
-        if (head.Length < entries)
+        if (head.Length < entries || added is not null && material.TextureCount == byte.MaxValue)
             return null;
         var table = head.AsSpan(entries);
-        var pool = new MemoryStream();
-        var placed = new Dictionary<string, ushort>(StringComparer.Ordinal);
-        var written = new byte[entries];
+        var names = new List<(string Text, ushort Second)>();
         for (var entry = 0; entry < entries / 4; entry++)
         {
             var second = BinaryPrimitives.ReadUInt16LittleEndian(head.AsSpan(4 * entry + 2));
@@ -178,20 +180,32 @@ internal static class SkinFit
             {
                 return null;
             }
-            BinaryPrimitives.WriteUInt16LittleEndian(written.AsSpan(4 * entry), Place(text));
-            BinaryPrimitives.WriteUInt16LittleEndian(written.AsSpan(4 * entry + 2), second);
+            names.Add((text, second));
         }
-        var shaderOffset = Place(material.Shader);
+        if (added is not null)
+            names.Insert(material.TextureCount, (added, 0));
+        var pool = new MemoryStream();
+        var placed = new Dictionary<string, ushort>(StringComparer.Ordinal);
+        var written = new byte[4 * names.Count];
+        for (var entry = 0; entry < names.Count; entry++)
+        {
+            BinaryPrimitives.WriteUInt16LittleEndian(written.AsSpan(4 * entry), Place(names[entry].Text));
+            BinaryPrimitives.WriteUInt16LittleEndian(written.AsSpan(4 * entry + 2), names[entry].Second);
+        }
+        shader ??= material.Shader;
+        var shaderOffset = Place(shader);
         while (pool.Length % 4 != 0)
             pool.WriteByte(0);
         if (pool.Length > ushort.MaxValue)
             return null;
-        return DawntrailHair.Write(material with
+        return material with
         {
             Head = [.. written, .. pool.ToArray()],
             StringTableSize = (ushort)pool.Length,
             ShaderNameOffset = shaderOffset,
-        });
+            Shader = shader,
+            TextureCount = (byte)(material.TextureCount + (added is null ? 0 : 1)),
+        };
 
         ushort Place(string text)
         {

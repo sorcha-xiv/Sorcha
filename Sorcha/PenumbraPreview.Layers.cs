@@ -56,6 +56,11 @@ internal sealed partial class PenumbraPreview
             Status = "Connect the Brio GPose actor before changing a mod.";
             return false;
         }
+        if (CrashingMod(layers) is { } crashing)
+        {
+            Status = crashing;
+            return false;
+        }
 
         // The one place the stack's order is applied, so every preview, undo and look keeps recolors over their bases.
         var enabled = StudioOrder(layers.Where(layer => layer.Enabled).ToArray());
@@ -115,6 +120,14 @@ internal sealed partial class PenumbraPreview
             return false;
         }
     }
+
+    // Why the layers must not be put on, naming the first mod whose chosen options play an animation file that crashes the
+    // game (PropSlots), else null.
+    public string? CrashingMod(IEnumerable<RecipeLayer> layers)
+        => layers.FirstOrDefault(layer => layer.Enabled && FilesOf(layer.ModDirectory) is { CrashingFiles: { Count: > 0 } crashing } files
+            && FolderOf(layer.ModDirectory) is { } folder && files.Layout.Files(layer.Options, files.Defaults, folder).Values.Any(crashing.Contains)) is { } mod
+            ? $"{mod.ModName} would crash the game: its animation puts a prop in a slot the game does not have."
+            : null;
 
     // The same mods in the same order with other options. Penumbra rebuilds its cache for every setting it is given, so only
     // the changed layers are set again, with any whose setting Penumbra dropped (a reloaded mod) or holds at another
