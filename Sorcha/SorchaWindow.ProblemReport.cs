@@ -1,39 +1,44 @@
+using System.Diagnostics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
-using Dalamud.Utility;
 using static Sorcha.AppearanceNavigation;
 using static Sorcha.StudioTheme;
 
 namespace Sorcha;
 
-// Report a problem: the bug icon beside the account icon, or /sorcha report, copies what is needed to see the problem again
-// (ProblemReport) and offers a GitHub issue to paste it into. It reads the state the studio shows and changes nothing. It
-// names the mods in the preview, never the character, its world, a saved look or a place on the PC.
+// Report a problem: the bug icon beside the account icon, the flag beside a fit (SorchaWindow.BodyFitAuto.cs) or /sorcha
+// report copies what is needed to see the problem again (ProblemReport), and the icon clicked turns into a check for a
+// moment. All three copy the same report, which holds the open mod and its fit. It reads the state the studio shows and changes nothing.
+// It names the mods in the preview and the body mods, never the character, its world, a saved look or a place on the PC.
 internal sealed partial class SorchaWindow
 {
-    private const string ReportPopup = "##SorchaReport";
     private const string UnreadPart = "This part could not be read";
     // Beside the required plugins, those that change what the studio can do. By internal name.
     private static readonly string[] ReportedPlugins = ["Penumbra", "Glamourer", "Brio", ProteusRefit.InternalName, "ChatTwo", "CustomizePlus"];
 
-    private void DrawReportButton(float scale)
+    // The tooltip of the button last clicked, and when. Not its icon: a Dalamud type in a tuple field keeps SelfChecks from
+    // loading this class without Dalamud.
+    private (string Button, long At) reportCopied;
+    // Errors no catch of Sorcha's took, already in the log: one that comes back every frame is written once.
+    private readonly HashSet<string> uncaughtErrors = new(StringComparer.Ordinal);
+
+    private void DrawReportButton(FontAwesomeIcon icon, string tooltip)
     {
-        if (IconButton(FontAwesomeIcon.Bug, "Report a problem"))
-        {
-            CopyReport();
-            ImGui.OpenPopup(ReportPopup);
-        }
-        ImGui.SetNextWindowPos(new(ImGui.GetItemRectMin().X, ImGui.GetItemRectMax().Y + StudioSpacing.Hairline * scale), ImGuiCond.Appearing);
-        if (!ImGui.BeginPopup(ReportPopup))
+        var copied = reportCopied.Button == tooltip && Stopwatch.GetElapsedTime(reportCopied.At) < CopiedShown;
+        if (!(copied ? IconButton(FontAwesomeIcon.Check, "Report copied", Success) : IconButton(icon, tooltip)))
             return;
-        CloseOnEscape();
-        ImGui.TextUnformatted("Report copied. Paste it into the GitHub issue, which is public.");
-        if (PrimaryButton("Open GitHub", ButtonHeight.Row, FitWidth("Open GitHub")))
-        {
-            Util.OpenLink(ProblemReport.IssueAddress);
-            ImGui.CloseCurrentPopup();
-        }
-        ImGui.EndPopup();
+        CopyReport();
+        reportCopied = (tooltip, Stopwatch.GetTimestamp());
+    }
+
+    // An exception filter for a frame's work: puts the error in Sorcha's log, and so in the report, and always lets it go on
+    // to Dalamud, which logs it under its own name.
+    private bool NoteUncaught(string work, Exception exception)
+    {
+        var error = ErrorPlace.Of(exception);
+        if (uncaughtErrors.Add($"{work} {error}"))
+            log.Error("Sorcha could not finish {Work} a frame ({Error}).", work, error);
+        return false;
     }
 
     public void ReportByCommand()
@@ -93,6 +98,9 @@ internal sealed partial class SorchaWindow
     private IEnumerable<string> ReportVersions()
     {
         yield return $"Sorcha {typeof(SorchaWindow).Assembly.GetName().Version?.ToString(3)}{(pluginInterface.IsDev ? " (dev)" : string.Empty)}";
+        var dalamud = pluginInterface.GetDalamudVersion();
+        yield return $"Dalamud {dalamud.Version}{(dalamud.BetaTrack is { Length: > 0 } track ? $" ({track})" : string.Empty)}";
+        yield return $"Game {dataManager.GameData.Repositories.GetValueOrDefault("ffxiv")?.Version ?? "unknown"}";
         var plugins = pluginInterface.InstalledPlugins.ToArray();
         foreach (var name in ReportedPlugins)
         {
@@ -111,10 +119,15 @@ internal sealed partial class SorchaWindow
         // On mods named for a body that say nothing of the body worn, which players take for the reason a body is not found.
         var others = preview.Mods.Where(mod => BodyMods.IsBodyModTitle(ModCatalog.WithoutCreatorTags(mod.Name)) && !body.Mods.Contains(mod.Name) && IsOnForActor(mod))
             .Select(mod => $"Not counted as a body: {mod.Name} ({ModCatalog.Label(mod.Categories)}, {(preview.ReplacesBody(mod) ? "body models" : "no body models")})");
+        // Their sizes, which a fit goes onto. One line per group, since a body mod has too many for one line.
+        var bodyOptions = preview.Mods.Where(mod => body.Mods.Contains(mod.Name) && IsBodyMod(mod) && IsOnForActor(mod))
+            .SelectMany(mod => ActorOptions(mod, preview.ActiveLayers.FirstOrDefault(layer => IsSelectedMod(layer.ModDirectory, mod.Directory)))
+                .Select(option => $"{mod.Name}{ReportOptions([option])}"));
         return
         [
             $"{OnlineCatalog.RaceFor(identity?.Race, identity?.Clan)} {OnlineCatalog.BodyFor(identity?.Gender)}".Trim() is { Length: > 0 } who ? who : "race and gender unknown",
             $"Body mod: {(body.Label.Length > 0 ? body.Label : "unknown")}, read from {(body.Mods.Length > 0 ? string.Join(", ", body.Mods) : "no mod")}",
+            .. bodyOptions,
             .. others,
         ];
     }
@@ -139,7 +152,8 @@ internal sealed partial class SorchaWindow
             yield return "not installed";
             yield break;
         }
-        yield return $"{mod.Name}{(mod.XmaId.Length > 0 ? $", {XmaSearch.PageAddress(mod.XmaId)}" : string.Empty)}";
+        var page = mod.XmaId.Length > 0 ? mod.XmaId : xmaSearch.InstalledFrom(mod.XmaId, mod.Name)?.Mod.Id;
+        yield return $"{mod.Name}{(page is null ? string.Empty : $", {XmaSearch.PageAddress(page)}")}";
         yield return $"Parts: {ModCatalog.Label(mod.Categories)}";
         var layer = preview.ActiveLayers.FirstOrDefault(candidate => IsSelectedMod(candidate.ModDirectory, mod.Directory));
         yield return layer is null ? "Not previewed" : layer.Enabled ? "Previewed" : "Previewed, off";
@@ -153,7 +167,7 @@ internal sealed partial class SorchaWindow
             yield return line;
     }
 
-    // Everything PlanBodyFit weighs, then what it decided.
+    // Everything PlanBodyFit weighs, what it decided, then what was said of each garment of the fit that shows or failed.
     private IEnumerable<string> ReportFit(ModChoice mod, Dictionary<string, List<string>> options)
     {
         var body = CharacterBodyMod;
@@ -163,10 +177,20 @@ internal sealed partial class SorchaWindow
         yield return $"Made for: {(named.Length > 0 ? string.Join(", ", named) : "names no body")}{(picked.Length > 0 ? $", picked {picked}" : string.Empty)}";
         if (body.Length > 0)
             yield return $"Has its own {body} version: {(HasOwnVersion(body) ? "yes" : "no")}";
-        yield return BodyFitPlanFor(mod) is not { } plan ? $"Fit: not offered{(AsksMadeFor(mod) ? ", asks which body" : string.Empty)}"
+        var plan = BodyFitPlanFor(mod);
+        yield return plan is null ? $"Fit: not offered{(AsksMadeFor(mod) ? ", asks which body" : string.Empty)}"
             : $"Fit: {plan.From} on {plan.Body}, {(plan.Fit is not null ? "shown" : plan.CanFit ? "can fit" : plan.Blocker)}";
-        if (bodyFitDeclined.TryGetValue(mod.Directory, out var failure))
-            yield return failure is null ? "Fit switched off" : $"Fit failed: {string.Join(" / ", failure)}";
+        if (plan?.Fit is { } fit && preview.FolderOf(fit.ModDirectory) is { } folder)
+        {
+            yield return $"Shown fit: {fit.ModName}, {BodyFit.Version(folder)}";
+            foreach (var note in FitNotes.Read(folder))
+                yield return note;
+        }
+        if (!bodyFitDeclined.TryGetValue(mod.Directory, out var failure))
+            yield break;
+        yield return failure is null ? "Fit switched off" : "Fit failed";
+        foreach (var note in failure ?? [])
+            yield return note;
     }
 
     private static string ReportOptions<T>(IEnumerable<KeyValuePair<string, T>> options) where T : IEnumerable<string>

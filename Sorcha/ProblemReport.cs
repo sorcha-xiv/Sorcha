@@ -1,38 +1,27 @@
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Sorcha;
 
-// The text of a problem report (SorchaWindow.ProblemReport.cs collects it), and the GitHub issue it goes into. Sorcha sends
-// nothing: the report goes to the clipboard, since it is far longer than an address can carry, and the player pastes and
-// submits it. It is one code block, so GitHub and Discord read no mention, link or markup in other people's text, and
-// every line goes through FitReport.Plain, which takes out any place on the PC.
-internal static class ProblemReport
+// The text of a problem report (SorchaWindow.ProblemReport.cs collects it). Sorcha sends nothing: the report goes to the
+// clipboard, and the player pastes it where they ask for help. It is one code block, so Discord and GitHub read no mention,
+// link or markup in other people's text, and every line goes through Plain, which takes out any place on the PC.
+internal static partial class ProblemReport
 {
     internal sealed record Section(string Title, IReadOnlyList<string> Lines);
 
-    // GitHub refuses an issue of more than 65,536 characters; the rest is for what the player writes.
+    // Still fits a GitHub issue (65,536 characters) with what the player writes.
     private const int MaxLength = 50_000;
-    private const int MaxLine = 400;
+    // Sorcha Refit says up to about 500 characters of a garment, the skin that still shows last.
+    private const int MaxLine = 600;
     private const string Cut = "(cut here: the report is too long)";
-
-    public static readonly string IssueAddress = $"{FitReport.NewIssue}?title=Problem%3A+&body={FitReport.Escape("""
-        ### What did you do, and what happened instead?
-
-
-
-        This report is public. Please attach no mod files and no explicit pictures.
-
-        ### Paste the copied report here (Ctrl+V)
-
-
-        """.ReplaceLineEndings("\n"))}";
 
     public static string Text(IEnumerable<Section> sections)
     {
         var text = new StringBuilder("```text\n");
         foreach (var section in sections)
         {
-            foreach (var line in section.Lines.Select(line => $"  {FitReport.Plain(line, MaxLine)}").DefaultIfEmpty("  none").Prepend(section.Title))
+            foreach (var line in section.Lines.Select(line => $"  {Plain(line)}").DefaultIfEmpty("  none").Prepend(section.Title))
             {
                 if (text.Length + line.Length > MaxLength)
                     return text.Append(Cut).Append("\n```").ToString();
@@ -42,6 +31,18 @@ internal static class ProblemReport
         return text.Append("```").ToString();
     }
 
+    // One line of at most MaxLine characters, without backticks or any place on the PC.
+    private static string Plain(string text)
+    {
+        var line = LocalPath().Replace(text, "(path)").Replace('`', '\'').ReplaceLineEndings(" ").Trim();
+        return line.Length <= MaxLine ? line : line[..MaxLine].TrimEnd() + "...";
+    }
+
+    // A drive or network path, which can hold the Windows user name, up to a quote or the line's end since its folders can
+    // have spaces.
+    [GeneratedRegex("""(?:\b[A-Za-z]:[\\/]|\\\\)[^"\r\n]*""", RegexOptions.CultureInvariant)]
+    private static partial Regex LocalPath();
+
 #if DEBUG
     public static void SelfCheck()
     {
@@ -50,9 +51,7 @@ internal static class ProblemReport
             throw new InvalidOperationException("A problem report must be one code block of plain lines, with no path.");
         var longest = Text([new("Layers", [.. Enumerable.Repeat(new string('a', 900), 400)])]);
         if (longest.Length > MaxLength + 100 || !longest.EndsWith($"{Cut}\n```", StringComparison.Ordinal))
-            throw new InvalidOperationException("A problem report must stay short enough for a GitHub issue, and say when it was cut.");
-        if (IssueAddress.Length > 2000 || IssueAddress.Any(character => character is ' ' or '#' or '\n'))
-            throw new InvalidOperationException("The address of a new issue must be one Windows opens.");
+            throw new InvalidOperationException("A problem report must stay short enough to paste, and say when it was cut.");
     }
 #endif
 }

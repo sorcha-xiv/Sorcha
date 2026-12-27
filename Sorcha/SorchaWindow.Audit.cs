@@ -18,10 +18,17 @@ internal sealed partial class SorchaWindow
 
     public void Draw()
     {
-        FollowSession();
-        audit.BeginDraw();
-        DrawTimedForBrowse();
-        audit.EndDraw();
+        try
+        {
+            FollowSession();
+            audit.BeginDraw();
+            DrawTimedForBrowse();
+            audit.EndDraw();
+        }
+        catch (Exception exception) when (NoteUncaught("drawing", exception))
+        {
+            throw;
+        }
     }
 
     // /sorcha audit: reports the window so far and starts it again, so a tool measures the stretch it chooses.

@@ -356,9 +356,16 @@ internal sealed partial class SorchaWindow
 
     public void Update(IFramework framework)
     {
-        audit.BeginUpdate();
-        UpdateFrame();
-        audit.EndUpdate();
+        try
+        {
+            audit.BeginUpdate();
+            UpdateFrame();
+            audit.EndUpdate();
+        }
+        catch (Exception exception) when (NoteUncaught("updating", exception))
+        {
+            throw;
+        }
     }
 
     // Each audit.Lap names the calls since the one before it (FrameAudit.cs); a new call joins a lap or gets its own.
@@ -645,7 +652,7 @@ internal sealed partial class SorchaWindow
         }
         catch (Exception exception)
         {
-            log.Warning("Sorcha preview action failed ({ErrorType}).", exception.GetType().Name);
+            log.Warning("Sorcha preview action failed ({Error}).", ErrorPlace.Of(exception));
         }
         var failure = status();
         NoteActorChanged();

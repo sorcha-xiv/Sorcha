@@ -148,7 +148,7 @@ internal sealed class RecipeWear
         {
             TakeOff();
             Status = $"Sorcha could not wear {recipe.Name}.";
-            log.Warning("Sorcha could not wear a recipe ({ErrorType}).", exception.GetType().Name);
+            log.Warning("Sorcha could not wear a recipe ({Error}).", ErrorPlace.Of(exception));
             return false;
         }
     }

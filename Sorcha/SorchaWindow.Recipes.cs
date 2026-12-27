@@ -207,7 +207,7 @@ internal sealed partial class SorchaWindow
                 DropCapture(keptLookCapture);
                 keptLookCapture = null;
                 SetAction("Sorcha could not save the look.", false);
-                log.Warning("Sorcha recipe save failed ({ErrorType}).", exception.GetType().Name);
+                log.Warning("Sorcha recipe save failed ({Error}).", ErrorPlace.Of(exception));
             }
         }
 
@@ -225,7 +225,7 @@ internal sealed partial class SorchaWindow
         catch (Exception exception)
         {
             SetAction("Sorcha could not update its saved looks.", false);
-            log.Warning("Sorcha recipe file operation failed ({ErrorType}).", exception.GetType().Name);
+            log.Warning("Sorcha recipe file operation failed ({Error}).", ErrorPlace.Of(exception));
         }
     }
 

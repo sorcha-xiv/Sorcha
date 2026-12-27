@@ -175,6 +175,8 @@ internal sealed partial class SorchaWindow
                         return;
                     }
                     Trace("test.fit.named", true, $"Previewing {named.Name} over {(original is null ? string.Empty : $"{original.Name} and ")}the worn look.");
+                    // Until the test starts the fit itself, or the open card puts an installed one over the models it looks for.
+                    DeclineBodyFit(named.Directory);
                     fitTestNamedShown = Stopwatch.GetTimestamp();
                     fitTestDueFrame = pluginInterface.UiBuilder.FrameCount;
                     fitTestStep = FitTestStep.WaitingForMod;
@@ -257,15 +259,16 @@ internal sealed partial class SorchaWindow
                 }
                 fitTestLayer = layers[index - 1].ModDirectory;
                 Trace("test.fit.arrived", true, $"{fit.Name} is previewed right above the original after {Stopwatch.GetElapsedTime(fitTestStarted).TotalSeconds:0} s.");
-                // The report its flag opens, built but not opened. A reused fit can date from before fits kept notes.
-                var notes = preview.FolderOf(fit.Directory) is { } fitFolder ? FitReport.ReadNotes(fitFolder).Length : 0;
-                var report = BodyFitPlanFor(fitTestSource!) is { Fit: not null } shownPlan ? FitReportAddress(fitTestSource!, shownPlan, null).Length : 0;
-                if (report == 0 || notes == 0 && !fitTestInstalledBefore.Contains(fit.Directory))
+                // What its flag copies of the fit, built but not copied. A reused fit can date from before fits kept notes.
+                var notes = preview.FolderOf(fit.Directory) is { } fitFolder ? FitNotes.Read(fitFolder) : [];
+                var report = ReportFit(fitTestSource!, ActorOptions(fitTestSource!, layers[index])).ToArray();
+                if (!report.Any(line => line.StartsWith($"Shown fit: {fit.Name}", StringComparison.Ordinal)) || notes.Except(report).Any()
+                    || notes.Length == 0 && !fitTestInstalledBefore.Contains(fit.Directory))
                 {
-                    FailFitTest($"The fit cannot be reported in full: {notes} garment note(s), a report address of {report} characters.");
+                    FailFitTest($"The fit cannot be reported in full: {notes.Length} garment note(s), {report.Length} report line(s).");
                     return;
                 }
-                Trace("test.fit.report", true, $"Its report holds {notes} garment note(s) in an address of {report} characters.");
+                Trace("test.fit.report", true, $"Its report names the fit and holds its {notes.Length} garment note(s).");
                 fitTestStep = FitTestStep.WaitingForFiles;
                 break;
 
@@ -463,6 +466,7 @@ internal sealed partial class SorchaWindow
             return;
         }
         fitTestBody = plan.Body;
+        bodyFitDeclined.Remove(source.Directory);
         StartBodyFit(source);
         if (bodyFit is null)
         {

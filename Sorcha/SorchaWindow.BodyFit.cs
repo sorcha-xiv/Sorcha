@@ -385,7 +385,7 @@ internal sealed partial class SorchaWindow
             var error = current.Work.Exception?.GetBaseException();
             FailBodyFit(error is InvalidDataException or BodyFitRefusedException ? error.Message
                 : error is IOException or UnauthorizedAccessException ? "Sorcha could not save the fit. Check that your disk has free space."
-                : $"{current.Source.Name} could not be fitted.", error?.GetType().Name ?? "Canceled", (error as BodyFitRefusedException)?.Notes);
+                : $"{current.Source.Name} could not be fitted.", error is null ? "Canceled" : ErrorPlace.Of(error), (error as BodyFitRefusedException)?.Notes);
             return;
         }
         var outcome = current.Work.Result;

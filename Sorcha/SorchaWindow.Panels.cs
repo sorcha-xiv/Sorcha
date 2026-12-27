@@ -103,7 +103,7 @@ internal sealed partial class SorchaWindow
             var iconSize = HeightOf(ButtonHeight.Row);
             var iconTop = titleTop.Y + (ImGui.GetTextLineHeight() - iconSize) / 2f;
             ImGui.SetCursorPos(new Vector2(ImGui.GetContentRegionMax().X - 2f * iconSize, iconTop));
-            DrawReportButton(scale);
+            DrawReportButton(FontAwesomeIcon.Bug, "Copy a problem report");
             ImGui.SetCursorPos(new Vector2(ImGui.GetContentRegionMax().X - iconSize, iconTop));
             DrawXmaAccount(scale);
             ImGui.SetCursorPos(afterTitle);

@@ -107,7 +107,7 @@ internal sealed partial class SorchaWindow
         if (!update.IsCompletedSuccessfully)
         {
             var error = update.Exception?.GetBaseException();
-            log.Warning("Sorcha could not update a mod it installed ({ErrorType}).", error?.GetType().Name ?? "Canceled");
+            log.Warning("Sorcha could not update a mod it installed ({Error}).", error is null ? "Canceled" : ErrorPlace.Of(error));
             ShowUnupdated(current, mod, error is InvalidDataException
                 ? $"{error.Message} {current.Entry.Title} may look wrong."
                 : $"Sorcha could not update {current.Entry.Title}, so it may look wrong.");

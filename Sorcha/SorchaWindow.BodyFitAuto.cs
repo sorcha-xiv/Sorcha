@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
-using Dalamud.Utility;
 using static Sorcha.StudioTheme;
 
 namespace Sorcha;
@@ -16,8 +15,8 @@ namespace Sorcha;
 // (SorchaWindow.RefitSetup.cs). Sorcha Refit is listed in Sorcha's own repository under its own internal name, so the
 // installer offers it whatever Proteus the player has. A tattoo made for another skin gets the same switch, "Fit to Gen3
 // skin" (SorchaWindow.SkinFit.cs), and a piercing mod is fitted like clothes. A mod that names no body gets a menu to pick it above the switch
-// (SorchaWindow.BodyFitMadeFor.cs). A flag beside the switch reports a fit that shows or failed (FitReport), and a line
-// under it warns when the fit that shows lets more skin through than the mod as made.
+// (SorchaWindow.BodyFitMadeFor.cs). A flag beside the switch copies a problem report when a fit shows or failed
+// (SorchaWindow.ProblemReport.cs), and a line under it warns when the fit that shows lets more skin through than the mod as made.
 // Keep this look waits for a running fit (QueueKeepLook), so a kept look holds the fit the player saw. The stack shows a
 // fit and its original as one row (SorchaWindow.CurrentLook.cs).
 internal sealed partial class SorchaWindow
@@ -93,26 +92,10 @@ internal sealed partial class SorchaWindow
         else if (plan.Fit is not null ? !plan.FitOutdated : failure is not null)
         {
             ImGui.SameLine();
-            if (IconButton(FontAwesomeIcon.Flag, "Report this fit on GitHub"))
-                requestedAction = () => Util.OpenLink(FitReportAddress(mod, plan, failure));
+            DrawReportButton(FontAwesomeIcon.Flag, "Copy a report of this fit");
         }
         if (plan is { FitShowsSkin: true, FitOutdated: false } && running is null)
             WrappedText(Warning, "Shows more skin than as made.");
-    }
-
-    // The report of the fit the card shows, else of the one that failed (failure). Reads the shown fit's files, so it is
-    // deferred like the switch.
-    private string FitReportAddress(ModChoice mod, BodyFitPlan plan, string[]? failure)
-    {
-        var id = mod.XmaId.Length > 0 ? mod.XmaId : xmaSearch.InstalledFrom(mod.XmaId, mod.Name)?.Mod.Id;
-        var page = id is null ? string.Empty : XmaSearch.PageAddress(id);
-        var sorcha = $"Sorcha {typeof(SorchaWindow).Assembly.GetName().Version?.ToString(3)}";
-        if (plan.Fit is not { } fit)
-            return FitReport.Address(mod.Name, page, $"{plan.From} on {plan.Body}", $"{sorcha}, {BodyFit.Stamp(proteusRefit.Version() ?? (0, 0))}", failure ?? [], failed: true);
-        var folder = preview.FolderOf(fit.ModDirectory) ?? string.Empty;
-        // The fit's name is the original's, then what it goes from and onto in brackets (BodyFit.ModName).
-        return FitReport.Address(mod.Name, page, fit.ModName.Trim()[(mod.Name.Trim().Length + 2)..^1], $"{sorcha}, {BodyFit.Version(folder)}",
-            FitReport.ReadNotes(folder), failed: false);
     }
 
     // Starts the card's fit once the card has stayed open BodyFitDwell with the fit wanted and none shown, or one an older

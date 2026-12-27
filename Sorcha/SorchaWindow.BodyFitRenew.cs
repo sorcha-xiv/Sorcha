@@ -14,7 +14,7 @@ internal sealed partial class SorchaWindow
 {
     // Each fit's mod version by mod directory, read from its meta.json once; forgotten when the fit is deleted.
     private readonly Dictionary<string, string> fitStamps = new(StringComparer.OrdinalIgnoreCase);
-    // Whether each fit shows more skin than its original (FitReport.ShowsMoreSkin), read and forgotten the same way.
+    // Whether each fit shows more skin than its original (FitNotes.ShowsMoreSkin), read and forgotten the same way.
     private readonly Dictionary<string, bool> fitsShowingSkin = new(StringComparer.OrdinalIgnoreCase);
 
     private bool IsOutdatedFit(ModChoice fit)
@@ -34,7 +34,7 @@ internal sealed partial class SorchaWindow
     private bool FitShowsSkin(string directory)
     {
         if (!fitsShowingSkin.TryGetValue(directory, out var shows) && preview.FolderOf(directory) is { } folder)
-            shows = fitsShowingSkin[directory] = SlowStep.Measure(log, "studio.fit-notes", () => FitReport.ShowsMoreSkin(FitReport.ReadNotes(folder)));
+            shows = fitsShowingSkin[directory] = SlowStep.Measure(log, "studio.fit-notes", () => FitNotes.ShowsMoreSkin(FitNotes.Read(folder)));
         return shows;
     }
 

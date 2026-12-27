@@ -69,8 +69,9 @@ internal static class SelfChecks
         BodyMods.SelfCheck();
         BodyFit.SelfCheck();
         SkinFit.SelfCheck();
-        FitReport.SelfCheck();
+        FitNotes.SelfCheck();
         ProblemReport.SelfCheck();
+        ErrorPlace.SelfCheck();
         BareBodyFiles.SelfCheck();
         XmaSearch.SelfCheck();
         XmaAccount.SelfCheck();

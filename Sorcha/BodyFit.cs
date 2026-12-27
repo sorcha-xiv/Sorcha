@@ -289,7 +289,7 @@ internal static class BodyFit
 
     // A Penumbra modpack whose only content is the models, each at its game path. stamp (Stamp) is its version. The files
     // are named after their content: the game keeps a loaded model by its path while any character draws it, so a fit made
-    // again under the same names would still show the old shape. notes: what was said of each garment (FitReport).
+    // again under the same names would still show the old shape. notes: what was said of each garment (FitNotes).
     public static void WritePack(string packPath, string modName, string description, string stamp, IReadOnlyList<string> notes,
         IReadOnlyList<(string GamePath, byte[] Model)> models)
     {
@@ -330,7 +330,7 @@ internal static class BodyFit
                     FileSwaps = new Dictionary<string, string>(),
                     Manipulations = Array.Empty<object>(),
                 });
-                FitReport.WriteNotes(archive, notes);
+                FitNotes.Write(archive, notes);
                 foreach (var file in files)
                 {
                     using var stream = archive.CreateEntry(file.Entry, CompressionLevel.Fastest).Open();
@@ -562,8 +562,8 @@ internal static class BodyFit
                 // SHA-256 of 01 02 03 and of 04.
                 if (files.GetProperty(garments[0].GamePath).GetString() != "models\\0-039058c6f2c0.mdl" || archive.GetEntry("models/1-e52d9c508c50.mdl")?.Length != 1)
                     throw new InvalidOperationException("A fit mod must hold each model at its game path, in a file named after its content.");
-                archive.GetEntry(FitReport.NotesEntry)!.ExtractToFile(Path.Combine(folder, FitReport.NotesEntry));
-                if (!FitReport.ReadNotes(folder).SequenceEqual(["_top: Refitted.", "_dwn: Two lines."]))
+                archive.GetEntry(FitNotes.Entry)!.ExtractToFile(Path.Combine(folder, FitNotes.Entry));
+                if (!FitNotes.Read(folder).SequenceEqual(["_top: Refitted.", "_dwn: Two lines."]))
                     throw new InvalidOperationException("A fit mod must keep what was said of each garment, one line each.");
             }
             var refused = 0;

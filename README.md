@@ -58,13 +58,13 @@ Kirby theme trumpet by unga bunga emotes.
   the next one. Saved looks lists, edits and wears your looks.
 - When Sorcha can't tell which body mod an outfit or a body piercing was made for, its card shows a Made for menu. Pick
   the body and Sorcha refits from it.
-- The flag beside a card's Fit to switch reports a refit that looks wrong or failed. It opens a filled-in GitHub issue in
-  your browser, which needs a GitHub account and is public once you submit it.
+- When a refit looks wrong or fails, the flag beside its card's Fit to switch copies a report for you to paste into a
+  message to whoever is helping you.
 - `/sorcha wear <look name>` and `/sorcha takeoff` work outside the studio, for example in a macro.
 - Clothes and body piercings can be fitted only when one body mod is on for your character. When several are, the card names them.
 - `/sorcha doctor` checks that the plugins Sorcha needs are loaded.
 - To report any other problem, open the mod it happens with, then click the bug icon beside SORCHA or type
-  `/sorcha report`. It copies a report to paste into a GitHub issue, which is public, or into a message.
+  `/sorcha report`. It copies the same report.
 
 Wearing a look needs a Penumbra collection assigned to Your Character, not the Base collection. Sorcha shows how to
 set one up when needed.
@@ -79,11 +79,10 @@ Sorcha searches XIV Mod Archive when you browse or request missing mods for a sh
 downloads one list of the site's one-click mods from this repository, updated daily, then the pictures and files of the
 mods you look at from Glamour Dresser. Downloads can continue after you close the studio. A mod's page can lead to
 Heliosphere, Mega, Google Drive or Patreon. For a public Trello
-card, Sorcha checks its attachments for a single Mega file. For a bit.ly link, it asks bit.ly where the link leads. Nothing about your character is sent. A refit report
-names the mod, its page, the bodies and sizes, the versions and what Sorcha Refit said, and only you can submit it.
-A problem report is only copied to your clipboard. It lists your plugin versions, your character's race, gender and body
-mods, the mods and options in your preview, and Sorcha's latest steps, never your character's name, your saved looks or
-a folder on your PC.
+card, Sorcha checks its attachments for a single Mega file. For a bit.ly link, it asks bit.ly where the link leads. Nothing about your character is sent.
+A report is only copied to your clipboard. It lists your game, Dalamud and plugin versions, your character's race, gender
+and body mods with their options, the mods and options in your preview, what Sorcha Refit said of the open mod's fit, and
+Sorcha's latest steps and errors, never your character's name, your saved looks or a folder on your PC.
 Signing in to XIV Mod Archive, which shows NSFW mods, is optional and goes through Discord in a window Sorcha opens.
 
 ## Disclaimer
