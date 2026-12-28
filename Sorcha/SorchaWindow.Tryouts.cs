@@ -30,9 +30,8 @@ internal sealed partial class SorchaWindow
     // also refuses a package under any other name.
     private sealed record TryoutFinish(string BodyMod, string SharedName, string? RequiredName, Action<ModChoice> Arrived, Action<string> Failed);
 
-    // over: the installed mod that needs this one (an original installed from a model-only mod's details,
-    // SorchaWindow.Requirements.cs), previewed over it once it arrives; null for a card's own tryout. finish: set for an
-    // install-only tryout.
+    // over: the installed mod that needs this one (SorchaWindow.NeededMods.cs, SorchaWindow.RequiredMods.cs), previewed
+    // over it once it arrives; null for a card's own tryout. finish: set for an install-only tryout.
     private sealed class Tryout(OnlineEntry entry, string? over, TryoutFinish? finish = null)
     {
         public OnlineEntry Entry { get; } = entry;
@@ -342,7 +341,7 @@ internal sealed partial class SorchaWindow
 
     // A tryout's mod on the character: alone, or under the mod that waited for it (over).
     private bool ShowArrival(string? over, ModChoice mod)
-        => over is not null && FindInstalled(over) is { } waiting && CanEdit ? PreviewMod(waiting, mod) : ShowTryout(mod);
+        => over is null ? ShowTryout(mod) : ShowUnder(over, mod);
 
     // Previews an installed tryout on the character, or says why it cannot right now.
     private bool ShowTryout(ModChoice mod)

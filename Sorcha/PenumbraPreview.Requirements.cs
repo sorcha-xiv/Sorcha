@@ -39,6 +39,9 @@ internal sealed partial class PenumbraPreview
     // The Heliosphere mods the mod's description links to (ModFiles.Originals), read like ReshapedBy.
     public IReadOnlyList<HeliosphereLink> OriginalsOf(ModChoice mod) => FilesOf(mod).Originals;
 
+    // The XIV Mod Archive id of the one mod its description calls required (ModFiles.RequiredPage), else empty.
+    public string RequiredPageOf(ModChoice mod) => FilesOf(mod).RequiredPage;
+
     // Lumina reads the game's file index; a path it cannot parse counts as the game's, so it never raises a warning.
     public bool GameHas(string path)
     {

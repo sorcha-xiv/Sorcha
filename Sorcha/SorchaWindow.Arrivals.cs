@@ -10,6 +10,8 @@ internal sealed partial class SorchaWindow
     private void AdvanceDownloads()
     {
         AdvanceTryout();
+        // Before the source body: the mod waits for its base to look right, while a fit can still follow.
+        AdvanceNeeded();
         AdvanceBodyFit();
         AdvanceBodyFitSource();
         AdvanceArrivals();

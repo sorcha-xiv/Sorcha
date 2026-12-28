@@ -44,7 +44,7 @@ internal sealed partial class SorchaWindow
             StopBodyFitSource();
             return;
         }
-        if (tryout is not null || sharedDownload is not null)
+        if (tryout is not null || sharedDownload is not null || neededFetch is not null)
             return;
         if (current.Resolving is null)
         {

@@ -37,7 +37,8 @@ internal sealed partial class SorchaWindow
     }
 
     // baseMod: the mod to put under it. Without one, a mod that needs another and has none under it brings it
-    // (BaseToBring), so its preview never shows broken while the mod it needs is installed.
+    // (BaseToBring), so its preview never shows broken while the mod it needs is installed; one not installed is got
+    // (GetNeeded).
     private bool PreviewMod(ModChoice mod, ModChoice? baseMod = null)
     {
         var companion = CompanionCatalog.Pick(mod.Companions, CompanionPart, brio.ShownCompanion);
@@ -125,6 +126,7 @@ internal sealed partial class SorchaWindow
             RememberSwitch(mod, captured, gear, leftovers);
             if (bringsBase && previewSwitches.TryGetValue(mod.Directory, out var known))
                 known.BroughtBase = baseMod!.Directory;
+            GetNeeded(mod);
             QueueModEmote(mod);
         }
         if (baseMod is not null)

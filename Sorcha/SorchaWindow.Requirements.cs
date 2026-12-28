@@ -15,14 +15,11 @@ namespace Sorcha;
 // is a body mod) and its hairstyle the base's (RequiredHairstyle), since its own items are Penumbra's guess from its
 // texture paths and can name another game item, which dyeing would then put on instead of the base's. Current
 // look adds a hint to a hidden recolor's tooltip.
-// A model-only mod (ModRequirements) is offered its base the same way. When no base is installed and its description
-// links the original on Heliosphere, as model-only mods do, "Install it from Heliosphere" installs that original
-// through a tryout (XmaSearch.OriginalEntry) and previews the mod over it on arrival.
+// A model-only mod (ModRequirements) gets its base the same way. When no base is installed, the preview downloads it
+// (SorchaWindow.NeededMods.cs).
 internal sealed partial class SorchaWindow
 {
     private const string NeedNote = "This mod needs another mod to look right. It goes over:";
-    private const string NeedMissingNote = "This mod needs another mod, which you don't have. Its description names it.";
-    private const string NeedOnHeliosphereNote = "This mod needs another mod, which you don't have. Its description links it on Heliosphere.";
     private const string NeedLayerHint = "It needs another mod to look right: open it to preview that mod under it.";
 
     // Bases and Labels are empty for a mod that needs no other. ShownBase: the base under it, a studio layer first,
@@ -117,15 +114,15 @@ internal sealed partial class SorchaWindow
     {
         if (RequirementOf(mod) is not { NeedsBase: true } need || need.ShownBase is { } shown && (IsBodyMod(shown) || !IsPreviewed(mod)))
             return;
-        var broken = !need.Met && (IsPreviewed(mod) || BaseToBring(mod) is null);
-        if (!broken && need.Bases.Length == 1)
-            return;
-        ImGui.Spacing();
         if (need.Bases.Length == 0)
         {
             DrawMissingBase(mod);
             return;
         }
+        var broken = !need.Met && (IsPreviewed(mod) || BaseToBring(mod) is null);
+        if (!broken && need.Bases.Length == 1)
+            return;
+        ImGui.Spacing();
         if (broken)
             WrappedText(Warning, NeedNote);
         var labelWidth = ImGui.GetContentRegionAvail().X - 2f * ImGui.GetStyle().FramePadding.X;
@@ -155,22 +152,6 @@ internal sealed partial class SorchaWindow
         return PreviewMod(mod, baseMod);
     }
 
-    private void DrawMissingBase(ModChoice mod)
-    {
-        if (preview.OriginalsOf(mod) is not [var original, ..])
-        {
-            WrappedText(Warning, NeedMissingNote);
-            return;
-        }
-        WrappedText(Warning, NeedOnHeliosphereNote);
-        // While it installs the button stays, working and disabled with the mark alone, so nothing under it moves.
-        var installing = tryout is { Over: { } waiting } && waiting.Equals(mod.Directory, StringComparison.OrdinalIgnoreCase);
-        ImGui.BeginDisabled(installing);
-        if (SecondaryButton("Install it from Heliosphere", ButtonHeight.Row, working: installing ? new Working($"{TryoutStageText} it") : null))
-            StartTryout(xmaSearch.OriginalEntry(original), null, mod.Directory);
-        ImGui.EndDisabled();
-    }
-
     // The Gear row's items: the base's for a recolor with a base under it, else the mod's own. Loaded again when the
     // studio's layers change under a selected recolor (DrawModDetail), since its base can join or leave them.
     private void LoadModGear(ModChoice mod)
@@ -194,7 +175,7 @@ internal sealed partial class SorchaWindow
     // Recolors and their bases are found by the refresh's background pass, so a base installed and previewed in one click
     // (a tryout from the recolor's linked mods) goes on top before Sorcha knows it is a base. Once they are published,
     // the stack is applied again in their order, still as part of that click; it changes nothing when already in order.
-    // A mod just installed and previewed gets the installed base it turns out to need the same way.
+    // A mod just installed and previewed gets the base it turns out to need the same way, installed or not (GetNeeded).
     private void KeepRecolorsOverBases()
     {
         var found = preview.Requirements;
@@ -202,11 +183,15 @@ internal sealed partial class SorchaWindow
             return;
         stackOrderedBy = found;
         if (FindInstalled(selectedModDirectory) is { } selected && IsPreviewed(selected)
-            && previewSwitches.TryGetValue(selected.Directory, out var known) && !known.Worn && BaseToBring(selected) is not null)
+            && previewSwitches.TryGetValue(selected.Directory, out var known) && !known.Worn)
         {
-            joinUndoStep = true;
-            PreviewMod(selected);
-            return;
+            if (BaseToBring(selected) is not null)
+            {
+                joinUndoStep = true;
+                PreviewMod(selected);
+                return;
+            }
+            GetNeeded(selected);
         }
         var layers = preview.ActiveLayers;
         if (layers.Count == 0 || preview.StudioOrder(layers).SequenceEqual(layers))

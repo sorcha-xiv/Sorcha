@@ -16,7 +16,8 @@ namespace Sorcha;
 // and .mtrl game paths it replaces, from which ModRequirements finds a model-only mod and the mods holding its
 // materials. Originals are the Heliosphere mods its description links to, apart from its own page (Website), which is
 // where a model-only mod names the mod it needs, and NeedsOriginal whether the description says it needs one
-// (SaysNeedsOriginal). ChestFlags are the chest pieces' game flags it sets (Eqp manipulations of
+// (SaysNeedsOriginal). RequiredPage is the XIV Mod Archive id of the one mod its description calls required, else empty
+// (XmaSearch.OnlyRequiredId). ChestFlags are the chest pieces' game flags it sets (Eqp manipulations of
 // the Body slot, by model set, in any option; GearCover reads which other slots they let draw). FirstModels are the
 // choices that turn on its first gear models when its defaults turn on none (FirstOptions; null reads as none).
 // Models are the options that hold its gear models (null reads as unknown).
@@ -25,7 +26,8 @@ namespace Sorcha;
 internal sealed record ModFiles(string[] Reshaped, string[] OnlyTextures, IReadOnlyDictionary<string, string[]> Defaults, string[] PoseLoops,
     string[] Materials, AnimationLayout Layout, string[] GearModels, string[] GearMaterials, HeliosphereLink[] Originals,
     IReadOnlyDictionary<int, ulong>? ChestFlags = null, IReadOnlyDictionary<string, string[]>? FirstModels = null, string Website = "",
-    ModelOptions? Models = null, IReadOnlySet<string>? CrashingFiles = null, bool NeedsOriginal = false)
+    ModelOptions? Models = null, IReadOnlySet<string>? CrashingFiles = null, bool NeedsOriginal = false,
+    string RequiredPage = "")
 {
     public static readonly ModFiles None = new([], [], new Dictionary<string, string[]>(), [], [], AnimationLayout.None, [], [], []);
 }
@@ -148,7 +150,8 @@ internal static partial class ReshapedModels
             [.. gearModels], [.. gearMaterials], Originals(root), chestFlags,
             FirstOptions.Of(byDefault, groups.Select(group => group.Group), defaults), Website(root), new(byDefault, [.. groups
                 .Select(group => (group.Group.Name, group.Priority, group.Group.Options.Where(option => option.Has).Select(option => option.Name).ToArray()))
-                .Where(group => group.Item3.Length > 0)]), NeedsOriginal: SaysNeedsOriginal(Description(root)));
+                .Where(group => group.Item3.Length > 0)]), NeedsOriginal: SaysNeedsOriginal(Description(root)),
+            RequiredPage: XmaSearch.OnlyRequiredId(Description(root), XmaSearch.ModIdOf(Website(root))));
     }
 
     private static string Website(JsonElement root)

@@ -84,7 +84,7 @@ internal sealed partial class XmaSearch
     }
 
     // A mod page by id, read as a card's click reads it; /sorcha test xma opens Happy Crimmas Sweaters with it.
-    internal Task<ModPage> PageFor(string id) => ModPageAsync(id, null);
+    internal Task<ModPage> PageFor(string id, bool retryFailed = false) => ModPageAsync(id, null, retryFailed);
 
     // XMA mod ids in a description's links, in order, without the mod's own and repeats.
     internal static string[] LinkedIds(string description, string? ownId)
@@ -133,6 +133,10 @@ internal sealed partial class XmaSearch
         }
         return [.. linked.Where(required.Contains)];
     }
+
+    // The one mod a description calls required, else empty: of several, which are often alternatives, none can be told.
+    internal static string OnlyRequiredId(string description, string? ownId)
+        => RequiredIds(description, LinkedIds(description, ownId)) is [var only] ? only : string.Empty;
 
     // Lines of rule characters between headings (SiteText's rule lines) are no text.
     private const string RuleCharacters = "=-_*~#";
@@ -230,6 +234,11 @@ internal sealed partial class XmaSearch
             throw new InvalidOperationException($"A description's required links must be the ones its words or heading call needed, not {string.Join(',', required)}.");
         if (RequiredIds(description, ["5", "1"]) is not ["5", "1"] || RequiredIds(string.Empty, linked).Length != 0)
             throw new InvalidOperationException("Required links must keep the linked order and come only from the linked ids.");
+        // Jessie for Bimbo+ needs one original; Happy Crimmas Sweaters goes over any of several.
+        if (OnlyRequiredId($"This is a model only upscale. You will need to update and install the original mod on a lower priority than this upscale:\r\n{Link(29942)}\r\n\r\nComes in the following sizes:", null) != "29942"
+            || OnlyRequiredId($"You will need the original mod in your body size!\n{Link(173399)}\n{Link(92138)}", null).Length != 0
+            || OnlyRequiredId($"Requires {Link(7)}", "7").Length != 0)
+            throw new InvalidOperationException("Only a description that calls one other mod required names the mod to get.");
     }
 #endif
 }

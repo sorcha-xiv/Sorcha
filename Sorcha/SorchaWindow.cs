@@ -181,6 +181,7 @@ internal sealed partial class SorchaWindow
         selectedCategory = 0;
         ResetModSelection();
         ResetBodyFit();
+        ResetNeeded();
         ResetEmotes();
         ResetPoses();
         CopyTargetLook();
@@ -220,6 +221,7 @@ internal sealed partial class SorchaWindow
     {
         if (tryout?.Finish is null)
             CancelTryout();
+        ResetNeeded();
         CancelBodyFit();
         StopBodyFitSource();
         CancelPoseFetch();

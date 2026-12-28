@@ -15,6 +15,8 @@ namespace Sorcha;
 // When that mod leaves its body open, the test picks the first installed one its card's menu offers and takes the pick
 // back at the end (SorchaWindow.BodyFitMadeFor.cs). A source body that is not installed is got first, as the card gets it
 // (SorchaWindow.BodyFitSource.cs), when it has a page of its own, and deleted at the end; one XMA would be searched for fails the test.
+// So is the mod the named one needs when none is installed, as its preview gets it (SorchaWindow.NeededMods.cs); a fit of
+// the named mod already installed shows meanwhile and must still show once that mod is under it, then comes off.
 // A fit drawn on the actor is then held on the chest in the views of the fork's corpus sheets (the front, each side at
 // three quarters, then from below: the front and each side from behind), then whole from all four sides, long enough to
 // record (tools\Record-Sorcha.ps1 -Test fit): the files on the actor do not prove the drawing, and skin through the cloth
@@ -30,6 +32,7 @@ internal sealed partial class SorchaWindow
     {
         Idle,
         WaitingForStudio,
+        WaitingForNeeded,
         WaitingForMod,
         WaitingForBody,
         WaitingForSource,
@@ -68,6 +71,8 @@ internal sealed partial class SorchaWindow
     private static readonly TimeSpan FitTestGearLoad = TimeSpan.FromSeconds(10);
     // The first pass after a plugin load reads every mod from disk, over 30 seconds on a busy PC.
     private static readonly TimeSpan FitTestRequirementsWait = TimeSpan.FromSeconds(90);
+    // The mod directory got because the named mod needs it, else empty; deleted at the end.
+    private string fitTestNeeded = string.Empty;
     private string fitTestLayer = string.Empty;
     private string fitTestOutcome = string.Empty;
     private static readonly TimeSpan FitTestViewHold = TimeSpan.FromSeconds(2);
@@ -200,20 +205,50 @@ internal sealed partial class SorchaWindow
                     }
                     // A mod that shows only over another brings it: alone, its models miss their material and the game
                     // draws none of the piece, the body in it included.
-                    if (!RequirementOf(named).Met)
-                    {
-                        FailFitTest($"{named.Name} was previewed without the mod it needs.");
-                        return;
-                    }
-                    Trace("test.fit.named", true, $"Previewing {named.Name} over {(RequirementOf(named).ShownBase is { } original ? $"{original.Name} and " : string.Empty)}the worn look.");
                     // Until the test starts the fit itself, or the open card puts an installed one over the models it looks for.
                     DeclineBodyFit(named.Directory);
-                    fitTestNamedShown = Stopwatch.GetTimestamp();
-                    fitTestDueFrame = pluginInterface.UiBuilder.FrameCount;
-                    fitTestStep = FitTestStep.WaitingForMod;
+                    if (!RequirementOf(named).Met)
+                    {
+                        if (neededFetch is null)
+                        {
+                            FailFitTest($"{named.Name} was previewed without the mod it needs.");
+                            return;
+                        }
+                        if (preview.Mods.FirstOrDefault(mod => BodyFit.FittedTo(mod.Name, named.Name) is not null) is { } madeEarlier)
+                            ShowFit(named.Directory, madeEarlier);
+                        fitTestNamedShown = Stopwatch.GetTimestamp();
+                        fitTestStep = FitTestStep.WaitingForNeeded;
+                        return;
+                    }
+                    ShowFitTestNamed(named);
                     return;
                 }
                 FitTestOverBodyOrFit();
+                break;
+
+            case FitTestStep.WaitingForNeeded:
+                if (neededFetch is not null || tryout is not null)
+                {
+                    fitTestNamedShown = Stopwatch.GetTimestamp();
+                    return;
+                }
+                // The arrival is read as the mod's base by the library's next background pass.
+                if (RequirementOf(fitTestNamed!) is not { ShownBase: { } got })
+                {
+                    if (Stopwatch.GetElapsedTime(fitTestNamedShown) > FitTestRequirementsWait)
+                        FailFitTest($"{fitTestNamed!.Name} did not get the mod it needs: {FailedActionStatus ?? "nothing arrived under it"}");
+                    return;
+                }
+                if (!fitTestInstalledBefore.Contains(got.Directory))
+                    fitTestNeeded = got.Directory;
+                if (preview.Mods.Any(mod => BodyFit.FittedTo(mod.Name, fitTestNamed!.Name) is not null)
+                    && (FitShownOver(fitTestNamed!) is not { } covered || !RemoveMod(covered.Directory)))
+                {
+                    FailFitTest($"The fit of {fitTestNamed!.Name} did not stay over it when {got.Name} arrived: {FailedActionStatus ?? "it was covered"}");
+                    return;
+                }
+                Trace("test.fit.needed", true, $"{fitTestNamed!.Name}'s preview got {got.Name}, which it needs, and put it under it.");
+                ShowFitTestNamed(fitTestNamed);
                 break;
 
             case FitTestStep.WaitingForMod:
@@ -321,7 +356,7 @@ internal sealed partial class SorchaWindow
                 // The fit shows in the original's place, so neither the original's row nor its card may call it hidden.
                 var stack = preview.ActiveLayers;
                 var note = HiddenLayerNote(IndexOfLayer(stack, fitTestSource!.Directory), stack, AppearancePlan.Conflicts(stack, preview.Mods), preview.VisibleFiles);
-                if ((note ?? PreviewProblemOf(fitTestSource!)?.Text) is { } hidden)
+                if ((note ?? (PreviewProblemOf(fitTestSource!) is { Kind: PreviewProblemKind.HiddenByLayer } covering ? covering.Text : null)) is { } hidden)
                 {
                     FailFitTest($"The original is called hidden while its fit shows: {hidden}");
                     return;
@@ -475,6 +510,14 @@ internal sealed partial class SorchaWindow
         }
     }
 
+    private void ShowFitTestNamed(ModChoice named)
+    {
+        Trace("test.fit.named", true, $"Previewing {named.Name} over {(RequirementOf(named).ShownBase is { } original ? $"{original.Name} and " : string.Empty)}the worn look.");
+        fitTestNamedShown = Stopwatch.GetTimestamp();
+        fitTestDueFrame = pluginInterface.UiBuilder.FrameCount;
+        fitTestStep = FitTestStep.WaitingForMod;
+    }
+
     // Previews the body built on the character's own (RueXB+ over Rue+) when no layer needs a fit yet, else fits.
     private void FitTestOverBodyOrFit()
     {
@@ -598,6 +641,7 @@ internal sealed partial class SorchaWindow
 
     private void FailFitTest(string detail)
     {
+        ResetNeeded();
         CancelBodyFit();
         StopBodyFitSource();
         var cleaned = RestoreAndStop();
@@ -620,6 +664,13 @@ internal sealed partial class SorchaWindow
             }
             fitTestSource = null;
         }
+        // A saved look that wears it (dyed) keeps it.
+        if (fitTestNeeded.Length > 0 && !fitTestInstalledBefore.Contains(fitTestNeeded) && !RemoveTryout(fitTestNeeded))
+        {
+            passed = false;
+            detail = $"{detail} The mod it got for {fitTestNamed?.Name} was not deleted; remove it from Penumbra.";
+        }
+        fitTestNeeded = string.Empty;
         if (fitTestPickedFor.Length > 0)
         {
             settings.SetMadeFor(fitTestPickedFor, string.Empty);
