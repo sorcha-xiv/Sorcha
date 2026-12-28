@@ -63,7 +63,7 @@ internal sealed partial class PenumbraPreview
         }
 
         // The one place the stack's order is applied, so every preview, undo and look keeps recolors over their bases.
-        var enabled = StudioOrder(layers.Where(layer => layer.Enabled).ToArray());
+        var enabled = StudioOrder(layers.Where(layer => layer.Enabled && !IsGoneFromStack(layer)).ToArray());
         // Worn mods the stack took off; with some, even an empty stack is applied, or Cancel would give them back.
         var takenOff = AppearancePlan.TakenOff(enabled, wornLayers);
         if (enabled.Length == 0 && takenOff.Length == 0)
@@ -120,6 +120,13 @@ internal sealed partial class PenumbraPreview
             return false;
         }
     }
+
+    // A mod already in the studio's stack or the worn look that Penumbra no longer has (deleted or renamed there). It shows
+    // nothing, and asking Penumbra for it would refuse every other change. A missing mod from anywhere else, such as a saved
+    // look, is not dropped: Penumbra refuses it and the change is rolled back.
+    private bool IsGoneFromStack(RecipeLayer layer)
+        => IsReady && (ActiveLayers.Any(active => SameMod(active, layer)) || wornLayers.Any(worn => SameMod(worn, layer)))
+            && !Mods.Any(mod => mod.Directory.Equals(layer.ModDirectory, StringComparison.OrdinalIgnoreCase));
 
     // Why the layers must not be put on, naming the first mod whose chosen options play an animation file that crashes the
     // game (PropSlots), else null.

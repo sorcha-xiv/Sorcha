@@ -202,7 +202,8 @@ internal sealed partial class SorchaWindow
         return partner;
     }
 
-    // A pose partner brought again in the look just picked for it, in its place in the cast and on the pose it held.
+    // A pose partner brought again in the look just picked for it, in its place in the cast, on the pose it held and at its
+    // own saved placement.
     private bool RelookPosePartner(CastPartner partner)
     {
         var at = cast.IndexOf(partner);
@@ -212,7 +213,7 @@ internal sealed partial class SorchaWindow
         RemoveCastPartner(partner);
         if (BringPosePartner(key, partnerLookChoice, partnerSavedLookId, at) is not { } relooked)
             return false;
-        (relooked.PoseIndex, relooked.PosePicked) = (partner.PoseIndex, partner.PosePicked);
+        (relooked.PoseIndex, relooked.PosePicked, relooked.PlacementNumber) = (partner.PoseIndex, partner.PosePicked, partner.PlacementNumber);
         selectedCast = selected;
         return true;
     }
@@ -278,7 +279,7 @@ internal sealed partial class SorchaWindow
     private string? PosePartnerSummary(string key, CastPartner? selected)
     {
         var look = selected is null ? PartnerLookSummary(partnerLookChoice, partnerSavedLookId) : PartnerLookSummary(selected.LookChoice, selected.SavedLookId);
-        if (!HasSavedPlacement(key, PosePlacementKey(key, selected is null ? 1 : PartnerNumber(selected))))
+        if (!HasSavedPlacement(key, PosePlacementKey(key, selected?.PlacementNumber ?? 1)))
             return look;
         return look is null ? "saved placement" : $"{look}, saved placement";
     }

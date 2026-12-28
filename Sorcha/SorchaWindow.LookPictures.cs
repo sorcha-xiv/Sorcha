@@ -109,7 +109,7 @@ internal sealed partial class SorchaWindow
     // Runs every studio frame: on Saved looks, takes the worn look's missing picture.
     private void AdvanceLookPicture()
     {
-        if (!isOpen || closeRequested || !brio.IsActive || selectedSection != LooksSection || wear.WornRecipeId is not { } id)
+        if (!isOpen || closeRequested || !brio.IsActive || selectedSection != LooksSection || wear.WornNowId is not { } id)
             return;
         if (lookPictureDue is { } due && (due.Id != id || pluginInterface.UiBuilder.FrameCount < due.Frame))
             return;

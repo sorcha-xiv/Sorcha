@@ -84,7 +84,7 @@ internal sealed partial class SorchaWindow
     {
         var bare = glamourer.IsBare;
         var checkedLooks = bare ? lookBodyChecked : lookGearChecked;
-        if (RecipeBusy || closeRequested || !brio.IsActive || wear.WornRecipeId is not { } id || checkedLooks.Contains(id) || !ActorSettled || HasLookToKeep)
+        if (RecipeBusy || closeRequested || !brio.IsActive || wear.WornNowId is not { } id || checkedLooks.Contains(id) || !ActorSettled || HasLookToKeep)
             return;
         checkedLooks.Add(id);
         if (EditedLook is not { } look || (bare ? !PartnerLook.LacksBody(look) : !PartnerLook.LacksGear(look))
@@ -138,7 +138,9 @@ internal sealed partial class SorchaWindow
     private void KeepSavedLook(AppearanceRecipe recipe)
     {
         // A look saved over lost its old picture (RecipeStore.Update); the studio must not keep drawing it.
+        // Kept with its outfit hidden, it has no picture until Saved looks takes one (AdvanceLookPicture).
         drawablePictures.Forget(recipeStore.PicturePath(recipe.Id));
+        lookPicturesTaken.Remove(recipe.Id);
         SaveLookPicture(keptLookCapture, recipe.Id);
         keptLookCapture = null;
         lookBodyChecked.Remove(recipe.Id);
@@ -247,8 +249,12 @@ internal sealed partial class SorchaWindow
         return true;
     }
 
+    // The status is read after the action, which sets it.
     private void RunWearAction(Func<bool> action)
-        => SetAction(wear.Status, ChangeWorn(action));
+    {
+        var succeeded = ChangeWorn(action);
+        SetAction(wear.Status, succeeded);
+    }
 
     private void TakeOffWornLook()
     {
@@ -257,10 +263,11 @@ internal sealed partial class SorchaWindow
     }
 
     // Wearing or taking off a look in the studio ends the edit of the look worn before (its changes were confirmed
-    // dropped, ConfirmDiscard), so the studio then edits the new look as it was saved. Keep this look does not: it wears
-    // the very look on screen.
+    // dropped, ConfirmDiscard), so the studio then edits the new look as it was saved. A save still waiting for a fit goes
+    // with them, or it would save the next look. Keep this look does not: it wears the very look on screen.
     private void EndLookEdit()
     {
+        DropPendingKeep();
         if (isOpen && !RestorePreview())
             log.Warning("Sorcha could not fully restore the studio before changing the worn look.");
     }

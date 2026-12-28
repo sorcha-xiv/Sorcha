@@ -30,6 +30,7 @@ internal sealed class RecipeWear
     private readonly ApiVersion glamourerVersion;
     private readonly ApplyState applyState;
     private readonly RevertToAutomation revertToAutomation;
+    private bool isOn;
     private bool wasLoggedIn;
     private DateTime? rewearSince;
     private DateTime nextRewearAttempt;
@@ -59,6 +60,10 @@ internal sealed class RecipeWear
     // The recipe this game session wears or will wear again at login; null when nothing is worn.
     public string? WornRecipeId { get; private set; }
 
+    // The recipe the character has on now, or null. The recorded one is not on when it could not be worn again (a missing
+    // mod) or another character is logged in, so the studio must not take what it shows for that look and save over it.
+    public string? WornNowId => isOn ? WornRecipeId : null;
+
     // The worn record exists but cannot be read, so Sorcha does not know what is worn; TakeOff clears it.
     public bool HasUnreadableRecord { get; private set; }
 
@@ -74,7 +79,9 @@ internal sealed class RecipeWear
 
     // shownOnActor: the studio's GPose actor already shows this look (Keep this look), so its mods need no redraw now
     // (PenumbraPreview.Wear).
-    public bool Wear(AppearanceRecipe recipe, bool shownOnActor = false)
+    // again: the recorded look at a login, not the player's click. Glamourer can refuse while the character still loads,
+    // so the record stays and Update tries again.
+    public bool Wear(AppearanceRecipe recipe, bool shownOnActor = false, bool again = false)
     {
         SharedCollectionRefusal = null;
         // A copied character saved for the studio's partner, often a friend's: never put on the player.
@@ -120,13 +127,15 @@ internal sealed class RecipeWear
         {
             SlowStep.Measure(log, "wear.write-record", () => store.SetWorn(new WornRecipe(recipe.Id, collection)));
             WornRecipeId = recipe.Id;
+            isOn = false;
             var state = JObject.Parse(recipe.GlamourerState);
             GlamourerPreview.MarkApplied(state);
             NativeChanges++;
             var result = SlowStep.Measure(log, "wear.glamourer-apply", () => applyState.Invoke(state, PlayerObjectIndex, 0, WearFlags));
             if (result is not (GlamourerApiEc.Success or GlamourerApiEc.NothingDone))
             {
-                TakeOff();
+                if (!again)
+                    TakeOff();
                 Status = $"Glamourer rejected {recipe.Name}: {result}.";
                 return false;
             }
@@ -138,6 +147,8 @@ internal sealed class RecipeWear
                 return false;
             }
 
+            isOn = true;
+            rewearSince = null;
             // Without Customize+ the rest of the look is still worn; refusing it all would cost more than the butt size.
             Status = SlowStep.Measure(log, "wear.customizeplus", () => butt.Wear(recipe.ButtPercent))
                 ? $"Wearing {recipe.Name} on your character."
@@ -158,6 +169,7 @@ internal sealed class RecipeWear
     public bool TakeOff()
     {
         rewearSince = null;
+        isOn = false;
         var modsOff = SlowStep.Measure(log, "takeoff.penumbra", preview.TakeOff);
         var buttOff = butt.TakeOff();
         var nativeOff = true;
@@ -203,7 +215,10 @@ internal sealed class RecipeWear
         preview.KeepWornSettings();
         var loggedIn = objectTable.LocalPlayer is not null;
         if (loggedIn && !wasLoggedIn && WornRecipeId is not null)
+        {
+            isOn = false;
             rewearSince = DateTime.UtcNow;
+        }
         wasLoggedIn = loggedIn;
         if (rewearSince is not { } since || !loggedIn || DateTime.UtcNow < nextRewearAttempt)
             return;
@@ -243,12 +258,14 @@ internal sealed class RecipeWear
             }
             return true;
         }
-        // Another character (its own collection) logged in: keep the record for the character that wore it.
+        // Another character (its own collection) logged in: keep the record for the character that wore it. Its mods go off
+        // that character's collection, or the studio would show them as this one's; the next login there wears them again.
+        preview.LeaveOtherCollection();
         if (preview.PlayerCollection() is { } collection && collection != worn.CollectionId)
         {
             Status = "The worn look belongs to another character's collection; it is not worn on this one.";
             return true;
         }
-        return Wear(recipe);
+        return Wear(recipe, again: true);
     }
 }

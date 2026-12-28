@@ -34,6 +34,8 @@ internal sealed class ChatTwoBridge
     private DateTime nextVisibilityAttempt;
     private bool changedVisibility;
     private bool? originalVisibility;
+    // Chat 2 was hidden at the start because GPose hides it ("Hide during cutscenes"), not by the player.
+    private bool hiddenByGpose;
     private bool reportedIpcFailure;
     private bool? lastVisibility;
     private long visibilityReadAt;
@@ -70,10 +72,13 @@ internal sealed class ChatTwoBridge
 
     // Records Chat 2's visibility before Sorcha may toggle it. Called every session frame until it
     // succeeds, because the studio can open before Chat 2 has loaded; Restore needs this value.
-    public void BeginSession()
+    // inGpose: the player's own GPose is on, where a hidden Chat 2 is most likely one GPose hides.
+    public void BeginSession(bool inGpose)
     {
-        if (originalVisibility is null && TryGetVisibility(out var visible))
-            originalVisibility = visible;
+        if (originalVisibility is not null || !TryGetVisibility(out var visible))
+            return;
+        originalVisibility = visible;
+        hiddenByGpose = inGpose && !visible;
     }
 
     public bool EnsureVisible()
@@ -102,6 +107,9 @@ internal sealed class ChatTwoBridge
             return false;
         }
 
+        // One toggle overrides GPose's hide. Needing another means the first only cleared the player's own.
+        if (toggleAttempts > 0)
+            hiddenByGpose = false;
         toggleAttempts++;
         nextVisibilityAttempt = DateTime.UtcNow.AddMilliseconds(500);
         lastVisibility = null;
@@ -174,6 +182,9 @@ internal sealed class ChatTwoBridge
         ImGui.SetWindowSize(ChatWindowName, size, ImGuiCond.Always);
     }
 
+    // A Chat 2 turned off since has no visibility to give back; waiting for it would keep the studio from closing.
+    // One that GPose hid gets "show": it hides itself again for the rest of GPose and comes back after it, while "hide"
+    // would be the player's own hide, which outlasts GPose.
     public void Restore()
     {
         if (layoutCaptured)
@@ -192,7 +203,7 @@ internal sealed class ChatTwoBridge
             }
         }
 
-        if (changedVisibility)
+        if (changedVisibility && IsAvailable)
         {
             if (originalVisibility is not { } visible)
             {
@@ -201,7 +212,7 @@ internal sealed class ChatTwoBridge
             }
 
             lastVisibility = null;
-            if (!commandManager.ProcessCommand(visible ? "/chat2 show" : "/chat2 hide"))
+            if (!commandManager.ProcessCommand(visible || hiddenByGpose ? "/chat2 show" : "/chat2 hide"))
             {
                 Status = "Chat 2 did not accept its restore command. Retry Cancel.";
                 return;
@@ -212,6 +223,7 @@ internal sealed class ChatTwoBridge
         nextVisibilityAttempt = default;
         changedVisibility = false;
         originalVisibility = null;
+        hiddenByGpose = false;
         NeedsPlayer = false;
         Status = "Waiting for Chat 2.";
     }

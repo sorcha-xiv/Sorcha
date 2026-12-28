@@ -102,6 +102,7 @@ internal static class SelfChecks
         PictureSize.SelfCheck();
         OnlineCache.SelfCheck();
         OnlineLibrary.SelfCheck();
+        OnlineWeb.SelfCheck();
         NativeColors.SelfCheck();
         SorchaWindow.SelfCheck();
         SorchaWindow.TransitionSelfCheck();

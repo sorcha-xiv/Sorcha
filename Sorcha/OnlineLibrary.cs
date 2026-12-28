@@ -6,7 +6,8 @@ using Dalamud.Plugin.Services;
 namespace Sorcha;
 
 // A listed mod with what Sorcha found on disk for it. Title is the name as the game font can draw it
-// (OnlineCatalog.DisplayText); Folder is its listing's folder; ThumbnailPath is the site's preview picture, or else an image copied out of the package.
+// (OnlineCatalog.DisplayText); Folder is its listing's folder; Downloaded is false for a file from before the mod's last
+// update (OnlineLibrary.IsOutdated), whose Package still tells which installed mod it became; ThumbnailPath is the site's preview picture, or else an image copied out of the package.
 internal sealed record OnlineEntry(OnlineMod Mod, string Title, string Folder, string PackagePath, bool Downloaded, PackageReport Package, string? ThumbnailPath);
 
 // A package ready for Penumbra's importer: the file to hand over and the mod name it will arrive under.
@@ -395,6 +396,10 @@ internal sealed class OnlineLibrary
     public static int DownloadPercent(double preparation)
         => (int)(Math.Clamp(preparation / DownloadShare, 0, 1) * 100);
 
+    // A package downloaded before the day its mod was last updated on its site is an earlier version.
+    private static bool IsOutdated(OnlineMod mod, DateTime writtenUtc)
+        => mod.File.IsDownload && DateOnly.FromDateTime(writtenUtc) < mod.Updated;
+
     private async Task DownloadPackageAsync(OnlineEntry entry, Action<double> progress, CancellationToken cancellation)
     {
         try
@@ -405,6 +410,9 @@ internal sealed class OnlineLibrary
                 await xma.DownloadAsync(entry.Mod.File, entry.PackagePath, ModPackage.MaxPackageBytes, progress, cancellation).ConfigureAwait(false);
             else
                 await web.DownloadAsync(entry.Mod.Source, entry.Mod.File.Url, entry.PackagePath, ModPackage.MaxPackageBytes, progress, cancellation).ConfigureAwait(false);
+            // What was taken out of an earlier version of the file.
+            if (Directory.Exists(UnpackedFolder(entry)))
+                Directory.Delete(UnpackedFolder(entry), true);
         }
         catch (TimeoutException)
         {
@@ -503,9 +511,10 @@ internal sealed class OnlineLibrary
             return new OnlineEntry(mod, OnlineCatalog.DisplayText(mod.Name), folder, string.Empty, false,
                 new PackageReport(PackageKind.Unsupported, string.Empty, [], null, string.Empty), SitePicture(folder, mod));
         var path = Path.Combine(folder, "packages", mod.Id, mod.File.Name);
-        var downloaded = File.Exists(path);
-        var package = downloaded ? ModPackage.Inspect(path, TakesLooseTextures(mod), TakesPoses(mod)) : new PackageReport(PackageKind.Unsupported, string.Empty, [], null, "Not downloaded yet.");
-        var thumbnail = SitePicture(folder, mod) ?? (downloaded ? PackageThumbnail(folder, mod, path, package) : null);
+        var onDisk = File.Exists(path);
+        var downloaded = onDisk && !IsOutdated(mod, File.GetLastWriteTimeUtc(path));
+        var package = onDisk ? ModPackage.Inspect(path, TakesLooseTextures(mod), TakesPoses(mod)) : new PackageReport(PackageKind.Unsupported, string.Empty, [], null, "Not downloaded yet.");
+        var thumbnail = SitePicture(folder, mod) ?? (onDisk ? PackageThumbnail(folder, mod, path, package) : null);
         var entry = new OnlineEntry(mod, OnlineCatalog.DisplayText(mod.Name), folder, path, downloaded, package, thumbnail);
         RememberUnpackedNames(entry);
         return entry;
@@ -585,6 +594,12 @@ internal sealed class OnlineLibrary
             throw new InvalidOperationException("Site picture names must follow the mod and its address.");
         if (PictureOwner(card) != "7" || PictureOwner("7.jpg") != "7" || PictureOwner("7-2.png") != "7" || PictureOwner("90028-77b38ba2.jpg") != "90028")
             throw new InvalidOperationException("A site picture's name must give back its mod.");
+        var listed = new OnlineMod(ModSources.XivModArchive, "7", string.Empty, "Mod", string.Empty, string.Empty, string.Empty, string.Empty, [], string.Empty,
+            new DateOnly(2026, 12, 10), ModCategory.None, new OnlineFile("a.pmp", 0, string.Empty, "https://www.xivmodarchive.com/a.pmp"));
+        var updated = new DateTime(2026, 12, 10, 0, 0, 0, DateTimeKind.Utc);
+        if (!IsOutdated(listed, updated.AddSeconds(-1)) || IsOutdated(listed, updated)
+            || IsOutdated(listed with { File = new OnlineFile("a.pmp", 1, "00") }, updated.AddDays(-9)))
+            throw new InvalidOperationException("Only a download from before the mod's last update is fetched again.");
     }
 #endif
 

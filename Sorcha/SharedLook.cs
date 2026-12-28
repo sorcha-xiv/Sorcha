@@ -80,10 +80,17 @@ internal sealed record SharedLook(int Version, SharedMod[] Mods)
 
     // Also checks a share kept with a saved partner look (SavedShare), read back from disk.
     public static bool IsSane(SharedLook look)
-        => look.Version == CurrentVersion && look.Mods is { Length: <= MaxMods }
-            && look.Mods.All(mod => mod is { Name.Length: > 0 and <= MaxText, Website.Length: <= MaxText, Options.Count: <= MaxOptions }
-                && mod.Options.All(group => group.Key.Length <= MaxText && group.Value is { Length: <= MaxOptions }
-                    && group.Value.All(option => option is { Length: <= MaxText })));
+        => look.Version == CurrentVersion && look.Mods is { Length: <= MaxMods } && look.Mods.All(IsSane);
+
+    private static bool IsSane(SharedMod mod)
+        => mod is { Name.Length: > 0 and <= MaxText, Website.Length: <= MaxText, Options.Count: <= MaxOptions }
+            && mod.Options.All(group => group.Key.Length <= MaxText && group.Value is { Length: <= MaxOptions }
+                && group.Value.All(option => option is { Length: <= MaxText }));
+
+    // The mods a recipient will accept. One past the limits would make the whole share unreadable, so it is left out, or
+    // sent without its page when only that is too long.
+    public static SharedMod[] Sendable(IEnumerable<SharedMod> mods)
+        => mods.Select(mod => mod.Website.Length > MaxText ? mod with { Website = string.Empty } : mod).Where(IsSane).Take(MaxMods).ToArray();
 
 #if DEBUG
     public static void SelfCheck()
@@ -110,6 +117,12 @@ internal sealed record SharedLook(int Version, SharedMod[] Mods)
         var nameless = new SharedLook(CurrentVersion, [look.Mods[0] with { Name = string.Empty }]).PackInto(eid)!;
         if (ReadFrom(eid) is not null || ReadFrom(damaged) is not null || ReadFrom(unknown) is not null || ReadFrom(nameless) is not null)
             throw new InvalidOperationException("A plain bind-point file, a damaged carrier, an unknown version and a nameless mod read as no share.");
+
+        var tooLong = new string('a', MaxText + 1);
+        var sent = Sendable([look.Mods[0] with { Website = tooLong }, look.Mods[0] with { Name = string.Empty },
+            look.Mods[0] with { Options = new() { ["Color"] = [tooLong] } }, look.Mods[0]]);
+        if (sent is not [{ Name: "Jacket", Website: "" }, { Website.Length: > 0 }] || ReadFrom(new SharedLook(CurrentVersion, sent).PackInto(eid)!) is null)
+            throw new InvalidOperationException("A mod past the limits must not make the share unreadable.");
     }
 #endif
 }

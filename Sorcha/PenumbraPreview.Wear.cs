@@ -189,6 +189,24 @@ internal sealed partial class PenumbraPreview
         return true;
     }
 
+    // Takes the worn layers off a collection that does not dress the character logged in now. That character shows none
+    // of them, so nothing is redrawn; a failure keeps them tracked.
+    public void LeaveOtherCollection()
+    {
+        if (wornCollectionId is not { } worn)
+            return;
+        try
+        {
+            if (HasSupportedApi() && getCollectionForObject.Invoke(PlayerObjectIndex) is (true, _, var collection)
+                && collection.Id != Guid.Empty && collection.Id != worn)
+                TakeOffWornLayers();
+        }
+        catch (Exception exception)
+        {
+            log.Warning("Sorcha could not read the player's Penumbra collection ({ErrorType}).", exception.GetType().Name);
+        }
+    }
+
     private void RedrawPlayer()
     {
         playerRedrawOwed = false;
@@ -251,11 +269,12 @@ internal sealed partial class PenumbraPreview
     }
 
     // A worn mod the studio's stack took off: turned off under PreviewKey, so Cancel's removal of that key gives it back.
+    // One deleted from Penumbra is off already.
     private bool TurnOffWornLayer(int objectIndex, RecipeLayer layer)
     {
         var result = setTemporaryModSettings.Invoke(objectIndex, layer.ModDirectory, inherit: false, enabled: false, priority: 0,
             new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal), PreviewSource, PreviewKey, string.Empty);
-        if (result is PenumbraApiEc.Success or PenumbraApiEc.NothingChanged)
+        if (result is PenumbraApiEc.Success or PenumbraApiEc.NothingChanged or PenumbraApiEc.ModMissing)
             return true;
         Status = $"Penumbra could not take off {layer.ModName}: {result}.";
         return false;

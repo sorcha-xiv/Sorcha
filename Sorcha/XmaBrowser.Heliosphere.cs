@@ -44,9 +44,21 @@ internal sealed partial class XmaBrowser
                 Heliosphere = true,
             };
             var loaded = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            void OnLoaded(object? sender, CoreWebView2NavigationCompletedEventArgs args) => loaded.TrySetResult(args.IsSuccess);
+            // The page asked for before this one, or the blank page a build leaves for, can finish after this one is asked for.
+            ulong? navigation = null;
+            void OnStarting(object? sender, CoreWebView2NavigationStartingEventArgs args)
+            {
+                if (args.Uri != "about:blank")
+                    navigation ??= args.NavigationId;
+            }
+            void OnLoaded(object? sender, CoreWebView2NavigationCompletedEventArgs args)
+            {
+                if (args.NavigationId == navigation)
+                    loaded.TrySetResult(args.IsSuccess);
+            }
             var core = Core;
             pending = request;
+            core.NavigationStarting += OnStarting;
             core.NavigationCompleted += OnLoaded;
             try
             {
@@ -94,6 +106,7 @@ internal sealed partial class XmaBrowser
             }
             finally
             {
+                Quietly(() => core.NavigationStarting -= OnStarting);
                 Quietly(() => core.NavigationCompleted -= OnLoaded);
                 pending = null;
                 if (!request.Done.Task.IsCompleted)

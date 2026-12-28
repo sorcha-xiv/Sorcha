@@ -3,9 +3,10 @@ using System.Text;
 
 namespace Sorcha;
 
-// A transfer that ended or stalled before the whole file arrived: the network's doing, where any other IOException of a
-// download is the disk's (full, locked, read-only). The two get different words for the player (OnlineLibrary).
-internal sealed class TransferCutException(string message) : IOException(message);
+// A transfer that ended or lost its connection before the whole file arrived: the network's doing, where any other
+// IOException of a download is the disk's (full, locked, read-only). The two get different words for the player
+// (OnlineLibrary).
+internal sealed class TransferCutException(string message, Exception? inner = null) : IOException(message, inner);
 
 // Every plain request Sorcha makes to a mod site goes through here, from a background thread (XIV Mod Archive's pages
 // and packages go through XmaClient, which tries here first and else uses a real browser, XmaBrowser). A page must be
@@ -123,7 +124,9 @@ internal sealed class OnlineWeb : IDisposable
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         timeout.CancelAfter(PageTimeout);
         using var content = new StringContent(json, Encoding.UTF8, "application/json");
-        using var response = await client.PostAsync(address, content, timeout.Token).ConfigureAwait(false);
+        using var request = new HttpRequestMessage(HttpMethod.Post, address) { Content = content };
+        // Headers first, so ReadTextAsync's size cap applies as the body arrives.
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
         return await ReadTextAsync(response, timeout.Token).ConfigureAwait(false);
     }
 
@@ -165,12 +168,20 @@ internal sealed class OnlineWeb : IDisposable
         }
     }
 
-    // Reads what has arrived, failing (OperationCanceledException) when nothing arrives for StallTimeout.
+    // Reads what has arrived, failing with OperationCanceledException when nothing arrives for StallTimeout, or with
+    // TransferCutException when the connection is lost.
     public static async Task<int> ReadSomeAsync(Stream source, Memory<byte> buffer, CancellationToken cancellation)
     {
         using var stall = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         stall.CancelAfter(StallTimeout);
-        return await source.ReadAsync(buffer, stall.Token).ConfigureAwait(false);
+        try
+        {
+            return await source.ReadAsync(buffer, stall.Token).ConfigureAwait(false);
+        }
+        catch (IOException exception) when (exception is not TransferCutException)
+        {
+            throw new TransferCutException("The connection was lost before the whole file arrived.", exception);
+        }
     }
 
     public void Dispose() => client.Dispose();
@@ -191,12 +202,20 @@ internal sealed class OnlineWeb : IDisposable
             throw new HttpRequestException($"The site answered {(int)response.StatusCode}.", null, response.StatusCode);
     }
 
+    // A page cut short is a site that could not be reached, which every caller of a page expects.
     private static async Task<string> ReadTextAsync(HttpResponseMessage response, CancellationToken cancellation)
     {
         EnsureOk(response);
         using var memory = new MemoryStream();
-        await using (var body = await response.Content.ReadAsStreamAsync(cancellation).ConfigureAwait(false))
+        try
+        {
+            await using var body = await response.Content.ReadAsStreamAsync(cancellation).ConfigureAwait(false);
             await CopyLimitedAsync(body, memory, MaxPageBytes, null, null, cancellation).ConfigureAwait(false);
+        }
+        catch (TransferCutException exception)
+        {
+            throw new HttpRequestException(exception.Message, exception);
+        }
         return Encoding.UTF8.GetString(memory.GetBuffer(), 0, (int)memory.Length);
     }
 
@@ -222,4 +241,39 @@ internal sealed class OnlineWeb : IDisposable
             throw new TransferCutException("The transfer ended before the whole file arrived.");
         progress?.Invoke(1);
     }
+
+#if DEBUG
+    public static void SelfCheck()
+    {
+        if (Failure(new BrokenStream(), Stream.Null) is not TransferCutException)
+            throw new InvalidOperationException("A connection lost during a download is a cut transfer, not a disk that refused the file.");
+        if (Failure(new MemoryStream([1]), new BrokenStream()) is not IOException or TransferCutException)
+            throw new InvalidOperationException("A disk that refuses the file is not a cut transfer.");
+        using var page = new HttpResponseMessage { Content = new StreamContent(new BrokenStream()) };
+        if (Thrown(ReadTextAsync(page, CancellationToken.None)) is not HttpRequestException)
+            throw new InvalidOperationException("A connection lost during a page is a site that could not be reached.");
+
+        static Exception? Failure(Stream source, Stream target) => Thrown(CopyLimitedAsync(source, target, 10, null, null, CancellationToken.None));
+
+        static Exception? Thrown(Task task)
+        {
+            try
+            {
+                task.GetAwaiter().GetResult();
+                return null;
+            }
+            catch (Exception exception)
+            {
+                return exception;
+            }
+        }
+    }
+
+    private sealed class BrokenStream : MemoryStream
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => throw new IOException("Lost.");
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) => throw new IOException("Full.");
+    }
+#endif
 }

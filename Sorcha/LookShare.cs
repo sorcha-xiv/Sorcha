@@ -108,7 +108,7 @@ internal sealed class LookShare
         var gamePath = SharedLook.EidPath(race);
         if (preview.DiskFileServed(PlayerObjectIndex, gamePath) is { } served && !IsCarrier(served))
             return Fail("Another mod replaces your character's skeleton bind points, so your looks cannot be shared.");
-        var mods = preview.EnabledMods(collection);
+        var mods = SharedLook.Sendable(preview.EnabledMods(collection));
         if (dataManager.GetFile(gamePath)?.Data is not { } eid || new SharedLook(SharedLook.CurrentVersion, mods).PackInto(eid) is not { } carrier)
             return Fail("This game version's skeleton bind-point file is not the layout Sorcha knows, so your looks are not shared.");
         var path = Path.Combine(shareFolder, $"{Convert.ToHexString(SHA256.HashData(carrier))[..16].ToLowerInvariant()}.eid");

@@ -68,10 +68,12 @@ internal sealed class XmaClient : IDisposable
         await gate.WaitAsync(cancellation).ConfigureAwait(false);
         try
         {
+            await PaceAsync(cancellation).ConfigureAwait(false);
             return await browser.SignInAsync(cancellation).ConfigureAwait(false);
         }
         finally
         {
+            nextRequest = DateTime.UtcNow + Pause;
             gate.Release();
         }
     }

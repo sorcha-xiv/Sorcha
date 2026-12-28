@@ -417,7 +417,7 @@ internal sealed partial class SorchaWindow
         // Nothing enters GPose or touches the character until the use notice is accepted.
         if (NeedsUseNotice || MissingPlugin() is not null)
             return;
-        chatTwo.BeginSession();
+        chatTwo.BeginSession(brio.IsGPosing);
         if (brio.IsGPosing)
             gposeRefusal = string.Empty;
         if (!brio.IsGPosing && pluginInterface.UiBuilder.FrameCount >= nextConnectionAttemptFrame)
@@ -544,10 +544,11 @@ internal sealed partial class SorchaWindow
         // GPose hides Chat 2 for a few frames before Sorcha brings it back; the black transition covers that, and
         // the card appears only once Chat 2 needs the player: it stays hidden, or it would hide with the studio's HUD
         // (ChatTwoHudCheck). While closing, Chat 2 may already be hidden again as the player had it; that is not an
-        // onboarding problem either.
+        // onboarding problem either. A plugin turned off is, once GPose ended: its previews cannot be taken off without it,
+        // so the close waits for it, and the black screen would hide that.
         var chatTwoNeedsPlayer = UsesChatTwo
             && ((!chatTwoVisible && chatTwo.NeedsPlayer) || chatTwoHudCheck.Outcome == ChatTwoHudCheck.Result.HidesWithHud);
-        if (!closeRequested && (NeedsUseNotice || missing is not null || chatTwoNeedsPlayer))
+        if (closeRequested ? missing is not null && !brio.IsGPosing : NeedsUseNotice || missing is not null || chatTwoNeedsPlayer)
         {
             if (drawnView != StudioView.Onboarding)
                 Trace("view.onboarding", true, NeedsUseNotice ? "The use notice is not accepted." : missing is not null ? "A required plugin is missing."

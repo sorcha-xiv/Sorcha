@@ -492,16 +492,27 @@ internal sealed partial class GlamourerPreview
                 return false;
             MarkApplied(restore);
             var result = applyState.Invoke(restore, objectIndex, Key, RestoreFlags);
+            // The game ended GPose and took the actor. The preview is not gone with it: the actor shared the real character's
+            // state (AdoptCurrentState), so it is taken off there. During a loading screen neither exists, so nothing
+            // can be restored.
+            var actorGone = result == GlamourerApiEc.ActorNotFound;
+            if (actorGone)
+                result = applyState.Invoke(restore, 0, Key, RestoreFlags);
             if (result is not (GlamourerApiEc.Success or GlamourerApiEc.NothingDone or GlamourerApiEc.ActorNotFound))
             {
                 Status = $"Glamourer could not restore the actor: {result}.";
                 return false;
             }
 
-            if (result == GlamourerApiEc.ActorNotFound)
+            if (actorGone)
             {
                 ClearActor();
-                Status = "The preview actor is gone; its temporary native appearance no longer exists.";
+                Status = "The preview actor is gone; its appearance was restored on your character.";
+                if (result == GlamourerApiEc.ActorNotFound)
+                {
+                    Status = "The preview actor is gone. If your character still shows the preview, revert it in Glamourer.";
+                    log.Warning("Sorcha found neither the preview actor nor the character to restore through Glamourer.");
+                }
                 return true;
             }
 

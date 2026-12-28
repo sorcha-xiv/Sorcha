@@ -30,8 +30,17 @@ internal sealed partial class SorchaWindow
 
         SlowStep.Measure(log, opening ? "open.penumbra-refresh" : "studio.library-refresh", () => preview.Refresh());
         FileLateTryouts();
+        // Opening reads the saved looks' missing mods itself (SorchaWindow.cs).
+        if (!opening && isOpen && preview.IsReady)
+            SlowStep.Measure(log, "studio.recipe-health", RefreshRecipeHealth);
         if (arrived.Count == 0)
             return;
+        // The open mod was installed again under its folder, perhaps with other options.
+        if (arrived.Any(directory => IsSelectedMod(selectedModDirectory, directory)) && FindInstalled(selectedModDirectory) is { } reinstalled)
+        {
+            ClearSelectedMod();
+            SelectMod(reinstalled);
+        }
         var mods = arrived.Select(FindInstalled).OfType<ModChoice>().ToArray();
         ClaimTryoutArrival(mods);
         ClaimBodyFitArrival(mods);

@@ -127,7 +127,8 @@ internal static partial class ReshapedModels
             using var document = JsonDocument.Parse(stream, MetaOptions);
             return read(document.RootElement);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        // InvalidOperationException: a value of another type than its name says.
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {
             return null;
         }
@@ -357,6 +358,18 @@ internal static partial class ReshapedModels
             || files.Defaults["Base"].Length != 0 || files.Defaults["Hair"].Length != 0
             || Hairstyle(["e6116"]) is not null || Hairstyle(["h0004", "h0157"]) is not null)
             throw new InvalidOperationException("Reshaped-model reading failed.");
+        // One mod's meta.json with a number where a word belongs must not end the read of every other mod.
+        var folder = Directory.CreateTempSubdirectory("sorcha-meta-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "meta.json"), "{ \"Groups\": [ { \"Name\": \"Base\", \"Type\": 5, \"Priority\": \"x\", \"Options\": [ { \"Name\": 5 } ] } ] }");
+            _ = Read(folder);
+            _ = ReadLook(folder);
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
         // Floppiest Viera Ears' meta.json, trimmed: female ear 3's and male ear 2's models, tail textures under female ear 2.
         using var ears = JsonDocument.Parse("""
             { "Groups": [ { "Options": [ { "Files": {

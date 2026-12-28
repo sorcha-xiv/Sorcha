@@ -178,7 +178,11 @@ internal static class ModCatalog
         if (animates && categories == ModCategory.None
             && !ContainsAny(identity, "skill", "ability", "abilities", "movement", "teleport", "transformation"))
             return ModCategory.Emotes;
-        if (ContainsAny(identity, "skill", "ability", "abilities", "animation", "emote", "dance", "idle pose", "movement pack", "teleport", "transformation"))
+        // "Belly Dance Outfit", "New Heights Boots" and "Shark Jaw Mask" are clothes: these words say what a mod is only when
+        // it changes no gear.
+        var clothing = (categories & ModCategory.Clothing) != 0;
+        if (ContainsAny(identity, "skill", "ability", "abilities", "animation", "emote", "idle pose", "movement pack", "teleport", "transformation")
+            || !clothing && ContainsAny(identity, "dance"))
             return ModCategory.Other;
         if (ContainsAny(identity, "tattoo", "body paint", "bodypaint", "black battel"))
             return ModCategory.Tattoos;
@@ -190,11 +194,11 @@ internal static class ModCatalog
         var title = WithoutCreatorTags(name);
         if (title.StartsWith("The Body SE", StringComparison.OrdinalIgnoreCase) ||
             ((categories & BodyParts) != 0 && BodyMods.IsBodyModTitle(title)) ||
-            ContainsAny(identity, "body base", "body shape", "height"))
+            ContainsAny(identity, "body base", "body shape") || !clothing && ContainsAny(identity, "height"))
             return ModCategory.Body;
-        if (ContainsAny(identity, "jaw"))
+        if (!clothing && ContainsAny(identity, "jaw"))
             return ModCategory.Chin;
-        if ((categories & ModCategory.Clothing) == 0 && IsFaceSculpt(identity))
+        if (!clothing && IsFaceSculpt(identity))
             return categories | ModCategory.Face;
         if (categories is (ModCategory.None or ModCategory.Other) && ContainsAny(identity, "hairstyle", "jae cut", "hair"))
             return ModCategory.Hair;
@@ -354,6 +358,9 @@ internal static class ModCatalog
             Classify("Brown Eyes", string.Empty) != ModCategory.Eyes ||
             Classify("Gold Rings", string.Empty) != (ModCategory.Clothing | ModCategory.Accessories) ||
             ClassifyMod("Dancer Outfit", "Dancer Outfit", ModCategory.Clothing) != ModCategory.Clothing ||
+            ClassifyMod("Belly Dance Outfit", "Belly Dance Outfit", ModCategory.Clothing | ModCategory.Chest) != (ModCategory.Clothing | ModCategory.Chest) ||
+            ClassifyMod("New Heights Boots", "New Heights Boots", ModCategory.Clothing | ModCategory.Feet) != (ModCategory.Clothing | ModCategory.Feet) ||
+            ClassifyMod("Shark Jaw Mask", "Shark Jaw Mask", ModCategory.Clothing | ModCategory.Headwear) != (ModCategory.Clothing | ModCategory.Headwear) ||
             ClassifyMod("Remote Control Hair", "Remote Control Hair", ModCategory.None) != ModCategory.Hair ||
             ClassifyMod("Remnant of Sin Sculpt", "Remnant of Sin Sculpt", ModCategory.HeadDetails) != (ModCategory.HeadDetails | ModCategory.Face) ||
             ClassifyMod("Raen Face_3 Freckles", "Raen Face_3 Freckles", ModCategory.HeadDetails) != (ModCategory.HeadDetails | ModCategory.Face) ||

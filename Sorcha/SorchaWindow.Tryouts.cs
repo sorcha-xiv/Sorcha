@@ -365,6 +365,9 @@ internal sealed partial class SorchaWindow
         requiredChain = null;
         RememberLateTryout(current);
         current.Cancellation.Cancel();
+        // The update was not done, so the mod's next preview checks for it again.
+        if (current is { Stage: TryoutStage.Updating, Arrived: { } arrived })
+            dawntrailChecked.Remove(arrived);
         Trace("tryout.cancel", true, $"Mod {current.Entry.Mod.Key}: stopped waiting during {current.Stage}.");
     }
 

@@ -28,9 +28,9 @@ internal sealed partial class SorchaWindow
 
     private bool FooterBusy => RecipeBusy || keepAfterFit is not null || requestedAction is not null || closeRequested || !CanEdit;
 
-    // The saved look the studio edits: the worn one, while it is in Saved looks.
+    // The saved look the studio edits: the one the character has on, while it is in Saved looks.
     private AppearanceRecipe? EditedLook
-        => wear.WornRecipeId is { } id ? recipeStore.Recipes.FirstOrDefault(recipe => recipe.Id == id) : null;
+        => wear.WornNowId is { } id ? recipeStore.Recipes.FirstOrDefault(recipe => recipe.Id == id) : null;
 
     // Whether the studio shows something other than what the character wears: a native change, another stack than the
     // worn look's, or another butt size. An undo back to the worn look has none.
@@ -66,7 +66,7 @@ internal sealed partial class SorchaWindow
     // Saved looks' Edit. Wearing another look waits for the next frame, like Wear, so it never runs mid-draw.
     private void EditLookClicked(AppearanceRecipe recipe)
     {
-        if (wear.WornRecipeId == recipe.Id)
+        if (wear.WornNowId == recipe.Id)
             EditSavedLook(recipe);
         else
             ConfirmDiscard(() => requestedAction = () => EditSavedLook(recipe));
@@ -75,10 +75,10 @@ internal sealed partial class SorchaWindow
     // Saved looks' Edit: the worn look is already in the studio, so it only goes to the parts.
     private void EditSavedLook(AppearanceRecipe recipe)
     {
-        if (wear.WornRecipeId != recipe.Id)
+        if (wear.WornNowId != recipe.Id)
         {
             WearSavedLook(recipe);
-            if (wear.WornRecipeId != recipe.Id)
+            if (wear.WornNowId != recipe.Id)
                 return;
         }
         selectedSection = 0;

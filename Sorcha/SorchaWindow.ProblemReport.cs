@@ -138,8 +138,13 @@ internal sealed partial class SorchaWindow
             return ["closed"];
         var page = OnPart ? $"{AppearanceSections[selectedSection].Name} > {CurrentCategory.Name}, {ShownPartTab} tab"
             : selectedSection == LooksSection ? "Saved looks" : "Current look";
-        return FailedActionStatus is { } failure ? [page, $"Failed: {failure}"] : [page];
+        return FailedActionStatus is { } failure ? [page, $"Failed: {WithoutLookNames(failure)}"] : [page];
     }
+
+    // A look's name is the player's own words, which can name a person, so a failure that quotes it leaves it out.
+    private string WithoutLookNames(string text)
+        => recipeStore.Recipes.Select(recipe => recipe.Name).Where(name => name.Length > 0).OrderByDescending(name => name.Length)
+            .Aggregate(text, (kept, name) => kept.Replace(name, "(saved look)", StringComparison.Ordinal));
 
     private IEnumerable<string> ReportOpenMod()
     {

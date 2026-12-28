@@ -85,10 +85,10 @@ internal sealed partial class XmaBrowser
 
         // The sign-in is over once a page on XMA's site has loaded, other than /login itself (its Cloudflare check
         // reloads it): XMA's return from Discord, or its home page when XMA already knew the player. A page that failed to
-        // load (a 403 check) is not it.
+        // load (a 403 check) is not it, nor is the page before /login finishing late (showOnNextPage).
         private void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs args)
         {
-            if (signIn is not { } request || !args.IsSuccess
+            if (signIn is not { } request || showOnNextPage || !args.IsSuccess
                 || !Uri.TryCreate(Core.Source, UriKind.Absolute, out var page) || !IsXmaPage(page)
                 || page.AbsolutePath.Equals("/login", StringComparison.OrdinalIgnoreCase))
                 return;

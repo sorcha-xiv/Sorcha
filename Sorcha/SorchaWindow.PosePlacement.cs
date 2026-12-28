@@ -4,7 +4,7 @@ namespace Sorcha;
 // how tall it is beside the actor, or where the actor stands (the control: SorchaWindow.PartnerPlacement.cs). Pose files often cannot
 // place a group: a .cmp says nothing, a .pose says where its creator's characters stood but not how tall they were, and
 // some packs are meant to be arranged by hand. A saved placement holds whichever of the mod's poses the characters hold,
-// until "As the files say" forgets it. Each partner has its own, by its number: the first under the mod's key, as couple
+// until "As the files say" forgets it. Each partner has its own, by its placement number: the first under the mod's key, as couple
 // placements were saved, the others under "<key>#<number>" (PosePlacementKey). The controls sit in the Partner options
 // fold under the partner's look (SorchaWindow.Poses.cs).
 internal sealed partial class SorchaWindow
@@ -13,7 +13,7 @@ internal sealed partial class SorchaWindow
 
     // The partner's placement: the one being dragged, the player's saved one, or the files' spot (PoseFilesPlacement).
     private PosePlacement CurrentPosePlacement(string key, PosePack pack, HeldPose held, CastPartner partner)
-        => PartnerPlacement(key, PosePlacementKey(key, PartnerNumber(partner)), PoseFilesPlacement(pack, held, partner));
+        => PartnerPlacement(key, PosePlacementKey(key, partner.PlacementNumber), PoseFilesPlacement(pack, held, partner));
 
     // Where the files put the partner: the spot for the actor's pose and the partner's (PosePack.Placement), at the
     // actor's height.
@@ -54,7 +54,7 @@ internal sealed partial class SorchaWindow
         {
             if (each.Stage != PartnerStage.Dancing)
                 continue;
-            var placed = new PlacedPartner(PosePlacementKey(key, PartnerNumber(each)), PoseFilesPlacement(pack, held, each));
+            var placed = new PlacedPartner(PosePlacementKey(key, each.PlacementNumber), PoseFilesPlacement(pack, held, each));
             partners.Add(placed);
             if (ReferenceEquals(each, partner))
                 picked = placed;

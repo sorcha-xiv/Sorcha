@@ -272,6 +272,8 @@ internal sealed partial class XmaBrowser
             public TaskCompletionSource<string> Done { get; } = done;
             public long MaxBytes { get; } = maxBytes;
             public bool Challenged { get; set; }
+            // When the current wait began (WaitAsync): the request, the check's window, or the answer's body.
+            public DateTime Started { get; set; } = DateTime.UtcNow;
             public string? DownloadPath { get; init; }
             public Action<double>? Progress { get; init; }
             // A Heliosphere build (XmaBrowser.Heliosphere.cs): its page, hosts and built file are allowed.
@@ -422,7 +424,6 @@ internal sealed partial class XmaBrowser
         private async Task<string> WaitAsync(Pending request, CancellationToken cancellation)
         {
             pending = request;
-            var started = DateTime.UtcNow;
             try
             {
                 Core.Navigate(request.Target.AbsoluteUri);
@@ -431,7 +432,7 @@ internal sealed partial class XmaBrowser
                     // The limit is for XMA's answer. A download that started may take minutes; its stall timer ends it
                     // when no data arrives (a 45 s total would cut large mods off mid-transfer).
                     var limit = Visible ? ChallengeAnswerTimeout : PageTimeout;
-                    var left = request.Download is null ? started + limit - DateTime.UtcNow : TimeSpan.FromSeconds(1);
+                    var left = request.Download is null ? request.Started + limit - DateTime.UtcNow : TimeSpan.FromSeconds(1);
                     if (left <= TimeSpan.Zero)
                         throw new TimeoutException(request.Challenged ? "XIV Mod Archive's check did not finish." : "XIV Mod Archive did not answer in time.");
                     var step = left < TimeSpan.FromSeconds(1) ? left : TimeSpan.FromSeconds(1);
@@ -439,10 +440,10 @@ internal sealed partial class XmaBrowser
                     if (finished == request.Done.Task)
                         return await request.Done.Task.ConfigureAwait(true);
                     cancellation.ThrowIfCancellationRequested();
-                    if (request.Challenged && request.Download is null && !Visible && DateTime.UtcNow - started > ChallengeShowAfter)
+                    if (request.Challenged && request.Download is null && !Visible && DateTime.UtcNow - request.Started > ChallengeShowAfter)
                     {
                         // The player answers the check; the clock restarts for them.
-                        started = DateTime.UtcNow;
+                        request.Started = DateTime.UtcNow;
                         ShowForCheck();
                     }
                 }
@@ -517,7 +518,10 @@ internal sealed partial class XmaBrowser
                 request.Done.TrySetException(new InvalidDataException("XIV Mod Archive did not answer with JSON."));
                 return;
             }
-            // A check the player answered is over: the window goes before the engine draws the JSON answer in it.
+            // A check the player answered is over: the window goes before the engine draws the JSON answer in it, and the
+            // clock restarts, since the time the player took is past the limit for a page.
+            request.Challenged = false;
+            request.Started = DateTime.UtcNow;
             if (Visible)
                 HideAfterCheck();
             _ = ReadBodyAsync(args.Response, request);

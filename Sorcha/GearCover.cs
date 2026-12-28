@@ -8,10 +8,9 @@ namespace Sorcha;
 // whether the hat, gloves, pants, necklace and bracelets draw, the gloves' whether bracelets and rings do, the pants'
 // whether the shoes do, a shown hat's whether the necklace and the race's earrings do. Long sleeves and armor hide
 // bracelets, so a mod worn in the bracelet slot shows nothing under such a chest piece. A mod can change a chest's
-// flags (ModFiles.ChestFlags); PenumbraPreview.ChestFlags applies those of the look's layers over the game's. The flags
-// are only a hint: the Emperor's New Gloves (set 279) carry the same bracelet bits as the Fierce Tyrant's Gauntlets
-// (set 833) yet a bracelet loads under them, and the Enabled bits are missing from ordinary sets, so PreviewCheck also
-// requires the hidden piece's model to be missing from the actor before it warns.
+// flags (ModFiles.ChestFlags); PenumbraPreview.ChestFlags applies those of the look's layers over the game's. A mod on
+// outside those layers can change them too, so PreviewCheck also requires the hidden piece's model to be missing from the
+// actor before it warns.
 internal static class GearCover
 {
     public const string GameFile = "chara/xls/equipmentparameter/equipmentparameter.eqp";
@@ -33,17 +32,19 @@ internal static class GearCover
     private const ulong HeadShowEarringsAuRa = 0x2_0000_0000_0000;
 
     // A model set's 64-bit entry in the game's EQP file: a mask of the blocks of 160 sets the file holds, then those
-    // blocks' entries in order. Null for a set in a block the file leaves out.
+    // blocks' entries in order. The mask sits in set 0's place, and set 0 reads as set 1. Null for a set in a block the
+    // file leaves out.
     public static ulong? GameEntry(ReadOnlySpan<byte> eqp, int set)
     {
         if (eqp.Length < sizeof(ulong) || set < 0 || set / BlockSize >= 64)
             return null;
+        set = Math.Max(set, 1);
         var present = BinaryPrimitives.ReadUInt64LittleEndian(eqp);
         var block = set / BlockSize;
         if ((present >> block & 1) == 0)
             return null;
         var rank = BitOperations.PopCount(present & ((1UL << block) - 1));
-        var offset = sizeof(ulong) * (1 + rank * BlockSize + set % BlockSize);
+        var offset = sizeof(ulong) * (rank * BlockSize + set % BlockSize);
         return offset + sizeof(ulong) <= eqp.Length ? BinaryPrimitives.ReadUInt64LittleEndian(eqp[offset..]) : null;
     }
 
@@ -110,19 +111,21 @@ internal static class GearCover
 #if DEBUG
     public static void SelfCheck()
     {
-        // Blocks 0 and 5 (sets 800 to 959); set 833 is the Fierce Tyrant's Cuirass, as the game's file has it.
-        var eqp = new byte[sizeof(ulong) * (1 + 2 * BlockSize)];
+        // Blocks 0 and 5 (sets 800 to 959); set 833 is the Fierce Tyrant's Cuirass and Gauntlets, as the game's file has it.
+        var eqp = new byte[sizeof(ulong) * 2 * BlockSize];
         BinaryPrimitives.WriteUInt64LittleEndian(eqp, 1UL | 1UL << 5);
-        BinaryPrimitives.WriteUInt64LittleEndian(eqp.AsSpan(sizeof(ulong) * (1 + BlockSize + 33)), 0x033FE10B03652789);
-        // [Felis] Arkesia's Glory's flags for set 6096 (16139) show both; the game's own (0x270B) show neither. A robe
+        BinaryPrimitives.WriteUInt64LittleEndian(eqp.AsSpan(sizeof(ulong)), 7);
+        BinaryPrimitives.WriteUInt64LittleEndian(eqp.AsSpan(sizeof(ulong) * (BlockSize + 33)), 0x0310170F0F656783);
+        // [Felis] Arkesia's Glory's flags for set 6096 (16139) show both; the game's own (0x2F13) hide bracelets. A robe
         // without ShowLeg hides pants; pants without ShowFoot hide shoes; gloves without HandShowBracelet hide bracelets. A
         // hat without the Au Ra earring bit hides an Au Ra's earrings, not a Viera's; with no race, none.
         const ApiEquipSlot body = ApiEquipSlot.Body;
         if (GameEntry(eqp, 833) is not { } cuirass || !Hides(body, cuirass, ApiEquipSlot.Wrists) || !Hides(body, cuirass, ApiEquipSlot.Neck)
             || Hides(body, cuirass, ApiEquipSlot.Legs) || Hides(body, cuirass, ApiEquipSlot.Hands) || Hides(body, cuirass, ApiEquipSlot.Head)
             || Hides(body, cuirass, ApiEquipSlot.Feet) || Hides(ApiEquipSlot.Legs, cuirass, ApiEquipSlot.Feet)
-            || GameEntry(eqp, 6096) is not null || GameEntry(eqp, 0) != 0 || GameEntry(eqp[..8], 0) is not null
-            || Hides(body, 16139, ApiEquipSlot.Wrists) || Hides(body, 16139, ApiEquipSlot.Neck) || !Hides(body, 0x270B, ApiEquipSlot.Wrists)
+            || !Hides(ApiEquipSlot.Hands, cuirass, ApiEquipSlot.Wrists)
+            || GameEntry(eqp, 6096) is not null || GameEntry(eqp, 0) != 7 || GameEntry(eqp, 1) != 7 || GameEntry(eqp[..8], 0) is not null
+            || Hides(body, 16139, ApiEquipSlot.Wrists) || Hides(body, 16139, ApiEquipSlot.Neck) || !Hides(body, 0x2F13, ApiEquipSlot.Wrists) || Hides(body, 0x2F13, ApiEquipSlot.Neck)
             || Hides(body, cuirass, ApiEquipSlot.Ears) || !Hides(body, 0x0601, ApiEquipSlot.Legs)
             || !Hides(ApiEquipSlot.Head, 0x1_0000_0000_0000, ApiEquipSlot.Ears, 6) || Hides(ApiEquipSlot.Head, 0x1_0000_0000_0000, ApiEquipSlot.Ears, 8)
             || Hides(ApiEquipSlot.Head, 0, ApiEquipSlot.Ears) || !Hides(ApiEquipSlot.Head, 0, ApiEquipSlot.Neck) || !Hides(ApiEquipSlot.Legs, 0x01_0000, ApiEquipSlot.Feet)

@@ -21,7 +21,7 @@ internal sealed partial class SorchaWindow
     private Task draftIo = Task.CompletedTask;
 
     private LookDraft? DraftOffer
-        => draftOffered && savedDraft is { } draft && draft.EditedLookId == wear.WornRecipeId ? draft : null;
+        => draftOffered && savedDraft is { } draft && draft.EditedLookId == wear.WornNowId ? draft : null;
 
     private void LoadDraft()
     {
@@ -61,7 +61,7 @@ internal sealed partial class SorchaWindow
         }
         if (!glamourer.TryCaptureState(out var state))
             return;
-        var draft = new LookDraft(state, preview.ActiveLayers.ToArray(), butt.Shown, wear.WornRecipeId);
+        var draft = new LookDraft(state, preview.ActiveLayers.ToArray(), butt.Shown, wear.WornNowId);
         savedDraft = draft;
         draftOffered = false;
         QueueDraftIo(() => recipeStore.SaveDraft(draft));

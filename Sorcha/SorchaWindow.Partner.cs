@@ -75,6 +75,9 @@ internal sealed partial class SorchaWindow
         // suits), then kept; PosePicked once the player gave it one.
         public int? PoseIndex;
         public bool PosePicked;
+        // The number its pose placement is saved under (PosePlacementKey): the lowest free one as it comes, kept when a
+        // partner before it leaves, so it never takes that one's spot.
+        public int PlacementNumber = 1;
         // Its model scale for the actor's height, measured once as it starts (MeasurePartnerHeight).
         public float SameHeight = 1f;
     }
@@ -189,6 +192,8 @@ internal sealed partial class SorchaWindow
             Look = look,
             PictureLookId = savedRecipe is { PartnerOnly: true } ? savedRecipe.Id : null,
         };
+        while (cast.Any(other => other.PlacementNumber == partner.PlacementNumber))
+            partner.PlacementNumber++;
         cast.Insert(Math.Clamp(at, 0, cast.Count), partner);
         var sameGender = look?.Gender is { } gender && gender == glamourer.ValueOf((int)actor.ObjectIndex, "Gender");
         var refusal = !preview.DetachPartner(partner.ObjectIndex) ? "Penumbra could not tell the partner from your character." : dress(partner.ObjectIndex, look, sameGender);
