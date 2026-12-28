@@ -1,7 +1,8 @@
 namespace Sorcha;
 
 // A fit whose source body is not installed: Proteus refits from the models of the body the clothes were made on, so
-// Sorcha gets that body's own package from XIV Mod Archive (XmaSearch.IdForBody) and installs it as an install-only
+// Sorcha gets that body's own package from XIV Mod Archive (XmaSearch.IdForBody), or from Heliosphere for a body
+// published there (BodyMods.BodyMod.Page), and installs it as an install-only
 // tryout, like a shared look's mod: recorded and filed under "Sorcha tryouts" so the player can remove it, and never
 // switched on, so the character keeps its own body. It starts where the fit would (WaitToFit, the switch). Leaving the
 // card stops it only before its download starts: every later fit from that body needs it, so a download goes on until
@@ -26,8 +27,8 @@ internal sealed partial class SorchaWindow
 
     private void StartBodyFitSource(ModChoice clothes, string label)
     {
-        // A test never gets a body, since finding one searches XMA (CurrentPartCards).
-        if (IsTestRunning || bodyFitSource is not null || bodyFit is not null || bodyFitSourceTried.ContainsKey(label))
+        // A test never gets a body, since finding one searches XMA (CurrentPartCards); the fit test gets one with a Page.
+        if (IsTestRunning && fitTestStep != FitTestStep.WaitingForSource || bodyFitSource is not null || bodyFit is not null || bodyFitSourceTried.ContainsKey(label))
             return;
         bodyFitSource = new BodyFitSource(clothes, BodyMods.All.First(body => body.Label == label));
         Trace("fit.source.start", true, $"Getting {label} for Proteus to fit from.");
@@ -48,7 +49,7 @@ internal sealed partial class SorchaWindow
         if (current.Resolving is null)
         {
             // False while XIV Mod Archive's sign-in check runs.
-            if (xmaSearch.AccountReady())
+            if (current.Body.Page.Length > 0 || xmaSearch.AccountReady())
                 current.Resolving = ResolveSourceBodyAsync(current.Body);
             return;
         }
@@ -70,6 +71,8 @@ internal sealed partial class SorchaWindow
 
     private async Task<OnlineEntry> ResolveSourceBodyAsync(BodyMods.BodyMod body)
     {
+        if (HeliosphereLink.Parse(body.Page) is { } link)
+            return xmaSearch.OriginalEntry(link, body.Label);
         if (await xmaSearch.IdForBody(body).ConfigureAwait(false) is not { } id)
         {
             throw new InvalidDataException(xma.Account.IncludesNsfw ? "XIV Mod Archive lists no package of it."

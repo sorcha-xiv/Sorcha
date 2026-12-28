@@ -29,6 +29,9 @@ internal sealed partial class SorchaWindow
         while (preview.TakeMovedDirectory(out var from, out var to))
         {
             settings.MoveMod(from, to);
+            // Another mod can arrive under a deleted fit's directory, as the same fit made again does.
+            fitStamps.Remove(from);
+            fitsShowingSkin.Remove(from);
             if (!(to is null ? tryoutLedger.Forget(from) : tryoutLedger.Rename(from, to)))
                 log.Warning("Sorcha could not update its record of installed tryouts: {Problem}", tryoutLedger.Problem);
         }

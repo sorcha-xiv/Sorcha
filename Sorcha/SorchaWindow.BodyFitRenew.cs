@@ -12,7 +12,8 @@ namespace Sorcha;
 // installed: the new one has its own name.
 internal sealed partial class SorchaWindow
 {
-    // Each fit's mod version by mod directory, read from its meta.json once; forgotten when the fit is deleted.
+    // Each fit's mod version by mod directory, read from its meta.json once; forgotten when the mod is deleted or
+    // moved (AdvanceTryoutLedger).
     private readonly Dictionary<string, string> fitStamps = new(StringComparer.OrdinalIgnoreCase);
     // Whether each fit shows more skin than its original (FitNotes.ShowsMoreSkin), read and forgotten the same way.
     private readonly Dictionary<string, bool> fitsShowingSkin = new(StringComparer.OrdinalIgnoreCase);
@@ -56,10 +57,8 @@ internal sealed partial class SorchaWindow
     {
         if (TryoutRemovalBlocker(fit) is not null || IsPreviewed(fit) && !RemoveMod(fit.Directory) || !preview.RemoveFromLibrary(fit))
             return false;
-        fitStamps.Remove(fit.Directory);
-        fitsShowingSkin.Remove(fit.Directory);
         preview.OweRedrawForReplacedMod(fit.Directory);
-        // Penumbra raised its deletion during the call: the ledger forgets the directory now, before the new fit arrives
+        // Penumbra raised its deletion during the call: the ledger and fitStamps forget the directory now, before the new fit arrives
         // under it and is recorded.
         AdvanceTryoutLedger();
         Trace("fit.replace", true, "The fit an older Proteus made was deleted for the new one.");

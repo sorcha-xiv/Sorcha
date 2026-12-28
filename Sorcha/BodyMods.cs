@@ -9,8 +9,9 @@ namespace Sorcha;
 // tbse 2,898 (male); hr3 finds only 76 and is not offered, and an unknown tag finds none. RueXB+, LaRue (LavaBod+'s Rue
 // option), Neolithe, Tre and Eve (a gen3-layout body; its clothes name it in their options, "Default Eve Chest") are
 // less common but popular bodies; their tags (ruexb, larue, neolithe, tre, eve) follow mod titles and were not counted.
-// Eve's name skips Christmas Eve and New Year's Eve. Tight&Firm is a Gen3 body whose clothes
-// often name only it ("TightAndFirm-Lingerie-3-2-1", or run on into the next word, "TightAndFirmDominaNoctis"), so its
+// Eve's name skips Christmas Eve and New Year's Eve. Bimbo+ is published as Rox+, and clothes name it either way, often
+// with its release ("Bimbo+ 2.0 M"), which is part of the name and no size; plain "Rox" in a credit is its author.
+// Tight&Firm is a Gen3 body whose clothes often name only it ("TightAndFirm-Lingerie-3-2-1", or run on into the next word, "TightAndFirmDominaNoctis"), so its
 // name reads as Gen3. A mod tagged for several bodies
 // matches each; one that names its body only in its title or description is missed. Only parts whose mods are made per
 // body take the filter (AppliesTo): Body is where a body mod is chosen, so it lists every body, skins included.
@@ -18,8 +19,9 @@ internal static class BodyMods
 {
     // Name recognizes the body mod among installed mod names (Detect). BuiltOn is the label of the body whose package
     // this one needs under it: RueXB+ ships only models and textures, and its models name the skin materials Rue+ holds,
-    // so without Rue+ the body draws nothing (AppearancePlan.WithLayer keeps or adds it).
-    internal sealed record BodyMod(string Label, string Tag, string Gender, Regex Name, string BuiltOn = "");
+    // so without Rue+ the body draws nothing (AppearancePlan.WithLayer keeps or adds it). Page is the Heliosphere page of a
+    // body published there, which is got from it without a search (SorchaWindow.BodyFitSource.cs).
+    internal sealed record BodyMod(string Label, string Tag, string Gender, Regex Name, string BuiltOn = "", string Page = "");
 
     public static readonly BodyMod[] All =
     [
@@ -31,6 +33,7 @@ internal static class BodyMods
         new("Lavabod", "lavabod", "Female", Pattern(@"\blavabod")),
         new("LaRue", "larue", "Female", Pattern(@"\blarue\b")),
         new("RueXB+", "ruexb", "Female", Pattern(@"\bruexb"), BuiltOn: "RUE+"),
+        new("Bimbo+", "bimbo", "Female", Pattern(@"\bbimbo(?:\+? ?[12]\.0)?(?!\p{L})|\brox\+"), Page: "https://heliosphere.app/mod/ark1mr1x913376d60hbfbxzj1m"),
         new("Neolithe", "neolithe", "Female", Pattern(@"\bneolithe")),
         new("Tre", "tre", "Female", Pattern(@"\btre\b")),
         new("TBSE", "tbse", "Male", Pattern(@"\btbse|\bthe body se\b")),
@@ -56,8 +59,22 @@ internal static class BodyMods
         return [.. found.Where(body => !found.Any(other => other.BuiltOn == body.Label))];
     }
 
-    // The filter's starting value: the one body mod Among finds, else Any (none, or several, where Penumbra's priorities
-    // decide and Sorcha cannot tell which shows).
+    // The one of several bodies on (Among) that the character shows, else null. packages: each body's mods, with their folder
+    // and gear model game paths (ModFiles.GearModels); served: the file Penumbra gives the character for a game path. Only a
+    // bare chest or legs model every body has says which wins, and one body must win both, since a chest from one body over
+    // the legs of another has no single body to fit onto.
+    public static BodyMod? Shown(IReadOnlyCollection<(BodyMod Body, string Folder, IReadOnlyCollection<string> GearModels)> packages, Func<string, string?> served)
+    {
+        var bodies = packages.Select(package => package.Body).Distinct().ToArray();
+        var winners = packages.SelectMany(package => package.GearModels).Where(path => BodyModel.IsMatch(path)).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(path => bodies.All(body => packages.Any(package => package.Body == body && package.GearModels.Contains(path, StringComparer.OrdinalIgnoreCase))))
+            .Select(path => (Slot: path[^"top.mdl".Length..].ToLowerInvariant(), File: served(path)))
+            .SelectMany(model => packages.Where(package => SkinFit.IsIn(model.File, package.Folder)).Select(package => (model.Slot, package.Body)))
+            .ToArray();
+        return winners.DistinctBy(winner => winner.Slot).Count() == 2 && winners.Select(winner => winner.Body).Distinct().ToArray() is [var only] ? only : null;
+    }
+
+    // The filter's starting value: the one body mod Among finds, else Any (none, or several).
     public static string Detect(IEnumerable<string> enabledBodyModNames, string gender)
         => Among(enabledBodyModNames, gender) is [var only] ? only.Label : string.Empty;
 
@@ -162,6 +179,11 @@ internal static class BodyMods
             throw new InvalidOperationException("Only a mod with models for the bare chest or legs is a body; a skin or an outfit named for one is not.");
         if (Among(["Rue+", "YAB"], "Female") is not [{ Label: "RUE+" }, { Label: "YAB" }] || Among(["Rue+", "RUEXB+", "TBSE"], "Female") is not [{ Label: "RueXB+" }])
             throw new InvalidOperationException("Two bodies on must both be named, without the base another one is built on.");
+        ShownSelfCheck();
+        if (Detect(["Rox+"], "Female") != "Bimbo+" || Detect(["[HS] Bimbo+ 2.0"], "Female") != "Bimbo+" || Detect(["Bibo+", "Rox+"], "Female") != string.Empty
+            || Detect(["Bimbofied", "UBimbo", "Rox", "Roxanne"], "Female") != string.Empty
+            || FittingOption(["YAB S", "YAB M"], "Bimbo+ 2.0 M", "YAB") != "YAB M")
+            throw new InvalidOperationException("Bimbo+ must be read under both its names, its release not taken for a size.");
         if (TagFor("RUE+") != "rue" || TagFor("RueXB+") != "ruexb" || TagFor(string.Empty) != string.Empty || TagFor("Unknown") != string.Empty
             || !AppliesTo(ModCategory.Clothing) || AppliesTo(ModCatalog.BodyParts) || AppliesTo(ModCategory.Hair))
             throw new InvalidOperationException("Only per-body parts take the body filter, as its XMA tag.");
@@ -200,6 +222,26 @@ internal static class BodyMods
             || FittingOption(["Shoes and stockings", "Shoes only"], "Shoes only", "RueXB+") is not null || FittingOption(["None", "Rue legs"], "None", "RueXB+") is not null
             || FittingOption(chest, "YAB M", "RueXB+") != "Rue+ M" || FittingOption(["Rue+ M", "RueXB+ M"], "Rue+ M", "RueXB+") != "RueXB+ M")
             throw new InvalidOperationException("A group must start on its variant for the character's body mod, else the one it is built on.");
+    }
+
+    private static void ShownSelfCheck()
+    {
+        const string top = "chara/equipment/e0000/model/c0201e0000_top.mdl";
+        const string legs = "chara/equipment/e0000/model/c0201e0000_dwn.mdl";
+        const string bareTop = "chara/equipment/e0279/model/c0201e0279_top.mdl";
+        var mods = Path.Combine(Path.GetTempPath(), "mods");
+        BodyMod Body(string label) => All.First(body => body.Label == label);
+        (BodyMod, string, IReadOnlyCollection<string>) ruexb = (Body("RueXB+"), Path.Combine(mods, "RUEXB+"), [top, legs]);
+        (BodyMod, string, IReadOnlyCollection<string>) yab = (Body("YAB"), Path.Combine(mods, "YAB"), [top, legs, bareTop]);
+        (BodyMod, string, IReadOnlyCollection<string>) chest = (Body("YAB"), Path.Combine(mods, "YAB"), [top]);
+        Func<string, string?> From(string topMod, string legsMod)
+            => path => path == legs ? Path.Combine(mods, legsMod, "legs.mdl") : Path.Combine(mods, path == bareTop ? "YAB" : topMod, "top.mdl");
+        // YAB alone has the Emperor's New chest, which says nothing of the models both have.
+        if (Shown([ruexb, yab], From("RUEXB+", "RUEXB+"))?.Label != "RueXB+" || Shown([ruexb, yab], From("YAB", "YAB"))?.Label != "YAB")
+            throw new InvalidOperationException("Of two bodies on, the one whose chest and legs the character loads is its body.");
+        if (Shown([ruexb, yab], From("YAB", "RUEXB+")) is not null || Shown([ruexb, chest], From("YAB", "RUEXB+")) is not null
+            || Shown([ruexb, yab], From("YAB", "Outfit")) is not null || Shown([ruexb, yab], path => path) is not null || Shown([ruexb, yab], _ => null) is not null)
+            throw new InvalidOperationException("Bodies that share the character, or that Penumbra does not serve, must stay unsettled.");
     }
 #endif
 }

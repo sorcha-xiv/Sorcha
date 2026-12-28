@@ -15,7 +15,7 @@ namespace Sorcha;
 // (SorchaWindow.RefitSetup.cs). Sorcha Refit is listed in Sorcha's own repository under its own internal name, so the
 // installer offers it whatever Proteus the player has. A tattoo made for another skin gets the same switch, "Fit to Gen3
 // skin" (SorchaWindow.SkinFit.cs), and a piercing mod is fitted like clothes. A mod that names no body gets a menu to pick it above the switch
-// (SorchaWindow.BodyFitMadeFor.cs). A flag beside the switch copies a problem report when a fit shows or failed
+// (SorchaWindow.BodyFitMadeFor.cs), and one that needs no fit a line saying why (DrawFitNote there). A flag beside the switch copies a problem report when a fit shows or failed
 // (SorchaWindow.ProblemReport.cs), and a line under it warns when the fit that shows lets more skin through than the mod as made.
 // Keep this look waits for a running fit (QueueKeepLook), so a kept look holds the fit the player saw. The stack shows a
 // fit and its original as one row (SorchaWindow.CurrentLook.cs).
@@ -49,7 +49,10 @@ internal sealed partial class SorchaWindow
         var planned = BodyFitPlanFor(mod);
         DrawMadeFor(mod);
         if (planned is not { } plan)
+        {
+            DrawFitNote(mod);
             return;
+        }
         var running = bodyFit is { } job && IsSelectedMod(job.Source.Directory, mod.Directory) ? job : null;
         var declined = bodyFitDeclined.TryGetValue(mod.Directory, out var failure);
         var getting = !plan.CanFit && GettingSourceBody(plan.SourceBody);

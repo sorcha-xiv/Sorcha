@@ -3,7 +3,8 @@ using static Sorcha.StudioTheme;
 
 namespace Sorcha;
 
-// A mod that only recolors another mod (ModRequirements) shows nothing on its own. Under the details panel's main
+// A mod that only recolors or reshapes another mod (ModRequirements) shows nothing on its own, or shows with the game's
+// textures. Under the details panel's main
 // button a warning says so, with a "Preview over" button for each installed base, which previews the base right under
 // it (PenumbraPreview.PreviewOver) with the base's gear for a gear recolor.
 // The warning stays away while a base already sits under it: a studio layer (ApplyLayers keeps every base under its
@@ -18,10 +19,10 @@ namespace Sorcha;
 // through a tryout (XmaSearch.OriginalEntry) and previews the mod over it on arrival.
 internal sealed partial class SorchaWindow
 {
-    private const string NeedNote = "This mod needs another mod to show. It shows over:";
+    private const string NeedNote = "This mod needs another mod to look right. It goes over:";
     private const string NeedMissingNote = "This mod needs another mod, which you don't have. Its description names it.";
     private const string NeedOnHeliosphereNote = "This mod needs another mod, which you don't have. Its description links it on Heliosphere.";
-    private const string NeedLayerHint = "It needs another mod to show: open it to preview that mod under it.";
+    private const string NeedLayerHint = "It needs another mod to look right: open it to preview that mod under it.";
 
     // Bases and Labels are empty for a mod that needs no other. ShownBase: the base under it, a studio layer first,
     // then a mod on in the actor's collection; null when none is (Met false).

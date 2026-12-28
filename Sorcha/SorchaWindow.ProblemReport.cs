@@ -117,16 +117,16 @@ internal sealed partial class SorchaWindow
         var identity = glamourer.Identity;
         var body = CurrentBody;
         // On mods named for a body that say nothing of the body worn, which players take for the reason a body is not found.
-        var others = preview.Mods.Where(mod => BodyMods.IsBodyModTitle(ModCatalog.WithoutCreatorTags(mod.Name)) && !body.Mods.Contains(mod.Name) && IsOnForActor(mod))
+        var others = preview.Mods.Where(mod => BodyMods.IsBodyModTitle(ModCatalog.WithoutCreatorTags(mod.Name)) && !body.Mods.Contains(mod) && IsOnForActor(mod))
             .Select(mod => $"Not counted as a body: {mod.Name} ({ModCatalog.Label(mod.Categories)}, {(preview.ReplacesBody(mod) ? "body models" : "no body models")})");
         // Their sizes, which a fit goes onto. One line per group, since a body mod has too many for one line.
-        var bodyOptions = preview.Mods.Where(mod => body.Mods.Contains(mod.Name) && IsBodyMod(mod) && IsOnForActor(mod))
+        var bodyOptions = body.Mods
             .SelectMany(mod => ActorOptions(mod, preview.ActiveLayers.FirstOrDefault(layer => IsSelectedMod(layer.ModDirectory, mod.Directory)))
                 .Select(option => $"{mod.Name}{ReportOptions([option])}"));
         return
         [
             $"{OnlineCatalog.RaceFor(identity?.Race, identity?.Clan)} {OnlineCatalog.BodyFor(identity?.Gender)}".Trim() is { Length: > 0 } who ? who : "race and gender unknown",
-            $"Body mod: {(body.Label.Length > 0 ? body.Label : "unknown")}, read from {(body.Mods.Length > 0 ? string.Join(", ", body.Mods) : "no mod")}",
+            $"Body mod: {(body.Label.Length > 0 ? body.Label : "unknown")}, read from {(body.Mods.Length > 0 ? string.Join(", ", body.Mods.Select(mod => mod.Name)) : "no mod")}",
             .. bodyOptions,
             .. others,
         ];
@@ -178,7 +178,7 @@ internal sealed partial class SorchaWindow
         if (body.Length > 0)
             yield return $"Has its own {body} version: {(HasOwnVersion(body) ? "yes" : "no")}";
         var plan = BodyFitPlanFor(mod);
-        yield return plan is null ? $"Fit: not offered{(AsksMadeFor(mod) ? ", asks which body" : string.Empty)}"
+        yield return plan is null ? $"Fit: not offered{(AsksMadeFor(mod) ? ", asks which body" : FitNote(mod) is { Length: > 0 } said ? $", says \"{said}\"" : string.Empty)}"
             : $"Fit: {plan.From} on {plan.Body}, {(plan.Fit is not null ? "shown" : plan.CanFit ? "can fit" : plan.Blocker)}";
         if (plan?.Fit is { } fit && preview.FolderOf(fit.ModDirectory) is { } folder)
         {

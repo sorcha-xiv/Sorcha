@@ -114,12 +114,13 @@ internal static class BodyFit
     public static bool HasVersion(IEnumerable<string> names, string bodyLabel)
         => names.Any(name => BodyMods.Fits(name, bodyLabel));
 
-    // What the fit's name says it was made from: the chosen options naming the source body, else that body's label.
-    public static string From(IReadOnlyCollection<string> chosenOptions, string sourceBody)
+    // What the fit's name says it was made from: the deciding options naming the source body, else any worn option naming it
+    // ("Bimbo+ Dress" set to "Bimbo+ Large", a group the mod's name settles without), else that body's label.
+    public static string From(IEnumerable<string> chosenOptions, IEnumerable<string> wornOptions, string sourceBody)
     {
         var body = BodyMods.All.First(candidate => candidate.Label == sourceBody);
-        var options = chosenOptions.Where(option => body.Name.IsMatch(option)).Distinct(StringComparer.Ordinal).ToArray();
-        return options.Length > 0 ? string.Join(", ", options) : sourceBody;
+        string[] Naming(IEnumerable<string> options) => [.. options.Where(option => body.Name.IsMatch(option)).Distinct(StringComparer.Ordinal)];
+        return (Naming(chosenOptions) is { Length: > 0 } deciding ? deciding : Naming(wornOptions)) is { Length: > 0 } named ? string.Join(", ", named) : sourceBody;
     }
 
     // The size a mod names for the body it was made on (sourceBody, a BodyMods label), as one size word: the first found
@@ -145,15 +146,15 @@ internal static class BodyFit
 
     // How the mod names the size of one garment, for a Proteus that reads any words (API 1.43, ProteusRefit.ReadsSizeWords),
     // the most telling line first: the chosen option serving its file (served, ModOptionFiles), then that option's group,
-    // each after the source body's name, since one body mod can hold two bodies' sizes; null when no option serves it. A
-    // size the mod names for itself (hint, SizeHint) is its main garment's: a dress's "M" says nothing of its garters.
-    public static string? SizeWords(string sourceBody, IReadOnlyCollection<Garment> garments, Garment garment, IEnumerable<ModOptionFiles.Served> served, string modFolder, string? hint)
+    // each after the source body's name, since one body mod can hold two bodies' sizes; the name alone when no option serves
+    // it. A size the mod names for itself (hint, SizeHint) is its main garment's: a dress's "M" says nothing of its garters.
+    public static string SizeWords(string sourceBody, IReadOnlyCollection<Garment> garments, Garment garment, IEnumerable<ModOptionFiles.Served> served, string modFolder, string? hint)
     {
         var file = ModOptionFiles.Normal(Path.GetRelativePath(modFolder, garment.File));
         var option = served.FirstOrDefault(candidate => candidate.GamePath == garment.GamePath && candidate.File == file);
-        string?[] lines = [option is null ? null : $"{sourceBody} {option.Option}", option is null ? null : $"{sourceBody} {option.Group}",
+        string?[] lines = [option is null ? sourceBody : $"{sourceBody} {option.Option}", option is null ? null : $"{sourceBody} {option.Group}",
             garment.Slot == "_top" || garment.Slot == "_dwn" && garments.All(worn => worn.Slot != "_top") ? hint : null];
-        return string.Join('\n', lines.OfType<string>()) is { Length: > 0 } words ? words : null;
+        return string.Join('\n', lines.OfType<string>());
     }
 
     // A mod's description from its meta.json, else empty.
@@ -427,10 +428,10 @@ internal static class BodyFit
         const string cropTopName = "[TiraXIV] Tira's Basic Crop Top";
         const string cropTopSizes = "Sizes: Rue, Yab, Bibo, Bimbo";
         var cropTopChosen = DecidingOptions(cropTop, cropTopName, cropTopSizes);
-        if (cropTopChosen is not ["Nothing", "Nothing", "Rue M"] || SourceBody(cropTopName, cropTopChosen, "RueXB+", cropTopSizes) != "RUE+"
-            || From(cropTopChosen, "RUE+") != "Rue M"
-            || DecidingOptions(cropTop, "Crop Top Rue", cropTopSizes) is not ["Nothing", "Nothing"]
-            || DecidingOptions(cropTop, cropTopName, "Fit for Rue+") is not ["Nothing", "Nothing"]
+        if (cropTopChosen is not ["Rue M"] || SourceBody(cropTopName, cropTopChosen, "RueXB+", cropTopSizes) != "RUE+"
+            || From(cropTopChosen, [], "RUE+") != "Rue M"
+            || DecidingOptions(cropTop, "Crop Top Rue", cropTopSizes) is not []
+            || DecidingOptions(cropTop, cropTopName, "Fit for Rue+") is not []
             || DecidingOptions(new Dictionary<string, List<string>> { ["RUE"] = ["Rue M"], ["YAB"] = ["YAB M"] }, "Top", string.Empty) is not ["Rue M", "YAB M"])
             throw new InvalidOperationException("A pack with one group per body must be read from the body group set to a model, only when nothing else says.");
         // Mentally Unstable's Body group: a version for YAB, none for RueXB+.
@@ -438,7 +439,14 @@ internal static class BodyFit
         if (!HasVersion(veil, "YAB") || HasVersion(veil, "RueXB+") || HasVersion(["Rue+ M"], "LaRue") || HasVersion([], "YAB")
             || !HasVersion(["RueXB Sizes:", "Small", "Innie"], "RueXB+") || HasVersion(["Rue/Yab Sizes:", "Rue M", "Yab M"], "RueXB+"))
             throw new InvalidOperationException("A pack has a version for a body only when an option or a group names that body.");
-        if (From(["Rue+ M", "Off"], "RUE+") != "Rue+ M" || From(["Red"], "RUE+") != "RUE+")
+        // [Lok] Jessie for Bimbo+: its one size group is named for the body, as its name is, whatever its page names.
+        var jessie = new Dictionary<string, List<string>> { ["Bimbo+ Dress"] = ["Bimbo+ Large"] };
+        var jessieChosen = DecidingOptions(jessie, "[Lok] Jessie for Bimbo+", string.Empty);
+        if (SourceBody("[Lok] Jessie for Bimbo+", jessieChosen, "RueXB+", page: "Jessie [Bibo+]") != "Bimbo+"
+            || From(jessieChosen, jessie.Values.SelectMany(options => options), "Bimbo+") != "Bimbo+ Large" || SizeHint("Bimbo+", ["Bimbo+ Large"]) != "Large"
+            || SizeHint("Bimbo+", ["Bimbo 2.0 M"]) != "M")
+            throw new InvalidOperationException("Clothes for Bimbo+ must be fitted from it, by the size their options name.");
+        if (From(["Rue+ M", "Off"], ["Rue+ M", "Off", "Rue+ SC"], "RUE+") != "Rue+ M" || From(["Red"], ["Red"], "RUE+") != "RUE+")
             throw new InvalidOperationException("A fit's name must say which variant it was made from.");
         if (SizeHint("RUE+", ["Rue+ M", "[Veil] Mentally Unstable"]) != "M" || SizeHint("RUE+", ["RUE+", "[Pocky] Laced in Leather", "Fit for RUE M WC | YAS needed!"]) != "M"
             || SizeHint("RUE+", ["Dress (Rue+ Large)"]) != "Large" || SizeHint("RUE+", ["Sloppy Fiend- Rue SML", null]) is not null
@@ -451,7 +459,7 @@ internal static class BodyFit
             new("Panties", "wc", garments[1].GamePath, "legs/pants.mdl"),
         ];
         if (SizeWords("YAB", garments, garments[0], served, mod, "M") != "YAB Medium_Buff\nYAB Chest size\nM" || SizeWords("YAB", garments, garments[1], served, mod, "M") != "YAB wc\nYAB Panties"
-            || SizeWords("YAB", garments[1..], garments[1], [], mod, "M") != "M" || SizeWords("YAB", garments, garments[1], [], mod, "M") is not null)
+            || SizeWords("YAB", garments[1..], garments[1], [], mod, "M") != "YAB\nM" || SizeWords("YAB", garments, garments[1], [], mod, "M") != "YAB")
             throw new InvalidOperationException("A garment's size words must be those of the option serving its file, and the mod's own size its main garment's.");
 
         Size[] sizes = [new("chest/small.mdl", "Chest", "Small"), new("Chest\\EXQB.mdl", "Chest", "EXQB")];

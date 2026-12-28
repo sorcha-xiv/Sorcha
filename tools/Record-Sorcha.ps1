@@ -10,8 +10,8 @@ Sorcha through tools\Invoke-SorchaHarness.ps1:
                 (arrival opens an installed card's details panel; tryout installs and previews a generated mod from an
                 XIV Mod Archive card; texture and tattoo build a tattoo's loose texture onto the character's skin, a
                 generated one and a real one from XIV Mod Archive; wear shows a test tattoo to nearby sync pairs);
-  -Test fit     fits a clothing mod of the worn look to the character's body through Sorcha Refit and holds its chest from
-                the front, both sides, and from below in front and behind, then the original's in the same views (with
+  -Test fit     fits a clothing mod of the worn look to the character's body through Sorcha Refit and holds it from
+                the front, both sides, from below in front and behind, and whole from all four sides, then the original in the same views (with
                 -Options, the installed mod so named); compare\ gets one picture per view, the original on the left and
                 the fit on the right;
   -Test skinfit fits the installed Tattoos mod named in -Options to the character's skin and holds the upper body;
@@ -115,8 +115,13 @@ try {
         throw 'ffmpeg stopped before recording; is the game window minimized?'
     }
     # Windows Graphics Capture delivers no frames from a minimized window, and ffmpeg then waits without error.
-    $capturing = @(Get-Event -SourceIdentifier $progressSource -ErrorAction SilentlyContinue |
-            Where-Object { $_.SourceEventArgs.Data -match '^frame=(?<n>\d+)$' -and [int]$Matches.n -gt 0 }).Count -gt 0
+    # The first frame can take several seconds on a busy PC.
+    $waited = [System.Diagnostics.Stopwatch]::StartNew()
+    do {
+        $capturing = @(Get-Event -SourceIdentifier $progressSource -ErrorAction SilentlyContinue |
+                Where-Object { $_.SourceEventArgs.Data -match '^frame=(?<n>\d+)$' -and [int]$Matches.n -gt 0 }).Count -gt 0
+        if (-not $capturing) { Start-Sleep -Milliseconds 250 }
+    } while (-not $capturing -and $waited.Elapsed.TotalSeconds -lt 15)
     if (-not $capturing) {
         throw 'The capture received no frames from the game window. It is minimized, or the PC is locked or its display asleep; restore the window (it can stay behind other windows) or unlock the PC and retry.'
     }
@@ -236,7 +241,7 @@ if ($Test -eq 'fit') {
     # Each trace ends a two-second view; half a second before it the picture is still.
     $views = @{}
     foreach ($entry in $timeline) {
-        if ($entry.Text -match "test\.fit\.view PASS: The (?<shown>fit|original)'s chest was held \d+ s (?<view>[\w ]+)\.") {
+        if ($entry.Text -match "test\.fit\.view PASS: The (?<shown>fit|original) was held \d+ s (?<view>[\w ]+)\.") {
             $views["$($Matches.shown)|$($Matches.view)"] = ($entry.Time - 0.5).ToString('0.000', [cultureinfo]::InvariantCulture)
         }
     }

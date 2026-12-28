@@ -15,7 +15,8 @@ namespace Sorcha;
 // (AnimationLayout), from which the studio's partner gets its files (PenumbraPreview.Partner.cs). GearModels and GearMaterials are the gear .mdl
 // and .mtrl game paths it replaces, from which ModRequirements finds a model-only mod and the mods holding its
 // materials. Originals are the Heliosphere mods its description links to, apart from its own page (Website), which is
-// where a model-only mod names the mod it needs. ChestFlags are the chest pieces' game flags it sets (Eqp manipulations of
+// where a model-only mod names the mod it needs, and NeedsOriginal whether the description says it needs one
+// (SaysNeedsOriginal). ChestFlags are the chest pieces' game flags it sets (Eqp manipulations of
 // the Body slot, by model set, in any option; GearCover reads which other slots they let draw). FirstModels are the
 // choices that turn on its first gear models when its defaults turn on none (FirstOptions; null reads as none).
 // Models are the options that hold its gear models (null reads as unknown).
@@ -24,7 +25,7 @@ namespace Sorcha;
 internal sealed record ModFiles(string[] Reshaped, string[] OnlyTextures, IReadOnlyDictionary<string, string[]> Defaults, string[] PoseLoops,
     string[] Materials, AnimationLayout Layout, string[] GearModels, string[] GearMaterials, HeliosphereLink[] Originals,
     IReadOnlyDictionary<int, ulong>? ChestFlags = null, IReadOnlyDictionary<string, string[]>? FirstModels = null, string Website = "",
-    ModelOptions? Models = null, IReadOnlySet<string>? CrashingFiles = null)
+    ModelOptions? Models = null, IReadOnlySet<string>? CrashingFiles = null, bool NeedsOriginal = false)
 {
     public static readonly ModFiles None = new([], [], new Dictionary<string, string[]>(), [], [], AnimationLayout.None, [], [], []);
 }
@@ -147,7 +148,7 @@ internal static partial class ReshapedModels
             [.. gearModels], [.. gearMaterials], Originals(root), chestFlags,
             FirstOptions.Of(byDefault, groups.Select(group => group.Group), defaults), Website(root), new(byDefault, [.. groups
                 .Select(group => (group.Group.Name, group.Priority, group.Group.Options.Where(option => option.Has).Select(option => option.Name).ToArray()))
-                .Where(group => group.Item3.Length > 0)]));
+                .Where(group => group.Item3.Length > 0)]), NeedsOriginal: SaysNeedsOriginal(Description(root)));
     }
 
     private static string Website(JsonElement root)
@@ -199,13 +200,27 @@ internal static partial class ReshapedModels
             ? name.GetString() ?? string.Empty
             : string.Empty;
 
+    private static string Description(JsonElement root)
+        => root.ValueKind == JsonValueKind.Object && root.TryGetProperty("Description", out var description) && description.ValueKind == JsonValueKind.String
+            ? description.GetString()! : string.Empty;
+
     private static HeliosphereLink[] Originals(JsonElement root)
     {
-        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("Description", out var description) || description.ValueKind != JsonValueKind.String)
-            return [];
         var own = Website(root) is { Length: > 0 } website ? HeliosphereLink.Parse(website) : null;
-        return [.. HeliosphereLink.InText(description.GetString()!).Where(link => link != own)];
+        return [.. HeliosphereLink.InText(Description(root)).Where(link => link != own)];
     }
+
+    // Whether a sentence of the description says the mod needs the one it is made from: "This is a model only upscale",
+    // "The original file is required", "Requires original mod". One that says it does not need it counts for nothing.
+    internal static bool SaysNeedsOriginal(string description)
+        => description.Split(['.', '!', '\n']).Any(sentence => NeedsOriginalText().IsMatch(sentence) && !NotText().IsMatch(sentence));
+
+    [GeneratedRegex(@"\bmodels?[\s-]+only\b|\boriginal\b.*\b(?:required|needed|necessary)\b|\b(?:requires?|required|needs?|install|download)\b.*\boriginal\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex NeedsOriginalText();
+
+    [GeneratedRegex(@"\b(?:not|no|without)\b|n['\u2019]t\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex NotText();
 
     // Penumbra writes DefaultSettings only when it is not 0 (GroupSerialization.FillGroup), so a missing one is the first
     // option of a single-choice group and none of the others'.
@@ -371,10 +386,16 @@ internal static partial class ReshapedModels
               "Groups": [ { "Options": [ { "Files": { "chara/equipment/e6072/model/c0201e6072_top.mdl": "a.mdl" } } ] } ] }
             """, MetaOptions);
         using var ownPage = JsonDocument.Parse("""{ "Description": "https://heliosphere.app/mod/7k4254b7k16a3cjvfe3k3b5hqg", "Website": "https://heliosphere.app/mod/7k4254b7k16a3cjvfe3k3b5hqg" }""", MetaOptions);
-        if (FromMeta(modelOnly.RootElement) is not { GearModels: ["chara/equipment/e6072/model/c0201e6072_top.mdl"], GearMaterials: [], Originals: [var original] }
+        if (FromMeta(modelOnly.RootElement) is not { GearModels: ["chara/equipment/e6072/model/c0201e6072_top.mdl"], GearMaterials: [], Originals: [var original], NeedsOriginal: true }
             || original.PageUrl != "https://heliosphere.app/mod/m56exewres66v770qpdq1ywm2w"
             || FromMeta(ownPage.RootElement).Originals.Length != 0)
             throw new InvalidOperationException("A model-only mod's models and the original its description links must be read, without its own page.");
+        if (!SaysNeedsOriginal("Thanks!\nThis is a model only upscale. You will need to update and install the original mod on a lower priority than this upscale:")
+            || !SaysNeedsOriginal("This is the Rue Upscale for Frilly bikini! The original file is required")
+            || !SaysNeedsOriginal("Original mod by Dia. Edit by Cerberus.\nRequires original mod: https://xivmodarchive.com/modid/151115")
+            || SaysNeedsOriginal("Original mod by Dia. Requires YAS.") || SaysNeedsOriginal("The original is not required.")
+            || SaysNeedsOriginal("You don't need the original") || SaysNeedsOriginal(string.Empty))
+            throw new InvalidOperationException("A description must say the original is needed, in one sentence that denies nothing.");
         if (!ReferenceEquals(Read(Path.Combine(Path.GetTempPath(), "sorcha-missing-mod-" + Guid.NewGuid())), ModFiles.None))
             throw new InvalidOperationException("A mod without meta.json must reshape nothing.");
 

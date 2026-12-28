@@ -98,10 +98,12 @@ internal sealed partial class SorchaWindow
     }
 
     // Null when the mod is not a clothing or piercing layer of the stack made for one other body mod, or it has a version for the
-    // character's (HasOwnVersion); a Tattoos layer is planned as a skin fit (SorchaWindow.SkinFit.cs). Sets bodyFitPicks.
+    // character's (HasOwnVersion); a Tattoos layer is planned as a skin fit (SorchaWindow.SkinFit.cs). Sets bodyFitPicks
+    // and bodyFitNote.
     private BodyFitPlan? PlanBodyFit(ModChoice mod, string body, ProteusRefit.Status proteus, bool serves, string page, string picked)
     {
         bodyFitPicks = [];
+        bodyFitNote = string.Empty;
         var layers = preview.ActiveLayers;
         var at = -1;
         for (var index = 0; index < layers.Count && at < 0; index++)
@@ -113,8 +115,13 @@ internal sealed partial class SorchaWindow
             return null;
         if (!IsRefittable(mod))
             return (mod.Categories & ModCategory.Tattoos) != 0 ? PlanSkinFit(mod, layers, at, proteus, serves) : null;
-        if (body.Length == 0 || HasOwnVersion(body) || IsPiercingMod(mod) && !modEquipment.Any(item => item.Categories.HasFlag(ModCategory.Accessories)))
+        if (body.Length == 0 || IsPiercingMod(mod) && !modEquipment.Any(item => item.Categories.HasFlag(ModCategory.Accessories)))
             return null;
+        if (HasOwnVersion(body))
+        {
+            bodyFitNote = $"Has a {body} version";
+            return null;
+        }
         var layer = layers[at];
         var description = ModDescription(mod.Directory);
         var worn = ActorOptions(mod, layer);
@@ -128,12 +135,16 @@ internal sealed partial class SorchaWindow
             return null;
         var chosen = BodyFit.DecidingOptions(worn, mod.Name, description);
         var madeFor = BodyFit.MadeFor(mod.Name, chosen, description, page);
-        if (BodyFit.IsUnsettled(madeFor, body))
+        var unsettled = BodyFit.IsUnsettled(madeFor, body);
+        if (unsettled)
             bodyFitPicks = BodyMods.OthersFor(body);
         var sourceBody = BodyFit.SourceBody(madeFor, body, picked);
         if (sourceBody.Length == 0)
+        {
+            bodyFitNote = unsettled ? UnknownBody : $"Made for your {body}";
             return null;
-        var from = drawn ?? BodyFit.From(chosen, sourceBody);
+        }
+        var from = drawn ?? BodyFit.From(chosen, worn.Values.SelectMany(options => options), sourceBody);
         // Proteus refits from the source body's own sizes, so that body must be installed, not only named; a missing one is
         // got first (GetsSource).
         if (proteus != ProteusRefit.Status.Ready)

@@ -17,6 +17,9 @@ internal sealed partial class SorchaWindow
     // The body mods the planned mod's card lets the player pick from, set with the plan (PlanBodyFit); empty when the
     // body is known or the mod needs no fit.
     private string[] bodyFitPicks = [];
+    // Why the planned mod gets no Fit to switch, set with the plan; empty when it gets one or cannot be fitted at all.
+    private string bodyFitNote = string.Empty;
+    private const string UnknownBody = "Made for an unknown body";
 
     // Whether each piercing mod whose card opened goes through the body's skin (BodyPiercings), by mod directory: its models
     // are read once a session, in the background, and count as on the face until then.
@@ -54,6 +57,18 @@ internal sealed partial class SorchaWindow
     // Whether the planned mod's card shows the menu.
     private bool AsksMadeFor(ModChoice mod) => bodyFitPicks.Length > 0 && IsMadePerBody(mod);
 
+    // What the planned mod's card says in place of the switch, so a player can tell clothes that already fit from a fit that
+    // is missing. Empty while the card shows the menu, which says it.
+    private string FitNote(ModChoice mod) => !AsksMadeFor(mod) && IsMadePerBody(mod) ? bodyFitNote : string.Empty;
+
+    private void DrawFitNote(ModChoice mod)
+    {
+        if (FitNote(mod) is not { Length: > 0 } note)
+            return;
+        ImGui.Spacing();
+        WrappedText(Muted, note);
+    }
+
     // Above the Fit to switch. A character whose own body is unsettled has neither, and the card says so instead.
     private void DrawMadeFor(ModChoice mod)
     {
@@ -64,7 +79,7 @@ internal sealed partial class SorchaWindow
         ImGui.Spacing();
         ImGui.BeginDisabled(!CanEdit);
         ImGui.SetNextItemWidth(-1);
-        if (ImGui.BeginCombo("##SorchaMadeFor", picked.Length == 0 ? "Made for an unknown body" : $"Made for {picked}"))
+        if (ImGui.BeginCombo("##SorchaMadeFor", picked.Length == 0 ? UnknownBody : $"Made for {picked}"))
         {
             CloseOnEscape();
             if (ImGui.Selectable("Unknown", picked.Length == 0))

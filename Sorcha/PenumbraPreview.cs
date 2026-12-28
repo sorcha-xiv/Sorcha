@@ -118,6 +118,7 @@ internal sealed partial class PenumbraPreview
         modAdded = ModAdded.Subscriber(pluginInterface, OnModAdded);
         modDeleted = ModDeleted.Subscriber(pluginInterface, OnModDeleted);
         modMoved = ModMoved.Subscriber(pluginInterface, OnModMoved);
+        modSettingChanged = ModSettingChanged.Subscriber(pluginInterface, OnModSettingChanged);
     }
 
     // Replaced as a whole array: the render thread reads it while thumbnails resolve in the background.

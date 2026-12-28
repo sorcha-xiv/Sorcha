@@ -41,7 +41,8 @@ Kirby theme trumpet by unga bunga emotes.
 - `/sorcha` opens the studio. Pick a part on the left, then a mod or one of the game's own options. A card's icon
   installs and previews the mod; clicking the card opens its details.
 - Current look lists the mods you have on. Click one to change its settings, or drag it up or down within its part: the
-  top mod wins where two change the same thing.
+  top mod wins where two change the same thing. A body mod you have on in Penumbra is listed there too, since clothes are
+  matched to it.
 - Summon any minion before entering GPose so your character has a companion slot. In Companions,
   pick a mount to ride or a minion to put beside you, even if you haven't unlocked it.
   The picker filters installed mods by model and searches XIV Mod Archive by name. Choose All mounts or
@@ -61,7 +62,8 @@ Kirby theme trumpet by unga bunga emotes.
 - When a refit looks wrong or fails, the flag beside its card's Fit to switch copies a report for you to paste into a
   message to whoever is helping you.
 - `/sorcha wear <look name>` and `/sorcha takeoff` work outside the studio, for example in a macro.
-- Clothes and body piercings can be fitted only when one body mod is on for your character. When several are, the card names them.
+- Clothes and body piercings are fitted to the body mod your character shows. When several are on and share its chest and legs,
+  the card names them; turn off the ones you don't use.
 - `/sorcha doctor` checks that the plugins Sorcha needs are loaded.
 - To report any other problem, open the mod it happens with, then click the bug icon beside SORCHA or type
   `/sorcha report`. It copies the same report.

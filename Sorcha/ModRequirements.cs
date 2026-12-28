@@ -17,6 +17,9 @@ namespace Sorcha;
 // neither the game nor the mod has, needs the mod it reshapes, which holds that material ("model only, download the
 // original"). Its bases are the installed mods replacing that material in any material set. A model keeps its material
 // names ("/mt_c0201e6072_top_b.mtrl") in its string block near the start of the file, as zero-terminated ASCII too.
+// When the game has every material such a mod's models name, the files cannot tell it from a mod that reshapes the game's
+// own gear, and it shows with the game's textures. It then needs another mod only if its description says so
+// (ModFiles.NeedsOriginal), and its bases are the installed mods replacing the most of those materials.
 // Both kinds share one map, so the studio keeps either over its base and offers the base the same way
 // (SorchaWindow.Requirements.cs).
 internal static partial class ModRequirements
@@ -47,7 +50,7 @@ internal static partial class ModRequirements
         Func<string, bool> isBody)
     {
         var found = FindRecolors(mods, gameHas, materialTextures, isBody);
-        foreach (var (directory, bases) in FindModelOnly(mods, gameHas, modelMaterials))
+        foreach (var (directory, bases) in FindModelOnly(mods, gameHas, modelMaterials, isBody))
             found[directory] = bases;
         return found;
     }
@@ -55,26 +58,29 @@ internal static partial class ModRequirements
     private static Dictionary<string, string[]> FindModelOnly(
         IReadOnlyCollection<KeyValuePair<string, ModFiles>> mods,
         Func<string, bool> gameHas,
-        Func<string, IEnumerable<string>> modelMaterials)
+        Func<string, IEnumerable<string>> modelMaterials,
+        Func<string, bool> isBody)
     {
         var needing = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        var saidOnly = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (directory, files) in mods)
         {
             if (files.GearModels.Length == 0 || files.GearMaterials.Length > 0)
                 continue;
-            var missing = modelMaterials(directory).Select(GearMaterialOfName).OfType<string>()
-                .Where(key => !Enumerable.Range(1, GameMaterialSets).Any(set => gameHas(InSet(key, set))))
-                .ToHashSet(StringComparer.Ordinal);
+            var named = modelMaterials(directory).Select(GearMaterialOfName).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            var missing = named.Where(key => !Enumerable.Range(1, GameMaterialSets).Any(set => gameHas(InSet(key, set)))).ToHashSet(StringComparer.Ordinal);
             if (missing.Count > 0)
                 needing[directory] = missing;
+            else if (named.Count > 0 && files.NeedsOriginal && !isBody(directory))
+                saidOnly[directory] = named;
         }
-        if (needing.Count == 0)
+        if (needing.Count == 0 && saidOnly.Count == 0)
             return new(StringComparer.OrdinalIgnoreCase);
 
         var heldBy = mods
             .SelectMany(pair => pair.Value.GearMaterials.Select(GearMaterialKey).OfType<string>().Select(key => (Key: key, Directory: pair.Key)))
             .ToLookup(pair => pair.Key, pair => pair.Directory, StringComparer.Ordinal);
-        return needing.ToDictionary(
+        var found = needing.ToDictionary(
             pair => pair.Key,
             pair => pair.Value.SelectMany(key => heldBy[key])
                 .Where(directory => !directory.Equals(pair.Key, StringComparison.OrdinalIgnoreCase))
@@ -82,6 +88,17 @@ internal static partial class ModRequirements
                 .Order(StringComparer.OrdinalIgnoreCase)
                 .ToArray(),
             StringComparer.OrdinalIgnoreCase);
+        foreach (var (directory, named) in saidOnly)
+        {
+            // Another mod of one of its game items (gloves the outfit borrows, say) holds fewer of them than the original.
+            var holders = named.SelectMany(key => heldBy[key].Distinct(StringComparer.OrdinalIgnoreCase))
+                .GroupBy(holder => holder, StringComparer.OrdinalIgnoreCase)
+                .Select(group => (Directory: group.Key, Held: group.Count()))
+                .ToArray();
+            found[directory] = [.. holders.Where(holder => holder.Held == holders.Max(other => other.Held))
+                .Select(holder => holder.Directory).Order(StringComparer.OrdinalIgnoreCase)];
+        }
+        return found;
     }
 
     // A gear material without its set ("chara/equipment/e6072/material/mt_c0201e6072_top_b.mtrl"), from a material name
@@ -290,6 +307,23 @@ internal static partial class ModRequirements
         if (needs.Count != 1 || !needs["koneko yas"].SequenceEqual(["Koneko"])
             || !Find([gear[0]], gameFiles.Contains, _ => [], Named, _ => false)["Koneko YAS"].SequenceEqual(Array.Empty<string>()))
             throw new InvalidOperationException("A model-only mod must need the installed mods holding the gear materials the game lacks.");
+
+        // Jessie for Bimbo+: the game has both materials its models name, and its description says it needs the original.
+        const string dress = "chara/equipment/e6032/material/v0001/mt_c0201e6032_top_a.mtrl";
+        const string gloves = "chara/equipment/e6039/material/v0001/mt_c0201e6039_glv_a.mtrl";
+        var upscale = ModFiles.None with { GearModels = ["chara/equipment/e6032/model/c0201e6032_top.mdl"], NeedsOriginal = true };
+        KeyValuePair<string, ModFiles>[] said =
+        [
+            new("Jessie Bimbo+", upscale),
+            new("Jessie", ModFiles.None with { GearMaterials = [dress, gloves] }),
+            new("Sadist", ModFiles.None with { GearMaterials = [gloves, gloves.Replace("v0001", "v0002", StringComparison.Ordinal)] }),
+            new("Reshape", upscale with { NeedsOriginal = false }),
+            new("Body", upscale),
+        ];
+        var saidNeeds = Find(said, _ => true, _ => [], _ => ["/mt_c0201e6032_top_a.mtrl", "/mt_c0201e6039_glv_a.mtrl"], directory => directory == "Body");
+        if (saidNeeds.Count != 1 || !saidNeeds["Jessie Bimbo+"].SequenceEqual(["Jessie"])
+            || Find([said[0]], _ => true, _ => [], _ => ["/mt_c0201e6032_top_a.mtrl"], _ => false)["Jessie Bimbo+"].Length != 0)
+            throw new InvalidOperationException("A model-only mod that says it needs its original must need the mod holding the most of its materials.");
         if (ReadMaterialTextures(Path.Combine(Path.GetTempPath(), "sorcha-missing-mod-" + Guid.NewGuid())).Count != 0)
             throw new InvalidOperationException("A missing mod folder must name no textures.");
     }

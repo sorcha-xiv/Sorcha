@@ -6,7 +6,8 @@ namespace Sorcha;
 
 // Penumbra's mod library changing while Sorcha runs: a mod installed, deleted or renamed through Penumbra's importer,
 // its folder watcher or another plugin. Penumbra raises these events from whichever code finished the work, so they
-// are only recorded here; SorchaWindow.AdvanceArrivals reads them on the framework thread.
+// are only recorded here; SorchaWindow.AdvanceArrivals reads them on the framework thread. A mod turned on or off, or given
+// other options or another priority, only counts up SettingsVersion.
 internal sealed partial class PenumbraPreview : IDisposable
 {
     private readonly ConcurrentQueue<string> arrivedDirectories = new();
@@ -20,7 +21,12 @@ internal sealed partial class PenumbraPreview : IDisposable
     private readonly IDisposable modAdded;
     private readonly IDisposable modDeleted;
     private readonly IDisposable modMoved;
+    private readonly IDisposable modSettingChanged;
     private int libraryChanged;
+    private int settingsVersion;
+
+    // Changes with every mod setting changed in any collection, by the player in Penumbra or by a plugin.
+    public int SettingsVersion => Volatile.Read(ref settingsVersion);
 
     // True when the library changed since the last call; arrived holds the directories of the mods added since
     // then, oldest first. Costs one flag read when nothing changed.
@@ -100,7 +106,11 @@ internal sealed partial class PenumbraPreview : IDisposable
         modAdded.Dispose();
         modDeleted.Dispose();
         modMoved.Dispose();
+        modSettingChanged.Dispose();
     }
+
+    private void OnModSettingChanged(ModSettingChange change, Guid collection, string directory, bool inherited)
+        => Interlocked.Increment(ref settingsVersion);
 
     private void OnModAdded(string directory)
     {

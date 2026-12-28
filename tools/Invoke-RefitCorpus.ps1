@@ -29,8 +29,8 @@ loaded stays untouched, runs the gates one after the other, and leaves in .tmp\r
                openings too wide for the pixel count to catch. Each top has a second sheet, <name>-below.png, from
                behind at three quarters on each side of the front, all from below, with the skin's inside in
                magenta: a hole, or the open waist, neck and sleeves, which the author's row shows too. No count
-               covers these views. Outfits have four, <name>.png, <name>-low.png, <name>-below.png and <name>-bust.png
-               (the chest on the game's largest bust size, from around and from below), with holes in
+               covers these views. Outfits have five, <name>.png, <name>-low.png, <name>-below.png, <name>-worn.png and <name>-worn-low.png
+               (as worn, on a Viera standing idle with the largest bust), with holes in
                magenta, and every view of them is counted;
   test.log     the test run's own output.
 The whole corpus leaves about 400 MB of sheets, so every run deletes the sheets of any checkout's runs over a week old;

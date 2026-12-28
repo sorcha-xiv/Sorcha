@@ -175,6 +175,7 @@ internal static class GlamourDresserIndex
             "yab" => "YAB",
             "lavabod" => "Lavabod",
             "larue" => "LaRue",
+            "bimbo" => "Bimbo+",
             "neolithe" => "Neolithe",
             "tight-firm-gen-3" => "Gen3",
             "the-body-se" => "TBSE",

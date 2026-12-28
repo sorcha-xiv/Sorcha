@@ -70,15 +70,16 @@ internal sealed partial class XmaSearch
     // The original a model-only mod's description links to on Heliosphere, as an entry a tryout installs
     // (SorchaWindow.Requirements.cs). It is no card and has no XMA page: XMA's source only carries its Heliosphere build
     // (ModSource.OwnsPackage). Heliosphere names no file, and the mod's name is known once its package is built.
-    public OnlineEntry OriginalEntry(HeliosphereLink link) => library.Entry(folder, OriginalMod(link));
+    // A body mod's own package is one too, under its label (SorchaWindow.BodyFitSource.cs).
+    public OnlineEntry OriginalEntry(HeliosphereLink link, string name = "the original mod") => library.Entry(folder, OriginalMod(link, name));
 
-    internal static OnlineMod OriginalMod(HeliosphereLink link)
+    internal static OnlineMod OriginalMod(HeliosphereLink link, string name = "the original mod")
     {
         var shortId = link.PageUrl[(link.PageUrl.LastIndexOf('/') + 1)..];
         // The package cache is keyed by mod id. Keep variant text out of both paths and URLs.
         var suffix = link.Variant is null ? string.Empty : "-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(link.Variant)))[..20];
         var file = new OnlineFile($"{shortId}.pmp", 0, string.Empty, link.PageUrl) { HeliosphereVariant = link.Variant };
-        return new OnlineMod(Source, $"heliosphere-{shortId}{suffix}", link.PageUrl, "the original mod", string.Empty, string.Empty, string.Empty, string.Empty,
+        return new OnlineMod(Source, $"heliosphere-{shortId}{suffix}", link.PageUrl, name, string.Empty, string.Empty, string.Empty, string.Empty,
             [], string.Empty, DateOnly.MinValue, ModCategory.None, file);
     }
 

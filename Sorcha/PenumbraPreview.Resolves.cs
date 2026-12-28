@@ -1,18 +1,22 @@
+using Dalamud.Game.ClientState.Objects.Types;
 using Penumbra.Api.IpcSubscribers;
 
 namespace Sorcha;
 
-// Which file Penumbra serves the preview actor for a game path.
+// Which file Penumbra serves an actor for a game path.
 internal sealed partial class PenumbraPreview
 {
     private readonly ResolveGameObjectPath resolveGameObjectPath;
 
     // A mod file's full path, another game path for a swap, or the path itself when nothing changes it; null without a
     // preview actor or an answer. Penumbra answers from the actor's collection with the studio's temporary settings.
-    public string? ServedToPreviewActor(string gamePath)
+    public string? ServedToPreviewActor(string gamePath) => activeObjectIndex is { } index ? ServedTo(index, gamePath) : null;
+
+    // The same for any actor, also before anything is previewed on it.
+    public string? ServedTo(IGameObject? actor, string gamePath) => actor is null ? null : ServedTo(actor.ObjectIndex, gamePath);
+
+    private string? ServedTo(int index, string gamePath)
     {
-        if (activeObjectIndex is not { } index)
-            return null;
         try
         {
             return resolveGameObjectPath.Invoke(gamePath, index);

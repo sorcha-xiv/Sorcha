@@ -167,6 +167,11 @@ internal sealed partial class SorchaWindow
                     FailBrowseTest(slotProblem);
                     return;
                 }
+                if (CheckBodyRows() is { } bodyProblem)
+                {
+                    FailBrowseTest(bodyProblem);
+                    return;
+                }
                 Close();
                 browseTestStep = BrowseTestStep.WaitingForClose;
                 break;
@@ -207,6 +212,17 @@ internal sealed partial class SorchaWindow
         browseStops.Add(("Current look", OpenCurrentLook));
         browseStops.Add(("Saved looks", SelectLooksStop));
         browseStops.AddRange(browseStops.Select(stop => (stop.Name + " again", stop.Select)).ToArray());
+    }
+
+    // Current look must have a row for every body mod the character's body was read from, in the look or in the collection.
+    private string? CheckBodyRows()
+    {
+        var body = CurrentBody;
+        var stack = CurrentStackNow();
+        if (body.Mods.FirstOrDefault(mod => !IsPreviewed(mod) && !(stack.Bodies.Contains(mod) && stack.Groups.Any(group => group.Section == BodySection))) is { } missing)
+            return $"Current look has no row for the body mod {missing.Name}.";
+        Trace("test.browse.body", true, $"The body is {(body.Label.Length > 0 ? body.Label : "unknown")}, read from {body.Mods.Length} mod(s); Current look shows {stack.Bodies.Length} on in Penumbra.");
+        return null;
     }
 
     // The slots of XIV Mod Archive gear cards (GearSlots) against the game's English item names: the invisible set by

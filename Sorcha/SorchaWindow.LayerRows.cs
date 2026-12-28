@@ -14,6 +14,8 @@ namespace Sorcha;
 // of the layer's files on the actor), a built tattoo laid over another skin than the one shown is flagged
 // (SorchaWindow.StaleTattoos.cs), and a body fit names what it was fitted to. Emote mods and the bust size mod are never
 // marked hidden: an emote's animation files load only while it plays, and the bust mod has no files, only shape edits.
+// A body mod on in the Penumbra collection has a row without a grip or a remove icon (DrawCollectionBody), since Sorcha
+// does not change the collection.
 internal sealed partial class SorchaWindow
 {
     // A row being dragged: the studio's layers when the drag began, and the order on screen now.
@@ -23,6 +25,8 @@ internal sealed partial class SorchaWindow
 
     // Half again a row: a picture that shows which mod it is, and room for two lines of text.
     private static float LayerRowHeight => MathF.Round(1.5f * HeightOf(ButtonHeight.Row));
+
+    private static float LayerPictureWidth => LayerRowHeight * 16f / 9f;
 
     // One part's rows; returns whether one of them is being dragged.
     private bool DrawPartLayers(CurrentStack stack, int[] members, float scale)
@@ -58,39 +62,16 @@ internal sealed partial class SorchaWindow
         if (clicked && layerDrag is null)
             OpenLayer(layer);
 
-        var draw = ImGui.GetWindowDrawList();
         var rowHovered = layerDrag is null && ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem) && ImGui.IsMouseHoveringRect(start, start + size);
-        var inspected = selectedOnlineKey.Length == 0 && IsSelectedMod(selectedModDirectory, layer.ModDirectory) && ShownDetails() is not null;
-        Vector4? fill = dragging ? SelectionActive : rowHovered ? SelectionHovered : inspected ? SelectionBackground : null;
-        if (fill is { } color)
-            draw.AddRectFilled(start, start + size, ImGui.GetColorU32(color), ThemeRounding * scale);
-
-        var picture = new Vector2(size.Y * 16f / 9f, size.Y);
         var look = new CardLook(stack.Names[index], mod is null ? null : InstalledPicture(mod),
             mod?.Categories ?? (SizeBoost.IsAnyLayer(layer) ? ModCategory.Body : ModCategory.None), false, false, string.Empty, null,
             PictureComing: mod is not null && InstalledPictureComing(mod));
-        DrawCardPicture(draw, look, start, picture, scale);
-
-        // The grip's column stays empty on a row that cannot move, so every name starts at the same place.
-        var inset = StudioSpacing.Inset * scale;
-        var textLeft = LookTextLeft(picture.X);
-        if (movable)
-            DrawIconCentered(draw, FontAwesomeIcon.GripVertical, start + new Vector2((picture.X + textLeft) / 2f, size.Y / 2f), ImGui.GetColorU32(Muted));
-
         var (line, warns) = LayerLine(stack, index);
-        var textWidth = size.X - rowHeight - inset - textLeft;
-        var name = FitText(stack.Names[index], textWidth);
-        var shownLine = line is null ? null : FitText(line, textWidth);
-        var font = ImGui.GetFontSize();
-        var gap = StudioSpacing.Hairline * scale;
-        var textTop = start.Y + (size.Y - (line is null ? font : 2f * font + gap)) / 2f;
-        draw.AddText(new Vector2(start.X + textLeft, textTop), ImGui.GetColorU32(ImGuiCol.Text), name);
-        if (shownLine is not null)
-            draw.AddText(new Vector2(start.X + textLeft, textTop + font + gap), ImGui.GetColorU32(warns ? Warning : Muted), shownLine);
+        var (nameCut, lineCut) = DrawRowFace(start, size, look, RowFill(layer.ModDirectory, rowHovered, dragging), movable, line, warns, scale);
 
         if (dragging)
             ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeNs);
-        else if (hovered && movable && ImGui.GetMousePos().X - start.X is var x && x >= picture.X && x < textLeft)
+        else if (hovered && movable && ImGui.GetMousePos().X - start.X is var x && x >= LayerPictureWidth && x < LookTextLeft(LayerPictureWidth))
         {
             ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeNs);
             ImGui.SetTooltip("Drag to reorder. The top mod wins.");
@@ -98,7 +79,7 @@ internal sealed partial class SorchaWindow
         else if (hovered)
         {
             ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-            HoverLayer(stack, index, look, name != stack.Names[index], shownLine != line ? line : null, start.Y, scale);
+            HoverLayer(stack, index, look, nameCut, lineCut ? line : null, start.Y, scale);
         }
 
         ImGui.SetCursorScreenPos(start + new Vector2(size.X - rowHeight, (size.Y - rowHeight) / 2f));
@@ -109,6 +90,61 @@ internal sealed partial class SorchaWindow
         ImGui.Dummy(new Vector2(1f, size.Y));
         ImGui.PopID();
         return dragging;
+    }
+
+    // A body mod on in the Penumbra collection. Its details offer Preview, which adds it to the look, so a player with
+    // several bodies on can settle it there.
+    private void DrawCollectionBody(ModChoice mod, float scale)
+    {
+        var settled = CurrentBody.Label.Length > 0;
+        var start = ImGui.GetCursorScreenPos();
+        // ImGui asserts on a zero-size button.
+        var size = new Vector2(MathF.Max(1f, ImGui.GetContentRegionAvail().X), LayerRowHeight);
+        if (ImGui.InvisibleButton($"##Body{mod.Directory}", size) && layerDrag is null)
+            OpenRowMod(mod.Directory, mod.Name);
+        var hovered = ImGui.IsItemHovered() && layerDrag is null;
+        var line = settled ? "On in Penumbra" : "One of several bodies on";
+        var look = new CardLook(mod.Name, InstalledPicture(mod), mod.Categories, false, false,
+            settled ? "Clothes are matched to this body." : "Preview the body you wear to match clothes to it.", null, PictureComing: InstalledPictureComing(mod));
+        var (nameCut, _) = DrawRowFace(start, size, look, RowFill(mod.Directory, hovered, false), false, line, !settled, scale);
+        if (!hovered)
+            return;
+        ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+        if (ShownDetails() is null)
+            HoverCard($"layer:{mod.Directory}", look, start.Y, scale);
+        else
+            ImGui.SetTooltip(nameCut ? $"{mod.Name}\n{look.Summary}" : look.Summary);
+    }
+
+    // Behind a row: held, under the pointer, or the mod whose details show.
+    private Vector4? RowFill(string directory, bool hovered, bool dragging)
+        => dragging ? SelectionActive
+            : hovered ? SelectionHovered
+            : selectedOnlineKey.Length == 0 && IsSelectedMod(selectedModDirectory, directory) && ShownDetails() is not null ? SelectionBackground : null;
+
+    // A row's fill, picture, grip, name and line under it. The remove icon's column stays free of text and the grip's is
+    // empty on a row that cannot move, so every name starts and ends at the same place. Returns which texts were cut.
+    private (bool Name, bool Line) DrawRowFace(Vector2 start, Vector2 size, CardLook look, Vector4? fill, bool movable, string? line, bool warns, float scale)
+    {
+        var draw = ImGui.GetWindowDrawList();
+        if (fill is { } color)
+            draw.AddRectFilled(start, start + size, ImGui.GetColorU32(color), ThemeRounding * scale);
+        DrawCardPicture(draw, look, start, new Vector2(LayerPictureWidth, size.Y), scale);
+
+        var textLeft = LookTextLeft(LayerPictureWidth);
+        if (movable)
+            DrawIconCentered(draw, FontAwesomeIcon.GripVertical, start + new Vector2((LayerPictureWidth + textLeft) / 2f, size.Y / 2f), ImGui.GetColorU32(Muted));
+
+        var textWidth = size.X - HeightOf(ButtonHeight.Row) - StudioSpacing.Inset * scale - textLeft;
+        var name = FitText(look.Title, textWidth);
+        var shownLine = line is null ? null : FitText(line, textWidth);
+        var font = ImGui.GetFontSize();
+        var gap = StudioSpacing.Hairline * scale;
+        var textTop = start.Y + (size.Y - (line is null ? font : 2f * font + gap)) / 2f;
+        draw.AddText(new Vector2(start.X + textLeft, textTop), ImGui.GetColorU32(ImGuiCol.Text), name);
+        if (shownLine is not null)
+            draw.AddText(new Vector2(start.X + textLeft, textTop + font + gap), ImGui.GetColorU32(warns ? Warning : Muted), shownLine);
+        return (name != look.Title, shownLine != line);
     }
 
     // The line under a mod's name, and whether it warns. Nothing is measured for the order a drag shows.

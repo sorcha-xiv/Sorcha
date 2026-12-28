@@ -11,17 +11,21 @@ namespace Sorcha;
 // goes on top. The navigation shows the page's mod count, each part's, and a gold dot while the look has unsaved changes.
 // While a worn look is edited its mods are these rows (PenumbraPreview.ActiveLayers), and the page's title names the look
 // (SorchaWindow.LookEditing.cs). A body fit and its original are one row, the original's: the fit is part of how the
-// original shows (SorchaWindow.BodyFitAuto.cs), and its details' switch turns it off.
+// original shows (SorchaWindow.BodyFitAuto.cs), and its details' switch turns it off. The body mod the character has on in
+// its Penumbra collection is a row too, under the look's own Body mods, since clothes are matched to it; it is no part of the
+// look, so no count includes it.
 internal sealed partial class SorchaWindow
 {
     // What the page and the navigation show of the stack, made again only when the layers or Penumbra's mod list are
     // replaced (each is a new list on every change): both draw every frame, and Conflicts compares the layers' files.
     // Names, Choices (null for a mod Penumbra no longer lists), MayHide, FitOf and Fitted (what a fit over the layer fits
-    // it onto, else null) are per layer, like Layers; Groups leave out the fits shown with their original. SectionCounts
-    // has each navigation section's row count, null for none, and Count the page's.
+    // it onto, else null) are per layer, like Layers; Groups leave out the fits shown with their original. Bodies are the
+    // body mods on in the collection (CharacterBody.InCollection), whose part is a group even with no layer in it.
+    // SectionCounts has each navigation section's layer row count, null for none, and Count the page's.
     private sealed record CurrentStack(
         IReadOnlyList<RecipeLayer> Active,
         IReadOnlyList<ModChoice> Mods,
+        ModChoice[] Bodies,
         RecipeLayer[] Layers,
         LayerConflict[] Conflicts,
         (int Section, int[] Layers)[] Groups,
@@ -45,8 +49,8 @@ internal sealed partial class SorchaWindow
     // The stack in the order on screen: a drag shows its new order before Penumbra has it.
     private CurrentStack CurrentStackNow()
     {
-        var (active, mods) = (layerDrag?.Order ?? preview.ActiveLayers, preview.Mods);
-        if (currentStack is { } known && ReferenceEquals(known.Active, active) && ReferenceEquals(known.Mods, mods))
+        var (active, mods, bodies) = (layerDrag?.Order ?? preview.ActiveLayers, preview.Mods, CurrentBody.InCollection);
+        if (currentStack is { } known && ReferenceEquals(known.Active, active) && ReferenceEquals(known.Mods, mods) && ReferenceEquals(known.Bodies, bodies))
             return known;
         var layers = active.ToArray();
         var choices = layers
@@ -67,9 +71,13 @@ internal sealed partial class SorchaWindow
         var sectionCounts = new string?[AppearanceNavigation.AppearanceSections.Length];
         foreach (var (section, members) in groups)
             sectionCounts[section] = members.Length.ToString(CultureInfo.InvariantCulture);
+        var count = groups.Sum(group => group.Layers.Length);
+        if (bodies.Length > 0 && sectionCounts[BodySection] is null)
+            groups = [.. groups.Where(group => group.Section < BodySection), (BodySection, []), .. groups.Where(group => group.Section > BodySection)];
         return currentStack = new CurrentStack(
             active,
             mods,
+            bodies,
             layers,
             AppearancePlan.Conflicts(layers, mods),
             groups,
@@ -79,7 +87,7 @@ internal sealed partial class SorchaWindow
             fitOf,
             fitted,
             sectionCounts,
-            groups.Length == 0 ? null : groups.Sum(group => group.Layers.Length).ToString(CultureInfo.InvariantCulture));
+            count == 0 ? null : count.ToString(CultureInfo.InvariantCulture));
     }
 
     // The part whose card the layer's mod has (OpenModCard), Body for the bust size and height mods, which have no card,
@@ -120,6 +128,10 @@ internal sealed partial class SorchaWindow
             var (section, members) = stack.Groups[group];
             DrawPartLabel(AppearanceNavigation.AppearanceSections[section]);
             held |= DrawPartLayers(stack, members, scale);
+            if (section != BodySection)
+                continue;
+            foreach (var body in stack.Bodies)
+                DrawCollectionBody(body, scale);
         }
         ImGui.PopStyleVar();
         if (!held && layerDrag is not null)
@@ -163,8 +175,8 @@ internal sealed partial class SorchaWindow
         ImGui.GetWindowDrawList().AddCircleFilled(textEnd + new Vector2(dot, 0f), dot / 2f, ImGui.GetColorU32(AccentGold));
     }
 
-    // A row's click: the mod's details beside the page, which stays open, or its part for one of PartsWithOwnStage; the
-    // sliders for a size layer. Deferred to Update, like every action that can change the page being drawn.
+    // A layer row's click: the sliders for a size layer, else the mod's details (OpenRowMod). Deferred to Update, like every
+    // action that can change the page being drawn.
     private void OpenLayer(RecipeLayer layer)
     {
         if (SizeBoost.IsAnyLayer(layer))
@@ -172,8 +184,12 @@ internal sealed partial class SorchaWindow
             requestedAction = OpenBodyPage;
             return;
         }
-        var directory = layer.ModDirectory;
-        var name = layer.ModName;
+        OpenRowMod(layer.ModDirectory, layer.ModName);
+    }
+
+    // The mod's details beside the page, which stays open, or its part for one of PartsWithOwnStage.
+    private void OpenRowMod(string directory, string name)
+    {
         requestedAction = () =>
         {
             if (FindInstalled(directory) is not { } mod)
