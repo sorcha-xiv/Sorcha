@@ -340,6 +340,7 @@ internal sealed partial class SorchaWindow
         xma.Dispose();
         web.Dispose();
         coveredPieces.Stop();
+        wear.Dispose();
         // A closed studio has nothing to restore, and cleanup would also end a GPose the user started.
         if (!isOpen)
             return;
@@ -376,7 +377,7 @@ internal sealed partial class SorchaWindow
         AdvanceRecipeIo();
         AdvanceTryoutLedger();
         audit.Lap("recipes");
-        wear.Update(recipeStore.Recipes);
+        wear.Update(recipeStore.Recipes, isOpen || closeRequested);
         audit.Lap("wear");
         lookShare.Update(wear.NativeChanges, isOpen || closeRequested);
         audit.Lap("share");

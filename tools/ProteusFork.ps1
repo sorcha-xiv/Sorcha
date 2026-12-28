@@ -157,7 +157,8 @@ function Publish-ProteusFork {
     $path = "sorcha-refit/v$version/latest.zip"
     $download = "$script:proteusPackages/$path"
     $head = Invoke-Fork rev-parse HEAD
-    $released = Invoke-Fork ls-remote --tags origin $tag | Where-Object { $_.EndsWith("refs/tags/$tag^{}") }
+    # The * also lists the tag's ^{} line, which names the commit the annotated tag marks.
+    $released = Invoke-Fork ls-remote --tags origin "$tag*" | Where-Object { $_.EndsWith("refs/tags/$tag^{}") }
     if ($released -and -not $released.StartsWith($head)) {
         throw "$tag already marks another commit on sorcha-xiv/proteus. Rebuild the fork (Sync-ProteusFork) first."
     }

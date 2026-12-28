@@ -9,8 +9,8 @@ namespace Sorcha;
 // mod directory (PenumbraPreview.ShareFolder; a sync plugin sends no file from elsewhere), and puts it on the player's
 // own collection (PenumbraPreview.PublishShare), which redraws the character so the game loads it and a sync plugin
 // that remembers replaced bind-point files sends it to every pair. That is done again at each login (temporary mods end
-// with the game), after Sorcha reloads, and after each wear or take-off, so the share follows the worn look; an
-// unchanged carrier is not put on again. Never while the studio is open, whose GPose actor a redraw would disturb. Off
+// with the game), after Sorcha reloads or Penumbra restarts (they end with Penumbra too), and after each wear or
+// take-off, so the share follows the worn look; an unchanged carrier is not put on again. Never while the studio is open, whose GPose actor a redraw would disturb. Off
 // takes it off the collection; pairs that already received it keep their copy. ReadFrom reads what another character
 // shares.
 internal sealed class LookShare
@@ -28,6 +28,8 @@ internal sealed class LookShare
     private string? folder;
     // The worn-look change count (RecipeWear.NativeChanges) the share last went out for; null until it went out this login.
     private int? publishedFor;
+    // The Penumbra start (PenumbraPreview.PenumbraStarts) the share last went out on.
+    private int publishedStart;
     private DateTime nextAttempt;
 
     public LookShare(IObjectTable objectTable, IDataManager dataManager, PenumbraPreview preview, StudioSettings settings, IPluginLog log)
@@ -73,6 +75,11 @@ internal sealed class LookShare
             publishedFor = null;
             PublishedCarrier = null;
             return;
+        }
+        if (publishedStart != preview.PenumbraStarts)
+        {
+            publishedStart = preview.PenumbraStarts;
+            Republish();
         }
         if (!settings.ShareLooks || studioOpen || publishedFor == wornChanges || DateTime.UtcNow < nextAttempt)
             return;

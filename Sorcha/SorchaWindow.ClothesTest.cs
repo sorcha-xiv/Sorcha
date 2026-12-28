@@ -262,11 +262,15 @@ internal sealed partial class SorchaWindow
             detail += $"; {problem.Kind}: {problem.Text}";
         if (problem is { Kind: PreviewProblemKind.NotDrawn } || files < 0)
             detail += ClothesTestLoaded(mod);
-        if (files > 0 && problem is null)
+        // No file and no problem: an installed fit of the mod draws in its place (LayersOver).
+        var byFit = files == 0 && problem is null;
+        if (byFit)
+            detail += "; shown by its installed fit";
+        if ((files > 0 || byFit) && problem is null)
             clothesTestShown++;
         else if (files >= 0 && problem is not null and not { Kind: PreviewProblemKind.NotDrawn })
             clothesTestExplained++;
-        ClothesTestLine(files > 0 || problem is not null and not { Kind: PreviewProblemKind.NotDrawn }, detail);
+        ClothesTestLine(files > 0 || byFit || problem is not null and not { Kind: PreviewProblemKind.NotDrawn }, detail);
         return problem;
     }
 

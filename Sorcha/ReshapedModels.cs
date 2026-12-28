@@ -17,15 +17,16 @@ namespace Sorcha;
 // materials. Originals are the Heliosphere mods its description links to, apart from its own page (Website), which is
 // where a model-only mod names the mod it needs, and NeedsOriginal whether the description says it needs one
 // (SaysNeedsOriginal). RequiredPage is the XIV Mod Archive id of the one mod its description calls required, else empty
-// (XmaSearch.OnlyRequiredId). ChestFlags are the chest pieces' game flags it sets (Eqp manipulations of
-// the Body slot, by model set, in any option; GearCover reads which other slots they let draw). FirstModels are the
+// (XmaSearch.OnlyRequiredId). CoverFlags are the game flags it sets for pieces of the slots that can hide others (Eqp
+// manipulations of the Head, Body, Hands and Legs slots, by slot and model set, in any option; GearCover reads which
+// other slots they let draw). FirstModels are the
 // choices that turn on its first gear models when its defaults turn on none (FirstOptions; null reads as none).
 // Models are the options that hold its gear models (null reads as unknown).
 // CrashingFiles are its animation files that would crash the game (PropSlots), as full paths (null reads as none).
 // Website is the page meta.json names as the mod's own (untrusted text, never opened as is; empty when none).
 internal sealed record ModFiles(string[] Reshaped, string[] OnlyTextures, IReadOnlyDictionary<string, string[]> Defaults, string[] PoseLoops,
     string[] Materials, AnimationLayout Layout, string[] GearModels, string[] GearMaterials, HeliosphereLink[] Originals,
-    IReadOnlyDictionary<int, ulong>? ChestFlags = null, IReadOnlyDictionary<string, string[]>? FirstModels = null, string Website = "",
+    IReadOnlyDictionary<(ApiEquipSlot Slot, int Set), ulong>? CoverFlags = null, IReadOnlyDictionary<string, string[]>? FirstModels = null, string Website = "",
     ModelOptions? Models = null, IReadOnlySet<string>? CrashingFiles = null, bool NeedsOriginal = false,
     string RequiredPage = "")
 {
@@ -142,13 +143,13 @@ internal static partial class ReshapedModels
         var materials = new SortedSet<string>(StringComparer.Ordinal);
         var gearModels = new SortedSet<string>(StringComparer.Ordinal);
         var gearMaterials = new SortedSet<string>(StringComparer.Ordinal);
-        var chestFlags = new Dictionary<int, ulong>();
+        var coverFlags = new Dictionary<(ApiEquipSlot Slot, int Set), ulong>();
         var onlyTextures = true;
-        Collect(root, new Found(folders, paths, poseLoops, materials, gearModels, gearMaterials, chestFlags), ref onlyTextures);
+        Collect(root, new Found(folders, paths, poseLoops, materials, gearModels, gearMaterials, coverFlags), ref onlyTextures);
         var defaults = Defaults(root);
         var (byDefault, groups) = ModelGroups(root);
         return new([.. folders], onlyTextures ? [.. paths] : [], defaults, [.. poseLoops], [.. materials], AnimationLayout.Read(root),
-            [.. gearModels], [.. gearMaterials], Originals(root), chestFlags,
+            [.. gearModels], [.. gearMaterials], Originals(root), coverFlags,
             FirstOptions.Of(byDefault, groups.Select(group => group.Group), defaults), Website(root), new(byDefault, [.. groups
                 .Select(group => (group.Group.Name, group.Priority, group.Group.Options.Where(option => option.Has).Select(option => option.Name).ToArray()))
                 .Where(group => group.Item3.Length > 0)]), NeedsOriginal: SaysNeedsOriginal(Description(root)),
@@ -251,7 +252,18 @@ internal static partial class ReshapedModels
 
     // What Collect gathers from a mod's files, by kind.
     private sealed record Found(SortedSet<string> Folders, SortedSet<string> Textures, SortedSet<string> PoseLoops, SortedSet<string> Materials,
-        SortedSet<string> GearModels, SortedSet<string> GearMaterials, Dictionary<int, ulong> ChestFlags);
+        SortedSet<string> GearModels, SortedSet<string> GearMaterials, Dictionary<(ApiEquipSlot Slot, int Set), ulong> CoverFlags);
+
+    // Penumbra's name for a slot whose pieces can hide others; null for the rest (GearCover.CoveredBy names no other cover).
+    private static ApiEquipSlot? CoverSlot(string? name)
+        => name switch
+        {
+            "Head" => ApiEquipSlot.Head,
+            "Body" => ApiEquipSlot.Body,
+            "Hands" => ApiEquipSlot.Hands,
+            "Legs" => ApiEquipSlot.Legs,
+            _ => null,
+        };
 
     private static void Collect(JsonElement element, Found found, ref bool onlyTextures)
     {
@@ -266,10 +278,10 @@ internal static partial class ReshapedModels
         // { "Type": "Eqp", "Manipulation": { "SetId": 6096, "Slot": "Body", "Entry": 16139 } }
         if (element.TryGetProperty("Type", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() == "Eqp"
             && element.TryGetProperty("Manipulation", out var eqp) && eqp.ValueKind == JsonValueKind.Object
-            && eqp.TryGetProperty("Slot", out var slot) && slot.ValueKind == JsonValueKind.String && slot.GetString() == "Body"
+            && eqp.TryGetProperty("Slot", out var slot) && slot.ValueKind == JsonValueKind.String && CoverSlot(slot.GetString()) is { } cover
             && eqp.TryGetProperty("SetId", out var set) && set.TryGetInt32(out var setId)
             && eqp.TryGetProperty("Entry", out var entry) && entry.TryGetUInt64(out var flags))
-            found.ChestFlags[setId] = flags;
+            found.CoverFlags[(cover, setId)] = flags;
 
         foreach (var property in element.EnumerateObject())
         {
@@ -430,15 +442,18 @@ internal static partial class ReshapedModels
             || FromMeta(swapDocument.RootElement).OnlyTextures.Length != 0)
             throw new InvalidOperationException("Texture-only mod reading failed.");
 
-        // [Felis] Arkesia's Glory's manipulations, trimmed: a chest set's flags (bracelets and necklace shown) and a feet one.
+        // [Felis] Arkesia's Glory's manipulations, trimmed: a chest set's flags (bracelets and necklace shown) and a feet
+        // one. Jessie 2.0's gloves turn off the bracelet and ring bits the game's own set 6039 has.
         using var flagsDocument = JsonDocument.Parse("""
             { "Groups": [ { "Options": [ { "Manipulations": [
               { "Type": "Eqp", "Manipulation": { "SetId": 6096, "Slot": "Body", "Entry": 16139 } },
-              { "Type": "Eqp", "Manipulation": { "SetId": 6096, "Slot": "Feet", "Entry": 64424509440 } } ] } ] } ] }
+              { "Type": "Eqp", "Manipulation": { "SetId": 6096, "Slot": "Feet", "Entry": 64424509440 } },
+              { "Type": "Eqp", "Manipulation": { "SetId": 6039, "Slot": "Hands", "Entry": 251658240 } } ] } ] } ] }
             """, MetaOptions);
-        if (FromMeta(flagsDocument.RootElement).ChestFlags is not { Count: 1 } chest || chest[6096] != 16139
-            || FromMeta(recolorDocument.RootElement).ChestFlags is not { Count: 0 })
-            throw new InvalidOperationException("A mod's chest flags must be read from its Body Eqp manipulations only.");
+        if (FromMeta(flagsDocument.RootElement).CoverFlags is not { Count: 2 } covers || covers[(ApiEquipSlot.Body, 6096)] != 16139
+            || !covers.TryGetValue((ApiEquipSlot.Hands, 6039), out var gloves) || !GearCover.Hides(ApiEquipSlot.Hands, gloves, ApiEquipSlot.RFinger)
+            || FromMeta(recolorDocument.RootElement).CoverFlags is not { Count: 0 })
+            throw new InvalidOperationException("A mod's flags must be read for every slot whose pieces can hide others, and no other.");
 
         // [Yawn] Cropped Turtleneck's groups, trimmed, plus a checkbox group with options 1 and 3 on (mask 0b1010).
         const string options = """

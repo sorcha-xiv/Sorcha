@@ -7,8 +7,8 @@ namespace Sorcha;
 // Whether a worn piece lets another slot draw. The game reads each model set's flags (EQP): the chest piece's decide
 // whether the hat, gloves, pants, necklace and bracelets draw, the gloves' whether bracelets and rings do, the pants'
 // whether the shoes do, a shown hat's whether the necklace and the race's earrings do. Long sleeves and armor hide
-// bracelets, so a mod worn in the bracelet slot shows nothing under such a chest piece. A mod can change a chest's
-// flags (ModFiles.ChestFlags); PenumbraPreview.ChestFlags applies those of the look's layers over the game's. A mod on
+// bracelets, so a mod worn in the bracelet slot shows nothing under such a chest piece. A mod can change a set's
+// flags (ModFiles.CoverFlags); PenumbraPreview.CoverFlags applies those of the look's layers over the game's. A mod on
 // outside those layers can change them too, so PreviewCheck also requires the hidden piece's model to be missing from the
 // actor before it warns.
 internal static class GearCover

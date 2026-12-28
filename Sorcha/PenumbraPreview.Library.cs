@@ -22,8 +22,14 @@ internal sealed partial class PenumbraPreview : IDisposable
     private readonly IDisposable modDeleted;
     private readonly IDisposable modMoved;
     private readonly IDisposable modSettingChanged;
+    private readonly IDisposable penumbraStarted;
     private int libraryChanged;
     private int settingsVersion;
+    private int penumbraStarts;
+
+    // Counts Penumbra's starts since Sorcha loaded. A Penumbra that restarts while the game runs (an update) has dropped
+    // every temporary mod and setting: the worn mods come back through KeepWornSettings, the shared look through LookShare.
+    public int PenumbraStarts => Volatile.Read(ref penumbraStarts);
 
     // Changes with every mod setting changed in any collection, by the player in Penumbra or by a plugin.
     public int SettingsVersion => Volatile.Read(ref settingsVersion);
@@ -107,6 +113,7 @@ internal sealed partial class PenumbraPreview : IDisposable
         modDeleted.Dispose();
         modMoved.Dispose();
         modSettingChanged.Dispose();
+        penumbraStarted.Dispose();
     }
 
     private void OnModSettingChanged(ModSettingChange change, Guid collection, string directory, bool inherited)
