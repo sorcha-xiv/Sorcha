@@ -170,7 +170,8 @@ internal sealed partial class SorchaWindow
             RequestExit();
         ImGui.EndDisabled();
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(edited is null ? "Undo previews and leave" : "Leave without saving");
+            // With details open, Escape closes them first.
+            ImGui.SetTooltip((edited is null ? "Undo previews and leave" : "Leave without saving") + (ShownDetails() is null ? " (Esc)" : string.Empty));
     }
 
     // In place of the footer's buttons, on the same single row, so nothing else can be clicked in between: Escape
@@ -178,13 +179,13 @@ internal sealed partial class SorchaWindow
     private void DrawDiscardPrompt()
     {
         var question = EditedLook is { } edited ? $"Discard changes to {edited.Name}?" : "Discard this look?";
-        if (DrawFooterQuestion(question, "Discard", "Keep editing") is { } keep)
+        if (DrawFooterQuestion(question, "Discard", "Keep editing", primaryTooltip: "Back to your look (Esc)") is { } keep)
             AnswerDiscard(!keep);
     }
 
     // A question on the footer's single row, its answers on the right: true for the primary answer, false for the
     // secondary one, null while unanswered.
-    private static bool? DrawFooterQuestion(string question, string secondary, string primary, bool primaryEnabled = true)
+    private static bool? DrawFooterQuestion(string question, string secondary, string primary, bool primaryEnabled = true, string? primaryTooltip = null)
     {
         var top = ImGui.GetCursorPosY();
         var spacing = ImGui.GetStyle().ItemSpacing.X;
@@ -205,6 +206,8 @@ internal sealed partial class SorchaWindow
         if (PrimaryButton(primary, ButtonHeight.Action, primaryWidth))
             answer = true;
         ImGui.EndDisabled();
+        if (primaryTooltip is not null && ImGui.IsItemHovered())
+            ImGui.SetTooltip(primaryTooltip);
         return answer;
     }
 
@@ -251,9 +254,14 @@ internal sealed partial class SorchaWindow
         ImGui.BeginDisabled(busy);
         var saved = PrimaryButton("Save", ButtonHeight.Action, saveWidth);
         ImGui.EndDisabled();
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip("Save and wear (Enter)");
         ImGui.SameLine();
         ImGui.SetCursorPosY(top);
-        if (SecondaryButton("Cancel", ButtonHeight.Action, cancelWidth) || cancelled)
+        var back = SecondaryButton("Cancel", ButtonHeight.Action, cancelWidth);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Back without saving (Esc)");
+        if (back || cancelled)
             newLookName = null;
         else if (saved || (entered || SaveShortcutPressed()) && !busy)
             SaveNamedLook();

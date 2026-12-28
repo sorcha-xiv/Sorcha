@@ -88,8 +88,8 @@ internal sealed partial class SorchaWindow
                 covers[slot] = (piece.Name, flags);
         var layers = preview.ActiveLayers;
         var index = layers.ToList().FindIndex(layer => layer.ModDirectory.Equals(mod.Directory, StringComparison.OrdinalIgnoreCase));
-        var higher = AppearancePlan.Conflicts(layers, preview.Mods).Where(conflict => conflict.Loser == index)
-            .Select(conflict => layers[conflict.Winner].ModName).ToArray();
+        var (fitFiles, higher) = LayersOver(index, layers, AppearancePlan.Conflicts(layers, preview.Mods), visible);
+        files += fitFiles;
         var requirement = RequirementOf(mod);
         var gear = selectedEquipment.ToDictionary(pair => pair.Key, pair => pair.Value.ModelFolder);
         var problem = PreviewCheck.Of(new PreviewFacts(files, requirement is { NeedsBase: true, Met: false }, gear,

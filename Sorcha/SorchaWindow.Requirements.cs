@@ -4,10 +4,11 @@ using static Sorcha.StudioTheme;
 namespace Sorcha;
 
 // A mod that only recolors or reshapes another mod (ModRequirements) shows nothing on its own, or shows with the game's
-// textures. Under the details panel's main
-// button a warning says so, with a "Preview over" button for each installed base, which previews the base right under
-// it (PenumbraPreview.PreviewOver) with the base's gear for a gear recolor.
-// The warning stays away while a base already sits under it: a studio layer (ApplyLayers keeps every base under its
+// textures. Its preview puts an installed base right under it by itself (BaseToBring, PenumbraPreview.PreviewOver), with
+// the base's gear for a gear recolor, and the two come off together (LeavingWith). Under the details panel's main button,
+// a "Preview over" button for each other base switches to it when several are installed. A body mod is only ever offered,
+// with a warning, since putting it on would replace the look's body.
+// Nothing is put under it while a base already sits under it: a studio layer (ApplyLayers keeps every base under its
 // recolors, AppearancePlan.RecolorsOverBases; the worn look's mods are studio layers, PenumbraPreview.ActiveLayers), or
 // a mod on in the actor's collection, which ranks below every studio layer. With a base under it, a gear recolor's Gear
 // row is the base's gear (LoadModGear, AppearancePlan.GearSource; a skin or tattoo recolor keeps its own, since its base
@@ -70,10 +71,54 @@ internal sealed partial class SorchaWindow
         return -1;
     }
 
+    // The base a mod's preview puts under it: null when it needs none, has one there, or none but body mods is installed.
+    private ModChoice? BaseToBring(ModChoice mod)
+        => RequirementOf(mod) is { NeedsBase: true, Met: false } need ? need.Bases.FirstOrDefault(choice => !IsBodyMod(choice)) : null;
+
+    // The mods that come off with this one, top layer first and without their fits: every mod left without a base, which
+    // would show broken, and the base brought by a preview that comes off, unless another mod still goes over it. A worn
+    // mod has no record of that, so its base comes off with it when the mod is model-only; under a recolor the base is an
+    // outfit of its own. A body mod taken off takes no recolor with it, since another body usually follows.
+    private string[] LeavingWith(string directory)
+    {
+        var layers = preview.ActiveLayers;
+        var found = preview.Requirements;
+        var leaving = new HashSet<string>([directory], StringComparer.OrdinalIgnoreCase);
+        if (FindInstalled(directory) is { } mod && !IsBodyMod(mod))
+        {
+            var left = new Queue<string>([directory]);
+            while (left.TryDequeue(out var gone))
+                foreach (var layer in layers)
+                    if (NeedsAny(layer, [gone]) && !found[layer.ModDirectory].Any(Stays) && leaving.Add(layer.ModDirectory))
+                        left.Enqueue(layer.ModDirectory);
+        }
+        string[] bases = [.. leaving.Select(BaseOf).OfType<string>()];
+        leaving.UnionWith(bases.Where(needed => !layers.Any(layer => !leaving.Contains(layer.ModDirectory)
+            && !IsFitOfAny(layer, layers, leaving) && NeedsAny(layer, [needed]))));
+        return [.. layers.Select(layer => layer.ModDirectory).Where(leaving.Contains)];
+
+        bool NeedsAny(RecipeLayer layer, string[] bases)
+            => found.TryGetValue(layer.ModDirectory, out var needed) && needed.Intersect(bases, StringComparer.OrdinalIgnoreCase).Any();
+
+        bool Stays(string needed)
+            => IndexOfLayer(layers, needed) >= 0 && !leaving.Contains(needed) || preview.IsEnabledFor(brio.Actor, needed);
+
+        string? BaseOf(string gone)
+            => previewSwitches.TryGetValue(gone, out var known) && !known.Worn ? known.BroughtBase
+                : FindInstalled(gone) is { } worn && !preview.ChangesOnlyTextures(worn) && RequirementOf(worn).ShownBase is { } shown
+                    && !IsBodyMod(shown) ? shown.Directory : null;
+    }
+
+    private static bool IsFitOfAny(RecipeLayer fit, IReadOnlyList<RecipeLayer> layers, IReadOnlyCollection<string> originals)
+        => layers.Any(layer => originals.Contains(layer.ModDirectory, StringComparer.OrdinalIgnoreCase) && BodyFit.FittedTo(fit.ModName, layer.ModName) is not null);
+
     // Under the details panel's main button, for an installed mod.
     private void DrawRequirement(ModChoice mod)
     {
-        if (RequirementOf(mod) is not { NeedsBase: true, Met: false } need)
+        if (RequirementOf(mod) is not { NeedsBase: true } need || need.ShownBase is { } shown && (IsBodyMod(shown) || !IsPreviewed(mod)))
+            return;
+        var broken = !need.Met && (IsPreviewed(mod) || BaseToBring(mod) is null);
+        if (!broken && need.Bases.Length == 1)
             return;
         ImGui.Spacing();
         if (need.Bases.Length == 0)
@@ -81,10 +126,13 @@ internal sealed partial class SorchaWindow
             DrawMissingBase(mod);
             return;
         }
-        WrappedText(Warning, NeedNote);
+        if (broken)
+            WrappedText(Warning, NeedNote);
         var labelWidth = ImGui.GetContentRegionAvail().X - 2f * ImGui.GetStyle().FramePadding.X;
         for (var index = 0; index < need.Bases.Length; index++)
         {
+            if (ReferenceEquals(need.Bases[index], need.ShownBase))
+                continue;
             ImGui.PushID(need.Bases[index].Directory);
             var label = FitText(need.Labels[index], labelWidth);
             if (SecondaryButton(label, ButtonHeight.Row))
@@ -93,6 +141,18 @@ internal sealed partial class SorchaWindow
                 ImGui.SetTooltip(need.Bases[index].Name);
             ImGui.PopID();
         }
+    }
+
+    // One undo step. A mod already on comes off first, with the base it brought and that base's gear.
+    private bool PreviewOver(ModChoice mod, ModChoice baseMod)
+    {
+        if (IsPreviewed(mod))
+        {
+            if (!RemoveMod(mod.Directory))
+                return false;
+            joinUndoStep = true;
+        }
+        return PreviewMod(mod, baseMod);
     }
 
     private void DrawMissingBase(ModChoice mod)
@@ -109,32 +169,6 @@ internal sealed partial class SorchaWindow
         if (SecondaryButton("Install it from Heliosphere", ButtonHeight.Row, working: installing ? new Working($"{TryoutStageText} it") : null))
             StartTryout(xmaSearch.OriginalEntry(original), null, mod.Directory);
         ImGui.EndDisabled();
-    }
-
-    // The base's gear goes on, since the recolor's own items (Penumbra's guess from its texture paths) can be another
-    // item than the one the base reshapes.
-    private bool PreviewOver(ModChoice recolor, ModChoice baseMod)
-    {
-        SelectMod(recolor);
-        var gear = AppearancePlan.ChooseEquipment(PreviewableGear(AppearancePlan.GearSource(recolor, baseMod)), glamourer.IsSelected,
-            keptGear.GetValueOrDefault(recolor.Directory));
-        var options = BuildSelectedOptions();
-        var status = string.Empty;
-        var applied = RunPreview(() =>
-        {
-            foreach (var item in gear.Values)
-            {
-                if (glamourer.Preview(item))
-                    continue;
-                status = glamourer.Status;
-                return false;
-            }
-            var applied = preview.PreviewOver(recolor, options, baseMod, brio.Actor);
-            status = preview.Status;
-            return applied;
-        }, () => status);
-        LoadModGear(recolor);
-        return applied;
     }
 
     // The Gear row's items: the base's for a recolor with a base under it, else the mod's own. Loaded again when the
@@ -160,12 +194,20 @@ internal sealed partial class SorchaWindow
     // Recolors and their bases are found by the refresh's background pass, so a base installed and previewed in one click
     // (a tryout from the recolor's linked mods) goes on top before Sorcha knows it is a base. Once they are published,
     // the stack is applied again in their order, still as part of that click; it changes nothing when already in order.
+    // A mod just installed and previewed gets the installed base it turns out to need the same way.
     private void KeepRecolorsOverBases()
     {
         var found = preview.Requirements;
-        if (ReferenceEquals(found, stackOrderedBy) || !isOpen || !brio.IsActive || RecipeBusy)
+        if (ReferenceEquals(found, stackOrderedBy) || !isOpen || !CanEdit)
             return;
         stackOrderedBy = found;
+        if (FindInstalled(selectedModDirectory) is { } selected && IsPreviewed(selected)
+            && previewSwitches.TryGetValue(selected.Directory, out var known) && !known.Worn && BaseToBring(selected) is not null)
+        {
+            joinUndoStep = true;
+            PreviewMod(selected);
+            return;
+        }
         var layers = preview.ActiveLayers;
         if (layers.Count == 0 || preview.StudioOrder(layers).SequenceEqual(layers))
             return;

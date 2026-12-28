@@ -16,7 +16,7 @@ internal sealed partial class SorchaWindow
 
     private readonly List<UndoStep> undoSteps = [];
     // Set for the next RunPreview by a slider whose drag already pushed its step, so the drag's later values join it, and
-    // by a body fit, which joins the preview it fits.
+    // by a body fit or a base found late (KeepRecolorsOverBases), which join the preview they complete.
     private bool joinUndoStep;
 
     private bool CanUndo => undoSteps.Count > 0 && CanEdit;

@@ -36,7 +36,9 @@ internal sealed partial class SorchaWindow
         DrawTryoutRemoval(selected);
     }
 
-    private bool PreviewMod(ModChoice mod)
+    // baseMod: the mod to put under it. Without one, a mod that needs another and has none under it brings it
+    // (BaseToBring), so its preview never shows broken while the mod it needs is installed.
+    private bool PreviewMod(ModChoice mod, ModChoice? baseMod = null)
     {
         var companion = CompanionCatalog.Pick(mod.Companions, CompanionPart, brio.ShownCompanion);
         if (companion is not null && !brio.CanShowCompanion)
@@ -52,6 +54,13 @@ internal sealed partial class SorchaWindow
             SetAction("Penumbra could not identify the companion. Pick the model this mod replaces first.", false);
             return false;
         }
+        baseMod ??= BaseToBring(mod);
+        if (baseMod is not null)
+        {
+            // The gear, hairstyle and ears below are read as with the base already under the mod.
+            requirement = RequirementOf(mod) with { ShownBase = baseMod };
+            LoadModGear(mod);
+        }
         // A recolor over a base has the base's gear (SorchaWindow.Requirements.cs).
         if ((mod.Categories & ModCategory.Clothing) != 0 && modEquipment.Count == 0 && !IsBodyMod(mod) && RequirementOf(mod).ShownBase is null)
         {
@@ -66,6 +75,7 @@ internal sealed partial class SorchaWindow
         var earShape = RequiredEarShape(mod);
         var leftovers = LeftoverGear(mod, gear, slots);
         var captured = CaptureSwitch(mod, [.. slots, .. leftovers.Select(left => left.Slot)], required, earShape);
+        var bringsBase = baseMod is not null && !IsLayered(baseMod.Directory);
         var status = string.Empty;
         var previewed = RunPreview(() =>
         {
@@ -99,7 +109,9 @@ internal sealed partial class SorchaWindow
                 status = glamourer.Status;
                 return false;
             }
-            var applied = preview.Preview(mod, BuildSelectedOptions(), brio.Actor);
+            var applied = baseMod is null
+                ? preview.Preview(mod, BuildSelectedOptions(), brio.Actor)
+                : preview.PreviewOver(mod, BuildSelectedOptions(), baseMod, brio.Actor);
             status = preview.Status;
             if (applied && companion is not null && !ChangeCompanion(companion))
             {
@@ -111,7 +123,14 @@ internal sealed partial class SorchaWindow
         if (previewed)
         {
             RememberSwitch(mod, captured, gear, leftovers);
+            if (bringsBase && previewSwitches.TryGetValue(mod.Directory, out var known))
+                known.BroughtBase = baseMod!.Directory;
             QueueModEmote(mod);
+        }
+        if (baseMod is not null)
+        {
+            requirement = null;
+            LoadModGear(mod);
         }
         return previewed;
     }
@@ -204,20 +223,25 @@ internal sealed partial class SorchaWindow
 
     // Also puts back the gear and hairstyle the mod's preview switched (SorchaWindow.PreviewSwitches.cs).
     // A fit of the mod leaves with it: it holds only the mod's refitted models, which draw without the mod's materials.
+    // So do the mods it leaves without their base, and the base it brought (LeavingWith).
     private bool RemoveMod(string directory)
     {
         var status = string.Empty;
         var layers = preview.ActiveLayers;
-        var name = layers.FirstOrDefault(layer => IsSelectedMod(layer.ModDirectory, directory))?.ModName;
-        var left = layers.Where(layer => !IsSelectedMod(layer.ModDirectory, directory)
-            && (name is null || BodyFit.FittedTo(layer.ModName, name) is null)).ToArray();
-        RememberWornSwitch(directory);
+        var leaving = LeavingWith(directory);
+        var left = layers.Where(layer => !leaving.Contains(layer.ModDirectory, StringComparer.OrdinalIgnoreCase) && !IsFitOfAny(layer, layers, leaving)).ToArray();
+        // What a base brought by a preview or a fit switched is on the record of the mod over the base or fitted.
+        var switched = layers.Where(layer => leaving.Contains(layer.ModDirectory) && !IsFitOfAny(layer, layers, leaving)
+            && !leaving.Any(over => previewSwitches.TryGetValue(over, out var known)
+                && known.BroughtBase is { } brought && IsSelectedMod(brought, layer.ModDirectory))).Select(layer => layer.ModDirectory).ToArray();
+        foreach (var gone in switched)
+            RememberWornSwitch(gone);
         var held = HeldBy(left);
         return RunPreview(() =>
         {
             var removed = preview.ApplyLayers(left, brio.Actor, "Mod removed from this preview.");
             status = preview.Status;
-            if (removed && !PutBackSwitch(directory, held))
+            if (removed && !switched.All(gone => PutBackSwitch(gone, held)))
             {
                 status = glamourer.Status;
                 return false;
@@ -497,6 +521,15 @@ internal sealed partial class SorchaWindow
         {
             throw new InvalidOperationException("Sorcha's hidden-layer note self-check failed.");
         }
+
+        // A fit in the original's place shows the original; with both hidden, only the other mod is named.
+        RecipeLayer[] fitted = [new("top", "Top", true, []), new("fit", BodyFit.ModName("Dress", "Rue+ M", "RueXB+", ["Small"]), true, []), new("dress", "Dress", true, [])];
+        LayerConflict[] overDress = [new(1, 2, ["Body"]), new(0, 2, ["Body"])];
+        if (HiddenLayerNote(2, fitted, overDress, new Dictionary<string, int> { ["top"] = 0, ["fit"] = 2, ["dress"] = 0 }) is not null ||
+            HiddenLayerNote(2, fitted, overDress, new Dictionary<string, int> { ["top"] = 4, ["fit"] = 0, ["dress"] = 0 }) != "Hidden by Top")
+        {
+            throw new InvalidOperationException("A fit was taken for a mod that hides its original.");
+        }
     }
 
     private static bool NearlyEqual(Vector2 left, Vector2 right)
@@ -750,10 +783,31 @@ internal sealed partial class SorchaWindow
     {
         if (visibleFiles is null || !visibleFiles.TryGetValue(layers[index].ModDirectory, out var files) || files > 0)
             return null;
-        var coveredBy = conflicts.Where(conflict => conflict.Loser == index).Select(conflict => layers[conflict.Winner].ModName).ToArray();
-        return coveredBy.Length > 0
-            ? $"Hidden by {Summarize(coveredBy)}"
+        var (fitFiles, coveredBy) = LayersOver(index, layers, conflicts, visibleFiles);
+        return fitFiles > 0 ? null
+            : coveredBy.Length > 0 ? $"Hidden by {Summarize(coveredBy)}"
             : "Not on screen right now";
+    }
+
+    // What lies over a layer: the files on the actor from its own fits, and the names of the other mods that win over it.
+    // A fit draws its original's models in the original's place, so a fit on screen is its original showing.
+    private static (int FitFiles, string[] CoveredBy) LayersOver(
+        int index,
+        IReadOnlyList<RecipeLayer> layers,
+        IReadOnlyList<LayerConflict> conflicts,
+        IReadOnlyDictionary<string, int> visibleFiles)
+    {
+        var fitFiles = 0;
+        List<string> coveredBy = [];
+        foreach (var conflict in conflicts.Where(conflict => conflict.Loser == index))
+        {
+            var winner = layers[conflict.Winner];
+            if (BodyFit.FittedTo(winner.ModName, layers[index].ModName) is null)
+                coveredBy.Add(winner.ModName);
+            else
+                fitFiles += visibleFiles.GetValueOrDefault(winner.ModDirectory);
+        }
+        return (fitFiles, [.. coveredBy]);
     }
 
     // An installed card's hover text, made once per item list: cards are drawn every frame, the text shows on hover only.

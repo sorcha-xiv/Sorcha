@@ -6,7 +6,9 @@ namespace Sorcha;
 
 // /sorcha test recolor: what a player does with a recolor and its base, on Happy Crimmas Sweaters and [Yawn] Cropped
 // Turtleneck: the recolor's design must show over the base, also after a color is picked. Runs by name only, since it
-// needs those two mods. It opens the recolor's details, clicks "Preview over" the base, picks another option on the
+// needs those two mods. It previews the recolor, which must bring a base, switches to the turtleneck if it was another, takes the base off, which must take the
+// recolor along, then previews and takes off the recolor, which must take the base along, and leave the chest as it was
+// (skipped when a base is already on). With both on again, it picks another option on the
 // base (as picking its body does, which can put the base back on top), then another option on the recolor, then dyes
 // the recolor's Gear row item. After each step it reads from Penumbra's resource tree which mod serves the textures the
 // recolor replaces, and requires one of them from the recolor with the base's gear still worn. A failed step is traced
@@ -24,6 +26,8 @@ internal sealed partial class SorchaWindow
         Idle,
         WaitingForStudio,
         CheckingOver,
+        CheckingBaseOff,
+        CheckingRecolorOff,
         CheckingBaseOption,
         CheckingOption,
         CheckingDye,
@@ -37,7 +41,7 @@ internal sealed partial class SorchaWindow
     private const string RecolorTestBase = "Cropped Turtleneck";
     // A redraw shows the new model within about 20 frames; textures follow.
     private const ulong RecolorTestSettleFrames = 90;
-    private static readonly TimeSpan RecolorTestLimit = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan RecolorTestLimit = TimeSpan.FromSeconds(90);
 
     private RecolorTestStep recolorTestStep;
     private long recolorTestStarted;
@@ -45,6 +49,8 @@ internal sealed partial class SorchaWindow
     private int recolorTestFailures;
     private ModChoice? recolorTestRecolor;
     private ModChoice? recolorTestBaseMod;
+    // The chest before the first preview; null when a base is already on.
+    private SlotGear? recolorTestChest;
     // The file serving the recolor's texture after the previous step, so an option change can be seen to change it.
     private string recolorTestShownFile = string.Empty;
     // The file the recolor's chosen option serves, which the worn steps must keep showing.
@@ -93,15 +99,15 @@ internal sealed partial class SorchaWindow
                 if (!preview.Requirements.TryGetValue(recolorTestRecolor.Directory, out var bases)
                     || !bases.Contains(recolorTestBaseMod.Directory, StringComparer.OrdinalIgnoreCase))
                 {
-                    FailRecolorTest("Happy Crimmas Sweaters was not found to recolor Yawn's Cropped Turtleneck.");
+                    // Right after a reload the first pass over the library is still reading.
+                    if (Stopwatch.GetElapsedTime(recolorTestStarted) > RecolorTestLimit / 2)
+                        FailRecolorTest("Happy Crimmas Sweaters was not found to recolor Yawn's Cropped Turtleneck.");
                     return;
                 }
                 OpenModCard(recolorTestRecolor);
-                if (!PreviewOver(recolorTestRecolor, recolorTestBaseMod))
-                {
-                    FailRecolorTest($"Preview over the base failed: {actionStatus}");
+                recolorTestChest = RequirementOf(recolorTestRecolor).Met ? null : glamourer.GearIn(ApiEquipSlot.Body);
+                if (!PreviewWithBase())
                     return;
-                }
                 recolorTestDueFrame = frame + RecolorTestSettleFrames;
                 recolorTestStep = RecolorTestStep.CheckingOver;
                 break;
@@ -109,8 +115,34 @@ internal sealed partial class SorchaWindow
             case RecolorTestStep.CheckingOver:
                 if (frame < recolorTestDueFrame || preview.NeedsVisibleFiles)
                     return;
-                CheckRecolorShown("over", "Preview over the base");
+                CheckRecolorShown("over", "Preview with its base");
+                if (recolorTestChest is not null)
+                {
+                    CheckBothOff("base-off", recolorTestBaseMod!, "the base");
+                    recolorTestDueFrame = frame + RecolorTestSettleFrames;
+                    recolorTestStep = RecolorTestStep.CheckingBaseOff;
+                    return;
+                }
                 if (!PickAnotherOption(recolorTestBaseMod!, "the base"))
+                    return;
+                recolorTestDueFrame = frame + RecolorTestSettleFrames;
+                recolorTestStep = RecolorTestStep.CheckingBaseOption;
+                break;
+
+            case RecolorTestStep.CheckingBaseOff:
+                if (frame < recolorTestDueFrame || preview.NeedsVisibleFiles)
+                    return;
+                if (!PreviewWithBase())
+                    return;
+                CheckBothOff("recolor-off", recolorTestRecolor!, "the recolor");
+                recolorTestDueFrame = frame + RecolorTestSettleFrames;
+                recolorTestStep = RecolorTestStep.CheckingRecolorOff;
+                break;
+
+            case RecolorTestStep.CheckingRecolorOff:
+                if (frame < recolorTestDueFrame || preview.NeedsVisibleFiles)
+                    return;
+                if (!PreviewWithBase() || !PickAnotherOption(recolorTestBaseMod!, "the base"))
                     return;
                 recolorTestDueFrame = frame + RecolorTestSettleFrames;
                 recolorTestStep = RecolorTestStep.CheckingBaseOption;
@@ -201,10 +233,28 @@ internal sealed partial class SorchaWindow
                 if (isOpen || !IsSessionRestored || brio.IsGPosing)
                     return;
                 FinishRecolorTest(recolorTestFailures == 0, recolorTestFailures == 0
-                    ? "The recolor's texture stayed on the base's gear through Preview over, an option on each mod and a dye, in the studio and worn."
+                    ? "The recolor's texture stayed on the base's gear through its preview, an option on each mod and a dye, in the studio and worn."
                     : $"{recolorTestFailures} step(s) failed; see the test.recolor lines above.");
                 break;
         }
+    }
+
+    // The recolor's preview button, then "Preview over" when it brought another of its bases. False after failing the test.
+    private bool PreviewWithBase()
+    {
+        if (PreviewMod(recolorTestRecolor!) && RequirementOf(recolorTestRecolor!) is { ShownBase: { } brought }
+            && (IsPreviewed(recolorTestBaseMod) || PreviewOver(recolorTestRecolor!, recolorTestBaseMod!) && !IsPreviewed(brought)) && IsPreviewed(recolorTestBaseMod))
+            return true;
+        FailRecolorTest($"Previewing the recolor did not bring its base: {actionStatus}");
+        return false;
+    }
+
+    private void CheckBothOff(string step, ModChoice taken, string which)
+    {
+        if (!RemoveMod(taken.Directory) || IsPreviewed(recolorTestRecolor) || RequirementOf(recolorTestRecolor!).Met || glamourer.GearIn(ApiEquipSlot.Body) != recolorTestChest)
+            RecolorStepFailed(step, $"Taking {which} off left the other mod or its chest piece on: {actionStatus}");
+        else
+            Trace($"test.recolor.{step}", true, $"Taking {which} off took both mods off and put the chest back.");
     }
 
     // The worn half's start: the recolor and its base, with the options the studio steps chose, worn with the base on top.

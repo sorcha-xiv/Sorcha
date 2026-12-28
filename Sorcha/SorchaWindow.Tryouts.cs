@@ -342,7 +342,7 @@ internal sealed partial class SorchaWindow
 
     // A tryout's mod on the character: alone, or under the mod that waited for it (over).
     private bool ShowArrival(string? over, ModChoice mod)
-        => over is not null && FindInstalled(over) is { } waiting && CanEdit ? PreviewOver(waiting, mod) : ShowTryout(mod);
+        => over is not null && FindInstalled(over) is { } waiting && CanEdit ? PreviewMod(waiting, mod) : ShowTryout(mod);
 
     // Previews an installed tryout on the character, or says why it cannot right now.
     private bool ShowTryout(ModChoice mod)

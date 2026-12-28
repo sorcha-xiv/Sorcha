@@ -78,8 +78,8 @@ internal sealed partial class SorchaWindow
                 return;
 
             case 4:
-                if (!ToggleMod(presentationOutfit!) || SlotsNotOwn() is { Length: > 0 })
-                    FailPresentationTest($"Taking {presentationOutfit!.Name} off without a record left its {string.Join(", ", SlotsNotOwn())} on: {actionStatus}");
+                if (!ToggleMod(presentationOutfit!) || SlotsNotEmpty() is { Length: > 0 })
+                    FailPresentationTest($"Taking {presentationOutfit!.Name} off without a record left its {string.Join(", ", SlotsNotEmpty())} on: {actionStatus}");
                 return;
 
             case 5:
@@ -99,8 +99,8 @@ internal sealed partial class SorchaWindow
                 return;
 
             case 8:
-                if (!ToggleMod(presentationNextOutfit!) || SlotsNotOwn() is { Length: > 0 })
-                    FailPresentationTest($"Taking {presentationNextOutfit!.Name} off after {presentationOutfit!.Name} left {string.Join(", ", SlotsNotOwn())} on: {actionStatus}");
+                if (!ToggleMod(presentationNextOutfit!) || SlotsNotEmpty() is { Length: > 0 })
+                    FailPresentationTest($"Taking {presentationNextOutfit!.Name} off after {presentationOutfit!.Name} left {string.Join(", ", SlotsNotEmpty())} on: {actionStatus}");
                 return;
 
             case 9:
@@ -133,7 +133,7 @@ internal sealed partial class SorchaWindow
                         : "Skipped: no installed hair mod for the character's race reshapes another hairstyle than its own."
                     : $"{presentationWornHair.Name} without a record gave way to the character's own hairstyle.");
                 Trace("test.presentation.outfit", true, $"{presentationNextOutfit!.Name} took off the {string.Join(", ", slots)} that {presentationOutfit!.Name} brought, and taking it off brought them back.");
-                Trace("test.presentation.worn-takeoff", true, $"{presentationOutfit.Name} without a record gave its {string.Join(", ", presentationOutfitSlots)} back to the character's own gear, alone and from under {presentationNextOutfit.Name}.");
+                Trace("test.presentation.worn-takeoff", true, $"{presentationOutfit.Name} without a record left its {string.Join(", ", presentationOutfitSlots)} empty, alone and from under {presentationNextOutfit.Name}.");
                 if (!preview.Cancel() || !glamourer.Cancel())
                 {
                     FailPresentationTest("Outfit preview rollback failed.");
@@ -146,11 +146,11 @@ internal sealed partial class SorchaWindow
 
     private int? OwnHairstyle => OwnLook.Features(objectTable.LocalPlayer, glamourer.Identity)?.Hairstyle;
 
-    // The outfit's slots that show neither the character's own item nor one a mod still on changes.
-    private ApiEquipSlot[] SlotsNotOwn()
+    // The outfit's slots that still show an item, except one a mod still on changes.
+    private ApiEquipSlot[] SlotsNotEmpty()
     {
         var held = HeldBy(preview.ActiveLayers).Items;
-        return [.. presentationOutfitSlots.Where(slot => glamourer.GearIn(slot) is { } now && now.Id != OwnLook.Gear(slot)?.Id && !held.Contains(now.Id))];
+        return [.. presentationOutfitSlots.Where(slot => glamourer.GearIn(slot) is { } now && now.Id != GlamourerPreview.NothingFor(slot)?.Id && !held.Contains(now.Id))];
     }
 
     // The clothing mods whose preview would switch every chest and legs piece they have, at least one, each selected as it

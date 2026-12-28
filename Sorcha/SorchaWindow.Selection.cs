@@ -88,7 +88,7 @@ internal sealed partial class SorchaWindow
             if (title != selection.Title && ImGui.IsItemHovered())
                 ImGui.SetTooltip(selection.Title);
             ImGui.SameLine(rowStart + titleWidth + ImGui.GetStyle().ItemSpacing.X);
-            if (IconButton(FontAwesomeIcon.Times, "Close"))
+            if (IconButton(FontAwesomeIcon.Times, "Close (Esc)"))
                 CloseSelection();
 
             ImGui.BeginDisabled(RecipeBusy || requestedAction is not null);

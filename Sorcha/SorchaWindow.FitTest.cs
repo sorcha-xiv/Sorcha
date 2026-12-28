@@ -193,15 +193,19 @@ internal sealed partial class SorchaWindow
                     if (ReferenceEquals(preview.Requirements, fitTestRequirements) && Stopwatch.GetElapsedTime(fitTestStarted) < FitTestRequirementsWait)
                         return;
                     OpenModCard(named);
-                    // A mod that shows only over another goes over it, as its card offers: alone, its models miss their
-                    // material and the game draws none of the piece, the body in it included.
-                    var original = RequirementOf(named) is { NeedsBase: true, Met: false, Bases: [var needed, ..] } ? needed : null;
-                    if (!(original is null ? PreviewMod(named) : PreviewOver(named, original)))
+                    if (!PreviewMod(named))
                     {
                         FailFitTest($"Previewing {named.Name} failed: {FailedActionStatus ?? "no reason given"}");
                         return;
                     }
-                    Trace("test.fit.named", true, $"Previewing {named.Name} over {(original is null ? string.Empty : $"{original.Name} and ")}the worn look.");
+                    // A mod that shows only over another brings it: alone, its models miss their material and the game
+                    // draws none of the piece, the body in it included.
+                    if (!RequirementOf(named).Met)
+                    {
+                        FailFitTest($"{named.Name} was previewed without the mod it needs.");
+                        return;
+                    }
+                    Trace("test.fit.named", true, $"Previewing {named.Name} over {(RequirementOf(named).ShownBase is { } original ? $"{original.Name} and " : string.Empty)}the worn look.");
                     // Until the test starts the fit itself, or the open card puts an installed one over the models it looks for.
                     DeclineBodyFit(named.Directory);
                     fitTestNamedShown = Stopwatch.GetTimestamp();
@@ -314,6 +318,14 @@ internal sealed partial class SorchaWindow
                     return;
                 }
                 Trace("test.fit.files", true, $"The fit layer shows {files} file(s) on the actor.");
+                // The fit shows in the original's place, so neither the original's row nor its card may call it hidden.
+                var stack = preview.ActiveLayers;
+                var note = HiddenLayerNote(IndexOfLayer(stack, fitTestSource!.Directory), stack, AppearancePlan.Conflicts(stack, preview.Mods), preview.VisibleFiles);
+                if ((note ?? PreviewProblemOf(fitTestSource!)?.Text) is { } hidden)
+                {
+                    FailFitTest($"The original is called hidden while its fit shows: {hidden}");
+                    return;
+                }
                 fitTestOutcome = $"{fitTestSource!.Name} was fitted to {fitTestBody}, previewed above the original and drawn on the actor.";
                 if (IsPiercingMod(fitTestSource!))
                 {
