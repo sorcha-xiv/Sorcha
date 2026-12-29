@@ -516,6 +516,9 @@ internal sealed partial class XmaSearch : IDisposable
             }
         }
         var details = ReadDetails(json, nsfw);
+        // Kept with the mod, so its fit knows the body in a later session too (SorchaWindow.BodyFitMadeFor.cs).
+        if (mod is not null)
+            mod = mod with { Bodies = BodyFit.PageBodies(mod.Name, details.Tags, details.Description) };
         var similar = Entries(details.Similar, listing: false).Shown;
         var card = mod is not null ? library.Entry(folder, mod)
             : ReadPageCard(json, id, nsfw) is { } elsewhere && library.Entry(folder, elsewhere) is var shown

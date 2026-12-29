@@ -75,7 +75,8 @@ internal sealed partial class SorchaWindow
     // The mods that come off with this one, top layer first and without their fits: every mod left without a base, which
     // would show broken, and the base brought by a preview that comes off, unless another mod still goes over it. A worn
     // mod has no record of that, so its base comes off with it when the mod is model-only; under a recolor the base is an
-    // outfit of its own. A body mod taken off takes no recolor with it, since another body usually follows.
+    // outfit of its own. A fit reads as model-only over its original, which stays on without it: switching the fit off shows
+    // the mod as made. A body mod taken off takes no recolor with it, since another body usually follows.
     private string[] LeavingWith(string directory)
     {
         var layers = preview.ActiveLayers;
@@ -103,7 +104,7 @@ internal sealed partial class SorchaWindow
         string? BaseOf(string gone)
             => previewSwitches.TryGetValue(gone, out var known) && !known.Worn ? known.BroughtBase
                 : FindInstalled(gone) is { } worn && !preview.ChangesOnlyTextures(worn) && RequirementOf(worn).ShownBase is { } shown
-                    && !IsBodyMod(shown) ? shown.Directory : null;
+                    && !IsBodyMod(shown) && BodyFit.FittedTo(worn.Name, shown.Name) is null ? shown.Directory : null;
     }
 
     private static bool IsFitOfAny(RecipeLayer fit, IReadOnlyList<RecipeLayer> layers, IReadOnlyCollection<string> originals)

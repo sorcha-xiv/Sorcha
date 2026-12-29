@@ -127,6 +127,7 @@ internal sealed partial class SorchaWindow
             if (bringsBase && previewSwitches.TryGetValue(mod.Directory, out var known))
                 known.BroughtBase = baseMod!.Directory;
             GetNeeded(mod);
+            WantFit(mod);
             QueueModEmote(mod);
         }
         if (baseMod is not null)
@@ -486,6 +487,7 @@ internal sealed partial class SorchaWindow
 #if DEBUG
     internal static void SelfCheck()
     {
+        FitLeftSelfCheck();
         var wide = CoverUvs(new Vector2(200f, 100f), new Vector2(100f));
         var tall = CoverUvs(new Vector2(100f, 200f), new Vector2(100f));
         var invalid = CoverUvs(Vector2.Zero, new Vector2(100f));
@@ -587,22 +589,34 @@ internal sealed partial class SorchaWindow
             // starts on None) would preview the game's own gear.
             foreach (var (group, options) in preview.FirstModelsOf(mod))
                 selectedOptions.TryAdd(group, new HashSet<string>(options, StringComparer.Ordinal));
-            StartOnCharacterBody();
+            StartOnCharacterBody(mod);
         }
         LoadModGear(mod);
     }
 
     // A modpack holding every body's model as options of one group starts on one body's, which on another body mod shows
     // the wrong model: each single-choice group starting on another body's option, or on a plain option beside its
-    // variant for the character's body, starts on the character's instead (BodyMods.FittingOption). The character's gender decides, not the online gender filter the player may change.
-    private void StartOnCharacterBody()
+    // variant for the character's body, starts on the character's instead (BodyMods.FittingOption). One with a group per body
+    // starts with only the character's on (BodyMods.GroupStarts), and one whose default files show some body's model with the
+    // character's version off in a group turns it on (BodyMods.OverDefaultStart). The character's gender decides, not the online gender filter
+    // the player may change.
+    private void StartOnCharacterBody(ModChoice mod)
     {
+        string? Start(string name) => selectedOptions.TryGetValue(name, out var chosen) ? chosen.FirstOrDefault() : modOptionDefaults.GetValueOrDefault(name)?.FirstOrDefault();
+        var models = preview.ModelOptionsOf(mod);
+        bool HasModel(string name, string option) => models?.Groups.Any(known => known.Group == name && known.Options.Contains(option, StringComparer.Ordinal)) == true;
+        FirstOptions.Group[] groups = [.. modOptionGroups.Select(group => new FirstOptions.Group(group.Name, group.Type == Penumbra.Api.Enums.GroupType.Single,
+            [.. group.Options.Select(option => (option, HasModel(group.Name, option)))]))];
+        foreach (var (name, option) in BodyMods.GroupStarts(groups, Start, CharacterBodyMod))
+            selectedOptions[name] = new HashSet<string>([option], StringComparer.Ordinal);
+        if (BodyMods.OverDefaultStart([.. groups.Where(group => models?.OverDefault.Contains(group.Name, StringComparer.Ordinal) == true)], Start, CharacterBodyMod) is { } version)
+            selectedOptions[version.Group] = new HashSet<string>([version.Option], StringComparer.Ordinal);
         foreach (var group in modOptionGroups)
         {
             if (group.Type != Penumbra.Api.Enums.GroupType.Single)
                 continue;
-            var start = selectedOptions.TryGetValue(group.Name, out var chosen) ? chosen.FirstOrDefault() : modOptionDefaults.GetValueOrDefault(group.Name)?.FirstOrDefault();
-            if (start is not null && BodyMods.FittingOption(group.Options, start, CharacterBodyMod) is { } fitting)
+            var start = Start(group.Name);
+            if (start is not null && BodyMods.FittingOption(group.Options, start, CharacterBodyMod, option => HasModel(group.Name, option)) is { } fitting)
                 selectedOptions[group.Name] = new HashSet<string>([fitting], StringComparer.Ordinal);
         }
     }

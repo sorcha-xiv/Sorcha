@@ -98,6 +98,8 @@ internal sealed partial class SorchaWindow
     private IEnumerable<string> ReportVersions()
     {
         yield return $"Sorcha {typeof(SorchaWindow).Assembly.GetName().Version?.ToString(3)}{(pluginInterface.IsDev ? " (dev)" : string.Empty)}";
+        // Beside the last steps' times, this tells a fit that never started from one about to start.
+        yield return $"Copied {DateTime.UtcNow:HH:mm:ss} UTC";
         var dalamud = pluginInterface.GetDalamudVersion();
         yield return $"Dalamud {dalamud.Version}{(dalamud.BetaTrack is { Length: > 0 } track ? $" ({track})" : string.Empty)}";
         yield return $"Game {dataManager.GameData.Repositories.GetValueOrDefault("ffxiv")?.Version ?? "unknown"}";
@@ -152,7 +154,8 @@ internal sealed partial class SorchaWindow
             yield break;
         if (selection.Online is { } entry)
             yield return $"{entry.Title}, {entry.Mod.PageUrl}";
-        if ((selection.Installed ?? (selection.Online is { } card ? StateOf(card).Installed : null)) is not { } mod)
+        // A card with several versions on shows the settings of one of them (SelectedOnlineVersion), not of the first.
+        if ((selection.Installed ?? FindInstalled(selectedModDirectory) ?? (selection.Online is { } card ? StateOf(card).Installed : null)) is not { } mod)
         {
             yield return "not installed";
             yield break;
@@ -181,20 +184,26 @@ internal sealed partial class SorchaWindow
         var picked = settings.MadeFor(mod.Directory);
         yield return $"Made for: {(named.Length > 0 ? string.Join(", ", named) : "names no body")}{(picked.Length > 0 ? $", picked {picked}" : string.Empty)}";
         if (body.Length > 0)
-            yield return $"Has its own {body} version: {(HasOwnVersion(body) ? "yes" : "no")}";
+            yield return $"Has its own {body} version: {(HasOwnVersion(mod, body) ? "yes" : "no")}";
         var plan = BodyFitPlanFor(mod);
+        if (bodyFitLikely.Length > 0 && picked.Length == 0)
+            yield return $"Taken as made for: {bodyFitLikely}";
         yield return plan is null ? $"Fit: not offered{(AsksMadeFor(mod) ? ", asks which body" : FitNote(mod) is { Length: > 0 } said ? $", says \"{said}\"" : string.Empty)}"
             : $"Fit: {plan.From} on {plan.Body}, {(plan.Fit is not null ? "shown" : plan.CanFit ? "can fit" : plan.Blocker)}";
+        if (bodyFit is { } running)
+            yield return $"Fitting now: {running.Source.Name}";
+        if (undrawnFits.TryGetValue(mod.Directory, out var undrawn))
+            yield return $"None of its models drawn yet, looked {undrawn.Tries} time(s)";
         if (plan?.Fit is { } fit && preview.FolderOf(fit.ModDirectory) is { } folder)
         {
             yield return $"Shown fit: {fit.ModName}, {BodyFit.Version(folder)}";
             foreach (var note in FitNotes.Read(folder))
                 yield return note;
         }
-        if (!bodyFitDeclined.TryGetValue(mod.Directory, out var failure))
+        if (!bodyFitDeclined.TryGetValue(mod.Directory, out var declined))
             yield break;
-        yield return failure is null ? "Fit switched off" : "Fit failed";
-        foreach (var note in failure ?? [])
+        yield return declined.Failure is null ? "Fit switched off" : "Fit failed";
+        foreach (var note in declined.Failure ?? [])
             yield return note;
     }
 

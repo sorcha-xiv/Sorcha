@@ -33,9 +33,18 @@ internal sealed record ModFiles(string[] Reshaped, string[] OnlyTextures, IReadO
     public static readonly ModFiles None = new([], [], new Dictionary<string, string[]>(), [], [], AnimationLayout.None, [], [], []);
 }
 
-// Where a mod's gear models are: in its default files (ByDefault), and by group in the options that hold one.
-internal sealed record ModelOptions(bool ByDefault, (string Group, int Priority, string[] Options)[] Groups)
+// Where a mod's gear models are: in its default files (ByDefault), and by group in the options that hold one. OverDefault are
+// the groups whose every model replaces one of the default files': the piece shows without them, as one body's or size's.
+internal sealed record ModelOptions(bool ByDefault, (string Group, int Priority, string[] Options)[] Groups, string[] OverDefault)
 {
+    // The names of the options that hold a gear model, each group's first.
+    public IEnumerable<string> Names => Groups.SelectMany(group => group.Options.Prepend(group.Group));
+
+    // Names, for the options that are on.
+    public IEnumerable<string> NamesOn(IReadOnlyDictionary<string, List<string>> chosen)
+        => Groups.Select(group => (group.Group, On: group.Options.Where(option => chosen.TryGetValue(group.Group, out var on) && on.Contains(option, StringComparer.Ordinal)).ToArray()))
+            .Where(group => group.On.Length > 0).SelectMany(group => group.On.Prepend(group.Group));
+
     // The chosen options whose model the game draws, after their group's name since a pack can repeat its options in each
     // group ("EXQB Nipples Barbell"), else null. Penumbra lets the group of the highest priority win, a later one of equals.
     public string? Drawn(IReadOnlyDictionary<string, List<string>> chosen)
@@ -147,12 +156,12 @@ internal static partial class ReshapedModels
         var onlyTextures = true;
         Collect(root, new Found(folders, paths, poseLoops, materials, gearModels, gearMaterials, coverFlags), ref onlyTextures);
         var defaults = Defaults(root);
-        var (byDefault, groups) = ModelGroups(root);
+        var (byDefault, groups, overDefault) = ModelGroups(root);
         return new([.. folders], onlyTextures ? [.. paths] : [], defaults, [.. poseLoops], [.. materials], AnimationLayout.Read(root),
             [.. gearModels], [.. gearMaterials], Originals(root), coverFlags,
             FirstOptions.Of(byDefault, groups.Select(group => group.Group), defaults), Website(root), new(byDefault, [.. groups
                 .Select(group => (group.Group.Name, group.Priority, group.Group.Options.Where(option => option.Has).Select(option => option.Name).ToArray()))
-                .Where(group => group.Item3.Length > 0)]), NeedsOriginal: SaysNeedsOriginal(Description(root)),
+                .Where(group => group.Item3.Length > 0)], overDefault), NeedsOriginal: SaysNeedsOriginal(Description(root)),
             RequiredPage: XmaSearch.OnlyRequiredId(Description(root), XmaSearch.ModIdOf(Website(root))));
     }
 
@@ -160,14 +169,16 @@ internal static partial class ReshapedModels
         => root.ValueKind == JsonValueKind.Object && root.TryGetProperty("Website", out var website) && website.ValueKind == JsonValueKind.String
             ? website.GetString()! : string.Empty;
 
-    // Whether the default files hold a gear model, and each option group with its options that do, for FirstOptions and
-    // ModelOptions. Body-variant outfits put each body's model in an option of a group that starts on None (Rising Star, XMA
+    // Whether the default files hold a gear model, each option group with its options that do, and ModelOptions.OverDefault,
+    // for FirstOptions and ModelOptions. Body-variant outfits put each body's model in an option of a group that starts on None (Rising Star, XMA
     // 167327: its top and legs groups both do), so their preview showed the game's own gear.
-    private static (bool ByDefault, List<(FirstOptions.Group Group, int Priority)> Groups) ModelGroups(JsonElement root)
+    private static (bool ByDefault, List<(FirstOptions.Group Group, int Priority)> Groups, string[] OverDefault) ModelGroups(JsonElement root)
     {
         var groups = new List<(FirstOptions.Group, int)>();
+        var overDefault = new List<string>();
         if (root.ValueKind != JsonValueKind.Object)
-            return (false, groups);
+            return (false, groups, []);
+        var byDefault = root.TryGetProperty("DefaultData", out var data) ? GearModelsIn(data) : [];
         if (root.TryGetProperty("Groups", out var list) && list.ValueKind == JsonValueKind.Array)
         {
             foreach (var group in list.EnumerateArray())
@@ -178,26 +189,30 @@ internal static partial class ReshapedModels
                     continue;
                 var single = group.TryGetProperty("Type", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() == "Single";
                 var priority = group.TryGetProperty("Priority", out var value) && value.TryGetInt32(out var number) ? number : 0;
-                groups.Add((new(name.GetString()!, single, [.. options.EnumerateArray().Select(option => (OptionName(option), ReplacesModel(option)))]), priority));
+                var models = options.EnumerateArray().Select(option => (Name: OptionName(option), Models: GearModelsIn(option))).ToArray();
+                groups.Add((new(name.GetString()!, single, [.. models.Select(option => (option.Name, option.Models.Count > 0))]), priority));
+                if (byDefault.Count > 0 && models.SelectMany(option => option.Models).ToArray() is { Length: > 0 } held && held.All(byDefault.Contains))
+                    overDefault.Add(name.GetString()!);
             }
         }
-        return (root.TryGetProperty("DefaultData", out var data) && ReplacesModel(data), groups);
+        return (byDefault.Count > 0, groups, [.. overDefault]);
     }
 
-    // Whether a container's files or swaps replace a gear model.
-    private static bool ReplacesModel(JsonElement container)
+    // The gear models a container's files or swaps replace.
+    private static HashSet<string> GearModelsIn(JsonElement container)
     {
+        var models = new HashSet<string>(StringComparer.Ordinal);
         if (container.ValueKind != JsonValueKind.Object)
-            return false;
+            return models;
         foreach (var property in container.EnumerateObject())
         {
             if (property.Name is not ("Files" or "FileSwaps") || property.Value.ValueKind != JsonValueKind.Object)
                 continue;
             foreach (var file in property.Value.EnumerateObject())
-                if (GearFile().Match(file.Name.Replace('\\', '/').ToLowerInvariant()) is { Success: true } gear && gear.Groups["kind"].Value == "model")
-                    return true;
+                if (file.Name.Replace('\\', '/').ToLowerInvariant() is var path && GearFile().Match(path) is { Success: true } gear && gear.Groups["kind"].Value == "model")
+                    models.Add(path);
         }
-        return false;
+        return models;
     }
 
     private static string OptionName(JsonElement option)
@@ -494,7 +509,9 @@ internal static partial class ReshapedModels
         using var defaultModelDocument = JsonDocument.Parse("""
             { "DefaultData": { "Files": { "chara/equipment/e0470/model/c0201e0470_glv.mdl": "g.mdl" } },
               "Groups": [ { "Name": "Top", "Type": "Single", "Options": [ { "Name": "None" },
-                { "Name": "Large", "Files": { "chara/equipment/e0470/model/c0201e0470_top.mdl": "a.mdl" } } ] } ] }
+                { "Name": "Large", "Files": { "chara/equipment/e0470/model/c0201e0470_top.mdl": "a.mdl" } } ] },
+                { "Name": "Gloves", "Type": "Single", "Options": [ { "Name": "-" },
+                { "Name": "Long", "Files": { "chara/equipment/e0470/model/c0201e0470_glv.mdl": "l.mdl" } } ] } ] }
             """, MetaOptions);
         if (FromMeta(bodiesDocument.RootElement).FirstModels is not { Count: 2 } firstModels
             || !firstModels["Top"].SequenceEqual(["Large"]) || !firstModels["Legs"].SequenceEqual(["Rue"])
@@ -516,7 +533,9 @@ internal static partial class ReshapedModels
         static Dictionary<string, List<string>> Chosen(string puffy, string small) => new() { ["Metal"] = ["Gold"], ["Puffy"] = [puffy], ["Small"] = [small] };
         if (FromMeta(piercingsDocument.RootElement).Models is not { ByDefault: false, Groups.Length: 2 } models
             || models.Drawn(Chosen("Barbell", "Heart Ring")) != "Small Heart Ring" || models.Drawn(Chosen("Barbell", "Omit")) != "Puffy Barbell"
-            || models.Drawn(Chosen("Omit", "Omit")) is not null || FromMeta(defaultModelDocument.RootElement).Models is not { ByDefault: true, Groups.Length: 1 })
+            || models.Drawn(Chosen("Omit", "Omit")) is not null || !models.Names.SequenceEqual(["Puffy", "Barbell", "Small", "Barbell", "Heart Ring"])
+            || !models.NamesOn(Chosen("Omit", "Heart Ring")).SequenceEqual(["Small", "Heart Ring"]) || FromMeta(defaultModelDocument.RootElement).Models is not { ByDefault: true, Groups.Length: 2, OverDefault: ["Gloves"] }
+            || models.OverDefault.Length != 0)
             throw new InvalidOperationException("The option whose gear model shows must be read from the chosen group of the highest priority.");
 
         // [Cyr] Lucia Idle's files, trimmed (its pose01_start plays the loop too), plus a swapped chair pose and a dance.

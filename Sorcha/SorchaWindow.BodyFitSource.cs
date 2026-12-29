@@ -1,14 +1,18 @@
+using Dalamud.Bindings.ImGui;
+using static Sorcha.StudioTheme;
+
 namespace Sorcha;
 
 // A fit whose source body is not installed: Proteus refits from the models of the body the clothes were made on, so
 // Sorcha gets that body's own package from XIV Mod Archive (XmaSearch.IdForBody), or from Heliosphere for a body
 // published there (BodyMods.BodyMod.Page), and installs it as an install-only
 // tryout, like a shared look's mod: recorded and filed under "Sorcha tryouts" so the player can remove it, and never
-// switched on, so the character keeps its own body. It starts where the fit would (WaitToFit, the switch). Leaving the
-// card stops it only before its download starts: every later fit from that body needs it, so a download goes on until
+// switched on, so the character keeps its own body. It starts where the fit would (WaitToFit, the switch). Taking the
+// clothes off stops it only before its download starts: every later fit from that body needs it, so a download goes on until
 // the switch is turned off or the studio closes. Once the body is installed the plan finds it, and the fit starts as
-// usual when the card is open. One body at a time, after any other tryout or shared download. A body that could not be got, or that arrived but
-// is not read as that body, is not tried again this session; the card's tooltip says why.
+// usual. One body at a time, after any other tryout or shared download. A body that could not be got, or that arrived but
+// is not read as that body, is not tried again by itself until the player signs in to XIV Mod Archive; the card says why,
+// with a button to try again.
 internal sealed partial class SorchaWindow
 {
     private sealed class BodyFitSource(ModChoice clothes, BodyMods.BodyMod body)
@@ -20,15 +24,36 @@ internal sealed partial class SorchaWindow
     }
 
     private BodyFitSource? bodyFitSource;
-    // Source bodies tried this session, by label, with why the plan still cannot fit from them.
-    private readonly Dictionary<string, string> bodyFitSourceTried = new(StringComparer.Ordinal);
+    // Source bodies tried this session, by label, with why the plan still cannot fit from them and the XIV Mod Archive
+    // sign-in they were tried under (XmaAccount.Version).
+    private readonly Dictionary<string, (string Problem, int Account)> bodyFitSourceTried = new(StringComparer.Ordinal);
+
+    // Why a source body tried under the sign-in as it is now could not be got, else null.
+    private string? WhySourceMissing(string label)
+        => bodyFitSourceTried.TryGetValue(label, out var tried) && tried.Account == xma.Account.Version ? tried.Problem : null;
+
+    // Under why the body could not be got.
+    private void DrawSourceRetry(ModChoice mod, string label)
+    {
+        ImGui.BeginDisabled(!CanEdit || bodyFit is not null || bodyFitSource is not null);
+        if (SecondaryButton("Try again##BodyFitSource", ButtonHeight.Row, FitWidth("Try again")))
+        {
+            requestedAction = () =>
+            {
+                bodyFitSourceTried.Remove(label);
+                bodyFitPlannedFor = null;
+                SwitchBodyFitOn(mod);
+            };
+        }
+        ImGui.EndDisabled();
+    }
 
     private bool GettingSourceBody(string label) => bodyFitSource?.Body.Label == label;
 
     private void StartBodyFitSource(ModChoice clothes, string label)
     {
         // A test never gets a body, since finding one searches XMA (CurrentPartCards); the fit test gets one with a Page.
-        if (IsTestRunning && fitTestStep != FitTestStep.WaitingForSource || bodyFitSource is not null || bodyFit is not null || bodyFitSourceTried.ContainsKey(label))
+        if (IsTestRunning && fitTestStep != FitTestStep.WaitingForSource || bodyFitSource is not null || bodyFit is not null || WhySourceMissing(label) is not null)
             return;
         bodyFitSource = new BodyFitSource(clothes, BodyMods.All.First(body => body.Label == label));
         Trace("fit.source.start", true, $"Getting {label} for Proteus to fit from.");
@@ -90,8 +115,8 @@ internal sealed partial class SorchaWindow
             return;
         bodyFitSource = null;
         var label = current.Body.Label;
-        bodyFitSourceTried[label] = problem is null ? $"{label} was installed, but Sorcha does not read it as a body mod yet"
-            : $"{label} is not installed. {problem}";
+        bodyFitSourceTried[label] = (problem is null ? $"{label} was installed, but Sorcha does not read it as a body mod yet"
+            : $"{label} is not installed. {problem}", xma.Account.Version);
         // The plan reads bodyFitSourceTried.
         bodyFitPlannedFor = null;
         Trace("fit.source.end", problem is null, problem is null ? $"{label} is installed for Proteus to fit from." : $"{label} could not be got.");
@@ -99,7 +124,7 @@ internal sealed partial class SorchaWindow
             SetAction($"Sorcha could not get {label} to fit from. {problem}", false);
     }
 
-    // Stops getting the body: the player left the clothes, or the studio closes. A package Penumbra already has still
+    // Stops getting the body: the clothes came off or were covered, or the studio closes. A package Penumbra already has still
     // installs; FileLateTryouts files it later.
     private void StopBodyFitSource()
     {

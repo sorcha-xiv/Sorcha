@@ -103,6 +103,7 @@ public sealed class Plugin : IDalamudPlugin
             ("clone", window.StartCloneTest),
             ("height", window.StartHeightTest),
             ("fit", window.StartFitTest),
+            ("firstfit", window.StartFirstFitTest),
             ("recolor", window.StartRecolorTest),
             ("clothes", window.StartClothesTest),
             ("clothes 2", () => window.StartClothesTest(2)),
@@ -238,6 +239,8 @@ public sealed class Plugin : IDalamudPlugin
             return () => window.StartCoupleTest(coupleOptions);
         if (name.StartsWith("fit ", StringComparison.Ordinal))
             return () => window.StartFitTest(name["fit ".Length..].Trim());
+        if (name.StartsWith("firstfit ", StringComparison.Ordinal))
+            return () => window.StartFirstFitTest(name["firstfit ".Length..].Trim());
         if (name.StartsWith("skinfit ", StringComparison.Ordinal))
             return () => window.StartSkinFitTest(name["skinfit ".Length..].Trim());
         return tests.FirstOrDefault(test => test.Name == name).Start;

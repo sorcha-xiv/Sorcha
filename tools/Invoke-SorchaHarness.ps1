@@ -65,6 +65,8 @@ sync pairs can see for about a minute, then wears the original again, so all lea
 command needs a saved look worn: it checks that /sorcha wear refuses a name that fits no look, takes the look off
 with /sorcha takeoff, then wears it again by its name in capitals; sync pairs see it go and come back, so all leaves
 it out.
+firstfit puts on every installed clothing mod by its card's icon and requires each fit to start on its own, or the card
+to say why none is needed (about four seconds a mod); all leaves it out.
 clothes wears each saved look on the real character in the studio and previews 20 installed clothing mods on each,
 tracing why any shows nothing (about five minutes), then wears the look worn before again; all leaves it out.
 clothes2 does the same with 20 other mods.
@@ -93,7 +95,8 @@ For example '3 2 place 0 0 0.45 180 1 view 90 hold 20'. Sorcha refuses anything 
 With -Test pair and no -ModId, words of two installed emote mods' names ('bull stepdance with bull harvestdance'): the
 actor previews the first, the partner plays from the second, and nothing is installed or deleted.
 With -Test fit, part of an installed clothing mod's name ('laced in leather'): the studio previews that mod over
-the worn look and fits it alone. With -Test skinfit (run only this way), part of an installed Tattoos mod's name
+the worn look and fits it alone. With -Test firstfit, parts of two such names ('mini dress then slacks'): both are put
+on one right after the other, and both must get their fits. With -Test skinfit (run only this way), part of an installed Tattoos mod's name
 ('love womb'): the studio previews it over the worn look and fits it to the character's skin.
 
 .PARAMETER WaitForReloadAfter
@@ -102,7 +105,7 @@ after that point that its code is compiled ([Warmup]), so the checks run against
 first frames are not spent compiling it.
 #>
 param(
-    [ValidateSet('doctor', 'presentation', 'recipe', 'pose', 'open', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'dawntrail', 'ears', 'outfit', 'covered', 'tattoo', 'xma', 'required', 'heliosphere', 'mega', 'drive', 'patreon', 'hosts', 'files', 'clone', 'height', 'fit', 'skinfit', 'recolor', 'wear', 'edit', 'command', 'clothes', 'clothes2', 'emote', 'companions', 'animation', 'idle', 'effect', 'pair', 'parts', 'duet', 'couple', 'bust', 'demo', 'share', 'shareon', 'shareoff', 'sharecheck', 'toggle', 'audit', 'all')]
+    [ValidateSet('doctor', 'presentation', 'recipe', 'pose', 'open', 'stage', 'browse', 'arrival', 'tryout', 'texture', 'dawntrail', 'ears', 'outfit', 'covered', 'tattoo', 'xma', 'required', 'heliosphere', 'mega', 'drive', 'patreon', 'hosts', 'files', 'clone', 'height', 'fit', 'firstfit', 'skinfit', 'recolor', 'wear', 'edit', 'command', 'clothes', 'clothes2', 'emote', 'companions', 'animation', 'idle', 'effect', 'pair', 'parts', 'duet', 'couple', 'bust', 'demo', 'share', 'shareon', 'shareoff', 'sharecheck', 'toggle', 'audit', 'all')]
     [string]$Test = 'doctor',
     [ValidateRange(10, 600)]
     [int]$TimeoutSeconds = 120,
@@ -149,6 +152,10 @@ function Get-SorchaTestSpec([string]$Name) {
     elseif ($Name -eq 'fit') {
         $spec.MinimumTimeout = 720
     }
+    elseif ($Name -eq 'firstfit') {
+        # Every installed clothing mod in turn, about four seconds each.
+        $spec.MinimumTimeout = 1860
+    }
     elseif ($Name -eq 'dawntrail') {
         # It ends by building the update of every installed mod that needs one.
         $spec.MinimumTimeout = 1260
@@ -171,8 +178,8 @@ function Get-SorchaTestSpec([string]$Name) {
 if ($ModId -and $Test -notin 'pair', 'couple', 'required') {
     throw '-ModId works only with -Test pair, couple or required.'
 }
-if ($Options -and $Test -notin 'fit', 'skinfit' -and -not ($Test -eq 'couple' -and $ModId) -and -not ($Test -eq 'pair' -and -not $ModId)) {
-    throw '-Options works only with -Test couple and -ModId, with -Test pair without it, or with -Test fit or skinfit.'
+if ($Options -and $Test -notin 'fit', 'firstfit', 'skinfit' -and -not ($Test -eq 'couple' -and $ModId) -and -not ($Test -eq 'pair' -and -not $ModId)) {
+    throw '-Options works only with -Test couple and -ModId, with -Test pair without it, or with -Test fit, firstfit or skinfit.'
 }
 if ($Test -eq 'skinfit' -and -not $Options) {
     throw '-Test skinfit needs -Options with part of a Tattoos mod''s name.'

@@ -12,7 +12,7 @@ namespace Sorcha;
 // Eve's name skips Christmas Eve and New Year's Eve. Bimbo+ is published as Rox+, and clothes name it either way, often
 // with its release ("Bimbo+ 2.0 M"), which is part of the name and no size; plain "Rox" in a credit is its author.
 // Tight&Firm is a Gen3 body whose clothes often name only it ("TightAndFirm-Lingerie-3-2-1", or run on into the next word, "TightAndFirmDominaNoctis"), so its
-// name reads as Gen3. A mod tagged for several bodies
+// name reads as Gen3, as does its short form on size options ("TF3 M"). A mod tagged for several bodies
 // matches each; one that names its body only in its title or description is missed. Only parts whose mods are made per
 // body take the filter (AppliesTo): Body is where a body mod is chosen, so it lists every body, skins included.
 internal static class BodyMods
@@ -26,7 +26,7 @@ internal static class BodyMods
     public static readonly BodyMod[] All =
     [
         new("Bibo+", "bibo", "Female", Pattern(@"\bbibo")),
-        new("Gen3", "gen3", "Female", Pattern(@"\bgen ?3(?:body)?\b|\btight ?(?:&|and) ?firm(?-i:(?!\p{Ll}))")),
+        new("Gen3", "gen3", "Female", Pattern(@"\bgen ?3(?:body)?\b|\btight ?(?:&|and) ?firm(?-i:(?!\p{Ll}))|\bt(?:n|&)?f ?3\b")),
         new("Eve", "eve", "Female", Pattern(@"(?<!christmas |year'?s )\beve\b")),
         new("RUE+", "rue", "Female", Pattern(@"\brue\b")),
         new("YAB", "yab", "Female", Pattern(@"\byab\b|\byet another body")),
@@ -49,6 +49,10 @@ internal static class BodyMods
     // The other body mods of a body's gender: what clothing worn on it may have been made for.
     public static string[] OthersFor(string label)
         => All.FirstOrDefault(body => body.Label == label) is { } own ? [.. All.Where(body => body.Gender == own.Gender && body != own).Select(body => body.Label)] : [];
+
+    // Whether clothes made for one of these bodies can be worn on the other: a woman's body and a man's share no model.
+    public static bool SameGender(string label, string other)
+        => All.FirstOrDefault(body => body.Label == label)?.Gender == All.FirstOrDefault(body => body.Label == other)?.Gender;
 
     // The body mods of the character's gender (empty: either) among the names of the body mods on for it (ReplacesBody). A
     // body that another one on is built on (BuiltOn: Rue+ under RueXB+) is that one's base, not a second body.
@@ -124,8 +128,10 @@ internal static class BodyMods
     // clothing it wears (RueXB+ on Rue+). A start named for another body switches to the same size first ("Rue+ M"
     // becomes "YAB M"). A start named for no body is another body's plain version when its variant sits beside it, and
     // switches to the variant sharing most of its words ("Large" becomes "Large Rue", "Watermelon Crushers" becomes
-    // "Watermelon Rue"). Null keeps the start: it names that body, or no option names it, or none shares a word.
-    public static string? FittingOption(IReadOnlyList<string> options, string start, string bodyLabel)
+    // "Watermelon Rue"), else to the first with a model ("Large" becomes "Lavabod Teardrop") when the start holds one too
+    // (hasModel, when known), so "None" stays. Null keeps the start: it names that body, or no option names it, or none stands
+    // in for the start.
+    public static string? FittingOption(IReadOnlyList<string> options, string start, string bodyLabel, Func<string, bool>? hasModel = null)
     {
         if (All.FirstOrDefault(body => body.Label == bodyLabel) is not { } body)
             return null;
@@ -146,7 +152,62 @@ internal static class BodyMods
             .OrderByDescending(candidate => candidate.Shared)
             .ThenBy(candidate => candidate.Other)
             .Select(candidate => candidate.Option)
-            .FirstOrDefault();
+            .FirstOrDefault() ?? (hasModel?.Invoke(start) == true ? fitting.FirstOrDefault(hasModel) : null);
+    }
+
+    // The options the single-choice groups of a pack with one group per body start on ("RUE", "YAB", each with "Nothing"),
+    // where they differ from start (a group's option now): the groups named for the character's body mod (bodyLabel), else
+    // for the body it is built on, else for the first body whose group is on, show a model, in the size another body's group
+    // showed when they have it, and every other body's group goes to an option without one, since the group of the highest
+    // priority would otherwise be drawn whatever body it is for. Of two groups of one body for the same piece ("BIMBO 2.0",
+    // "BIMBO 1.0") the first goes on. Empty when no other body's group is on: the pack starts right, or the group is an extra.
+    public static Dictionary<string, string> GroupStarts(IReadOnlyList<FirstOptions.Group> groups, Func<string, string?> start, string bodyLabel)
+    {
+        var changes = new Dictionary<string, string>(StringComparer.Ordinal);
+        var named = groups.Where(group => group.Single && IsBodyModName(group.Name) && group.Options.Any(option => option.Has)).ToArray();
+        bool IsOn(FirstOptions.Group group) => start(group.Name) is { } now && group.Options.Any(option => option.Has && option.Name == now);
+        BodyMod? Holds(BodyMod? body) => body is not null && named.Any(group => body.Name.IsMatch(group.Name)) ? body : null;
+        var worn = All.FirstOrDefault(body => body.Label == bodyLabel);
+        if (worn is null || named.FirstOrDefault(IsOn) is not { } first)
+            return changes;
+        var body = Holds(worn) ?? Holds(All.FirstOrDefault(candidate => candidate.Label == worn.BuiltOn)) ?? All.First(candidate => candidate.Name.IsMatch(first.Name));
+        var own = named.Where(group => body.Name.IsMatch(group.Name)).ToArray();
+        var others = named.Except(own).Where(IsOn).ToArray();
+        if (others.Length == 0)
+            return changes;
+        var size = Size(start(others[0].Name)!);
+        foreach (var piece in own.GroupBy(group => Size(group.Name)).Where(piece => !piece.Any(IsOn)))
+        {
+            var group = piece.First();
+            var models = group.Options.Where(option => option.Has).Select(option => option.Name).ToArray();
+            var fitting = models.Where(option => body.Name.IsMatch(option)).ToArray() is { Length: > 0 } naming ? naming : models;
+            changes[group.Name] = fitting.FirstOrDefault(option => Size(option) == size) ?? fitting[0];
+        }
+        foreach (var other in others)
+        {
+            if (other.Options.FirstOrDefault(option => !option.Has).Name is { } off)
+                changes[other.Name] = off;
+        }
+        return changes;
+    }
+
+    // The option a pack turns on whose default files already show the piece, with every other body's and size's model in groups
+    // that replace it (groups, ModelOptions.OverDefault) and start on none: the first named for the character's body mod
+    // (bodyLabel), else for the body it is built on. Null when one of the groups shows a model already, or none names the body.
+    public static (string Group, string Option)? OverDefaultStart(IReadOnlyList<FirstOptions.Group> groups, Func<string, string?> start, string bodyLabel)
+    {
+        if (All.FirstOrDefault(body => body.Label == bodyLabel) is not { } worn
+            || groups.Any(group => !group.Single || group.Options.Any(option => option.Has && option.Name == start(group.Name))))
+            return null;
+        foreach (var body in new[] { worn, All.FirstOrDefault(body => body.Label == worn.BuiltOn) }.OfType<BodyMod>())
+        {
+            foreach (var group in groups)
+            {
+                if (group.Options.FirstOrDefault(option => option.Has && body.Name.IsMatch(option.Name)).Name is { } fitting)
+                    return (group.Name, fitting);
+            }
+        }
+        return null;
     }
 
     // An option's name without body mod names, as lower-case letters and digits: "Rue+ M" and "YAB M" are both "m".
@@ -180,6 +241,11 @@ internal static class BodyMods
         if (Among(["Rue+", "YAB"], "Female") is not [{ Label: "RUE+" }, { Label: "YAB" }] || Among(["Rue+", "RUEXB+", "TBSE"], "Female") is not [{ Label: "RueXB+" }])
             throw new InvalidOperationException("Two bodies on must both be named, without the base another one is built on.");
         ShownSelfCheck();
+        GroupStartsSelfCheck();
+        OverDefaultStartSelfCheck();
+        if (!SameGender("RueXB+", "YAB") || SameGender("RueXB+", "TBSE") || Detect(["TF3 M"], "Female") != "Gen3" || Detect(["TnF3"], "Female") != "Gen3"
+            || Detect(["TF31", "stuff 3"], "Female") != string.Empty || FittingOption(["TF3 M", "Tre M", "Tre S"], "Tre S", "Gen3") != "TF3 M")
+            throw new InvalidOperationException("Tight&Firm 3's short name must read as Gen3, and a man's body must not stand in for a woman's.");
         if (Detect(["Rox+"], "Female") != "Bimbo+" || Detect(["[HS] Bimbo+ 2.0"], "Female") != "Bimbo+" || Detect(["Bibo+", "Rox+"], "Female") != string.Empty
             || Detect(["Bimbofied", "UBimbo", "Rox", "Roxanne"], "Female") != string.Empty
             || FittingOption(["YAB S", "YAB M"], "Bimbo+ 2.0 M", "YAB") != "YAB M")
@@ -222,6 +288,51 @@ internal static class BodyMods
             || FittingOption(["Shoes and stockings", "Shoes only"], "Shoes only", "RueXB+") is not null || FittingOption(["None", "Rue legs"], "None", "RueXB+") is not null
             || FittingOption(chest, "YAB M", "RueXB+") != "Rue+ M" || FittingOption(["Rue+ M", "RueXB+ M"], "Rue+ M", "RueXB+") != "RueXB+ M")
             throw new InvalidOperationException("A group must start on its variant for the character's body mod, else the one it is built on.");
+        static bool Modeled(string option) => option is not ("None" or "Lavabod textures");
+        if (FittingOption(top, "Large", "Lavabod", Modeled) != "Lavabod Teardrop" || FittingOption(top, "Large", "Lavabod") is not null
+            || FittingOption(top, "Large", "YAB", Modeled) is not null || FittingOption(["None", "Lavabod"], "None", "Lavabod", Modeled) is not null
+            || FittingOption(["Large", "Lavabod textures"], "Large", "Lavabod", Modeled) is not null)
+            throw new InvalidOperationException("A piece whose version for the character's body shares no size with the start must still start on it, and an empty start must stay.");
+    }
+
+    private static void OverDefaultStartSelfCheck()
+    {
+        // [Luci] Exposed Bikini Top: a top in the default files, and two groups of sizes over it that start on "-".
+        FirstOptions.Group[] sizes = [new("Size 1 (Relaxed)", true, [("-", false), ("Rue Large", true), ("YAB Large", true), ("RueXB", true), ("RueXB Buff", true)]),
+            new("Size 2 (Stretched)", true, [("-", false), ("Rue Large", true), ("YAB Large", true)])];
+        static string? None(string group) => "-";
+        if (OverDefaultStart(sizes, None, "RueXB+") != ("Size 1 (Relaxed)", "RueXB") || OverDefaultStart(sizes[1..], None, "RueXB+") != ("Size 2 (Stretched)", "Rue Large")
+            || OverDefaultStart(sizes, None, "YAB") != ("Size 1 (Relaxed)", "YAB Large") || OverDefaultStart(sizes, None, "Gen3") is not null
+            || OverDefaultStart(sizes, group => group == "Size 2 (Stretched)" ? "YAB Large" : "-", "RueXB+") is not null || OverDefaultStart([], None, "YAB") is not null)
+            throw new InvalidOperationException("A pack that shows a default model must start on its version for the character's body, unless a size is already on.");
+    }
+
+    private static void GroupStartsSelfCheck()
+    {
+        static FirstOptions.Group Group(string name, string off, params string[] models)
+            => new(name, true, [.. models.Select(model => (model, true)), (off, false)]);
+        static string Starts(FirstOptions.Group[] groups, Dictionary<string, string> start, string body)
+            => string.Join("; ", GroupStarts(groups, start.GetValueOrDefault, body).Select(change => $"{change.Key} = {change.Value}"));
+        // Tira's Basic Crop Top: a group per body, each but RUE on Nothing, and two for Bimbo+'s releases.
+        FirstOptions.Group[] crop = [Group("RUE", "Nothing", "Rue S", "Rue M"), Group("YAB", "Nothing", "YAB S", "YAB M"), Group("BIBO - Perky", "Nothing", "BIBO XL", "BIBO M"),
+            Group("BIMBO 2.0", "Nothing", "BIMBO S", "BIMBO M"), Group("BIMBO 1.0", "Nothing", "BIMBO S", "BIMBO M")];
+        var rue = new Dictionary<string, string> { ["RUE"] = "Rue M", ["YAB"] = "Nothing", ["BIBO - Perky"] = "Nothing", ["BIMBO 2.0"] = "Nothing", ["BIMBO 1.0"] = "Nothing" };
+        if (Starts(crop, rue, "YAB") != "YAB = YAB M; RUE = Nothing" || Starts(crop, rue, "Bibo+") != "BIBO - Perky = BIBO M; RUE = Nothing"
+            || Starts(crop, rue, "Bimbo+") != "BIMBO 2.0 = BIMBO M; RUE = Nothing" || Starts(crop, rue, "RUE+") != string.Empty
+            || Starts(crop, rue, "RueXB+") != string.Empty || Starts(crop, rue, "Gen3") != string.Empty || Starts(crop, rue, string.Empty) != string.Empty)
+            throw new InvalidOperationException("A pack with one group per body must start on the character's body's group, or stay as made without one.");
+        // Technically Clothes: the RueXB+ group is on beside Rue+'s and has the highest priority, so every body sees its model.
+        FirstOptions.Group[] clothes = [new("Base", true, [("Required", false)]), Group("Rue/Yab Sizes:", "Disabled", "Rue L", "Rue M", "Yab M"),
+            Group("Larue/Lavabod Sizes:", "Disabled", "Larue Omoi", "Lavabod Omoi"), Group("RueXB Sizes:", "Disabled", "Small", "Default Flatter")];
+        var both = new Dictionary<string, string> { ["Base"] = "Required", ["Rue/Yab Sizes:"] = "Rue M", ["Larue/Lavabod Sizes:"] = "Disabled", ["RueXB Sizes:"] = "Default Flatter" };
+        if (Starts(clothes, both, "RueXB+") != "Rue/Yab Sizes: = Disabled" || Starts(clothes, both, "RUE+") != "RueXB Sizes: = Disabled" || Starts(clothes, both, "YAB") != "RueXB Sizes: = Disabled"
+            || Starts(clothes, both, "Lavabod") != "Larue/Lavabod Sizes: = Lavabod Omoi; Rue/Yab Sizes: = Disabled; RueXB Sizes: = Disabled"
+            || Starts(clothes, both, "Bibo+") != "RueXB Sizes: = Disabled")
+            throw new InvalidOperationException("Only one body's group may show its model, the character's when the pack has one.");
+        // An extra for one body stays off, and a group that cannot be switched off is left alone.
+        if (Starts([Group("Rue thong", "None", "Lace"), new("Size", true, [("M", true)])], new() { ["Rue thong"] = "None", ["Size"] = "M" }, "RUE+") != string.Empty
+            || Starts([Group("Rue", "None", "M"), new("YAB", true, [("M", true)])], new() { ["Rue"] = "None", ["YAB"] = "M" }, "RUE+") != "Rue = M")
+            throw new InvalidOperationException("A body's group must go on only in place of another body's.");
     }
 
     private static void ShownSelfCheck()

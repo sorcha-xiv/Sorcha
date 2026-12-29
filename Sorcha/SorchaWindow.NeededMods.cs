@@ -8,8 +8,8 @@ namespace Sorcha;
 // description calls required, else the one Heliosphere mod it links, else the one mod its own XIV Mod Archive page calls
 // required. Several are alternatives or parts Sorcha cannot tell apart, so none is got by itself: the player picks among
 // the linked cards. A body mod is never got, since it would replace the look's body. Each mod's need is looked for once a
-// session, one page read and one download at a time after any other; the card's button asks again. The mod taken off
-// before its need arrives stays off, and what arrived stays installed.
+// session, and once more after a sign-in, one page read and one download at a time after any other; the card's button asks
+// again. The mod taken off before its need arrives stays off, and what arrived stays installed.
 internal sealed partial class SorchaWindow
 {
     private const string NeedMissingNote = "This mod needs another mod, which you don't have.";
@@ -27,8 +27,11 @@ internal sealed partial class SorchaWindow
     }
 
     private NeededFetch? neededFetch;
-    // The mods whose need was looked for this session, by directory.
-    private readonly HashSet<string> neededTried = new(StringComparer.OrdinalIgnoreCase);
+    // The mods whose need was looked for this session, by directory, with the XIV Mod Archive sign-in it was looked for
+    // under (XmaAccount.Version): signing in can show the page that was hidden.
+    private readonly Dictionary<string, int> neededTried = new(StringComparer.OrdinalIgnoreCase);
+
+    private bool WasNeedTried(ModChoice mod) => neededTried.TryGetValue(mod.Directory, out var account) && account == xma.Account.Version;
 
     // At a session's start and end, and when a test fails.
     private void ResetNeeded()
@@ -57,7 +60,7 @@ internal sealed partial class SorchaWindow
     private void GetNeeded(ModChoice mod)
     {
         // A test installs nothing it does not delete again; the fit test does for the mod it was given.
-        if (IsTestRunning && fitTestNamed is null || neededTried.Contains(mod.Directory) || !LacksNeeded(mod)
+        if (IsTestRunning && fitTestNamed is null || WasNeedTried(mod) || !LacksNeeded(mod)
             || neededFetch is { } going && IsSelectedMod(going.Mod.Directory, mod.Directory)
             || NeededSourceOf(mod) is not { Alone: true } source)
             return;
@@ -86,7 +89,7 @@ internal sealed partial class SorchaWindow
         if (!current.Resolving.IsCompleted)
             return;
         neededFetch = null;
-        neededTried.Add(current.Mod.Directory);
+        neededTried[current.Mod.Directory] = xma.Account.Version;
         if (!current.Resolving.IsCompletedSuccessfully)
         {
             var problem = current.Resolving.Exception?.GetBaseException() is InvalidDataException said ? said.Message : "XIV Mod Archive could not be read.";
@@ -161,7 +164,7 @@ internal sealed partial class SorchaWindow
             return;
         }
         var source = NeededSourceOf(mod);
-        if (source is { Alone: true } && !IsPreviewed(mod) && !neededTried.Contains(mod.Directory))
+        if (source is { Alone: true } && !IsPreviewed(mod) && !WasNeedTried(mod))
             return;
         ImGui.Spacing();
         WrappedText(Warning, NeedMissingNote);

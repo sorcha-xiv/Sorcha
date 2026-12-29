@@ -40,11 +40,11 @@ internal sealed partial class XmaSearch
         }
     }
 
-    // The title of a mod whose page was read, this session or an earlier one, else null, like InstalledFrom's card.
-    public string? TitleOf(string xmaId)
+    // A mod whose page was read, this session or an earlier one, else null, like InstalledFrom's card.
+    public OnlineMod? KnownMod(string xmaId)
     {
         lock (sync)
-            return StartLoad() ? resolved!.GetValueOrDefault(xmaId)?.Name : null;
+            return StartLoad() ? resolved!.GetValueOrDefault(xmaId) : null;
     }
 
     // Guarded by sync: whether files.json is loaded, which the first call starts off the frame thread.

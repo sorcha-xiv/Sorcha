@@ -158,10 +158,7 @@ internal sealed partial class SorchaWindow
         }
         if (modName.Length > 0)
         {
-            // A fit carries its source's name ("[Pocky] Laced in Leather (RUE+ on RueXB+ Small, Gen A)"), so fits are passed.
-            fitTestNamed = preview.Mods.FirstOrDefault(mod => IsRefittable(mod) && !IsBodyMod(mod)
-                && mod.Name.Contains(modName, StringComparison.OrdinalIgnoreCase)
-                && !preview.Mods.Any(source => BodyFit.FittedTo(mod.Name, source.Name) is not null));
+            fitTestNamed = FitTestMod(modName);
             if (fitTestNamed is null)
             {
                 FinishFitTest(false, $"No installed clothing or piercing mod is named like \"{modName}\".");
@@ -169,7 +166,7 @@ internal sealed partial class SorchaWindow
             }
         }
         fitTestSource = null;
-        fitTestInstalledBefore = preview.Mods.Select(mod => mod.Directory).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        fitTestInstalledBefore = InstalledNow();
         fitTestOverBody = string.Empty;
         fitTestOutfitShown = 0;
         fitTestOriginal = false;
@@ -177,6 +174,18 @@ internal sealed partial class SorchaWindow
         fitTestStep = FitTestStep.WaitingForStudio;
         Open();
     }
+
+    // The installed clothing or piercing mod whose name holds the words. A fit carries its source's name ("[Pocky] Laced in
+    // Leather (RUE+ on RueXB+ Small, Gen A)"), so fits are passed.
+    private ModChoice? FitTestMod(string words)
+        => preview.Mods.FirstOrDefault(mod => IsRefittable(mod) && !IsBodyMod(mod)
+            && mod.Name.Contains(words, StringComparison.OrdinalIgnoreCase)
+            && !preview.Mods.Any(source => BodyFit.FittedTo(mod.Name, source.Name) is not null));
+
+    // The mods on disk: the library still lists one deleted since its last refresh, as a test run just before deletes its
+    // fits, and the same fit made again takes the same directory.
+    private HashSet<string> InstalledNow()
+        => preview.Mods.Where(mod => Directory.Exists(preview.FolderOf(mod.Directory))).Select(mod => mod.Directory).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     private void AdvanceFitTest()
     {
@@ -450,6 +459,11 @@ internal sealed partial class SorchaWindow
                     FailFitTest($"The fit did not come off the original: {FailedActionStatus ?? "no reason given"}");
                     return;
                 }
+                if (!IsPreviewed(fitTestSource))
+                {
+                    FailFitTest("The original came off with its fit.");
+                    return;
+                }
                 fitTestOriginalShown = Stopwatch.GetTimestamp();
                 fitTestStep = FitTestStep.WaitingForOriginal;
                 break;
@@ -568,7 +582,7 @@ internal sealed partial class SorchaWindow
             else
             {
                 reason = FitNote(mod) is { Length: > 0 } said ? $"its card says \"{said}\""
-                    : HasOwnVersion(CharacterBodyMod) ? $"has its own {CharacterBodyMod} version"
+                    : HasOwnVersion(mod, CharacterBodyMod) ? $"has its own {CharacterBodyMod} version"
                     : $"no single other body in its name, its options or its site page ({string.Join(", ", BodyFit.DecidingOptions(ActorOptions(mod, layer), mod.Name, ModDescription(mod.Directory)))})";
             }
             skipped?.Add($"{mod.Name}: {reason}");
@@ -630,7 +644,7 @@ internal sealed partial class SorchaWindow
     private bool PickFitTestBody(ModChoice mod)
     {
         if (!AsksMadeFor(mod) || settings.MadeFor(mod.Directory).Length > 0
-            || bodyFitPicks.FirstOrDefault(label => InstalledBodyMod(label, onlyWorn: false) is not null) is not { } body)
+            || bodyFitPicks.FirstOrDefault(label => label != CharacterBodyMod && InstalledBodyMod(label, onlyWorn: false) is not null) is not { } body)
             return false;
         PickMadeFor(mod, body);
         fitTestPickedFor = mod.Directory;

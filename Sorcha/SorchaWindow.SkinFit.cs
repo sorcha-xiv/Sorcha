@@ -115,7 +115,7 @@ internal sealed partial class SorchaWindow
         var folder = Path.Combine(pluginInterface.GetPluginConfigDirectory(), BodyFitFolder);
         var cancellation = new CancellationTokenSource();
         var work = Task.Run(() => MakeSkinFitAsync(mod.Name, name, skin, installed, folder, cancellation.Token), cancellation.Token);
-        bodyFit = new BodyFitJob(mod, work, cancellation);
+        bodyFit = new BodyFitJob(mod, BodyFitPlanFor(mod)?.Made ?? string.Empty, work, cancellation);
         var carried = skin.Textures.Count(texture => texture.Source is not null);
         var pointed = skin.Textures.Length - carried;
         Trace("fit.start", true, skin.Converts

@@ -129,6 +129,7 @@ internal sealed partial class SorchaWindow
         new(() => commandTestStep != CommandTestStep.Idle, AdvanceCommandTest),
         new(() => fitTestStep != FitTestStep.Idle, AdvanceFitTest),
         new(() => skinFitTestStep != SkinFitTestStep.Idle, AdvanceSkinFitTest),
+        new(() => firstFitTestStep != FirstFitTestStep.Idle, AdvanceFirstFitTest),
     ];
 
     private bool IsTestRunning => Array.Exists(testSteps, static step => step.Running());

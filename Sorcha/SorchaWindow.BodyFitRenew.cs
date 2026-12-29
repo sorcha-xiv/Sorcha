@@ -8,8 +8,9 @@ namespace Sorcha;
 // refit; the finished refit then deletes it through Penumbra and installs the new fit under the same name, so its folder,
 // and the saved looks that hold it, stay the same. A worn look then has nothing to save, and the player is redrawn when
 // the studio's preview ends so the character shows the new fit.
-// A fit made from another variant than the original's options now show (BodyFit.IsFrom) comes off the same way, but stays
-// installed: the new one has its own name.
+// A fit made from another variant than the original's options now show (BodyFit.IsFrom), or onto another body mod or size
+// than the character's now (BodyFit.IsOnto, HasBodySizeChanged), comes off the same way, but stays installed: the new one has
+// its own name.
 internal sealed partial class SorchaWindow
 {
     // Each fit's mod version by mod directory, read from its meta.json once; forgotten when the mod is deleted or
@@ -17,6 +18,24 @@ internal sealed partial class SorchaWindow
     private readonly Dictionary<string, string> fitStamps = new(StringComparer.OrdinalIgnoreCase);
     // Whether each fit shows more skin than its original (FitNotes.ShowsMoreSkin), read and forgotten the same way.
     private readonly Dictionary<string, bool> fitsShowingSkin = new(StringComparer.OrdinalIgnoreCase);
+
+    // The size options of the character's body mod each fit was last shown with, by its mod directory, this session.
+    private readonly Dictionary<string, string> fitBodySizes = new(StringComparer.OrdinalIgnoreCase);
+
+    // Whether the body mod's size options changed since the fit showed. A fit shown before this session is taken as it is.
+    private bool HasBodySizeChanged(string fitDirectory, ModChoice body, Dictionary<string, List<string>> chosen)
+    {
+        var size = string.Join('\n', preview.ModelOptionsOf(body)?.NamesOn(chosen) ?? []);
+        return !fitBodySizes.TryAdd(fitDirectory, size) && fitBodySizes[fitDirectory] != size;
+    }
+
+    // As a fit shows, so a size changed before its card is drawn again counts.
+    private void NoteBodySize(string fitDirectory)
+    {
+        fitBodySizes.Remove(fitDirectory);
+        if (CharacterBodyMod is { Length: > 0 } label && InstalledBodyMod(label, onlyWorn: true) is { } body)
+            HasBodySizeChanged(fitDirectory, body, ActorOptions(body, preview.ActiveLayers.FirstOrDefault(layer => IsSelectedMod(layer.ModDirectory, body.Directory))));
+    }
 
     private bool IsOutdatedFit(ModChoice fit)
     {
@@ -48,7 +67,8 @@ internal sealed partial class SorchaWindow
     // the card starts the fit again once they do.
     private void TakeOffOutdatedFit(RecipeLayer fit)
     {
-        Trace("fit.outdated", true, "The fit shown was made by an older Proteus or from another variant, so it is made again.");
+        Trace("fit.outdated", true, "The fit shown was made by an older Proteus, or from or for another variant, so it is made again.");
+        fitBodySizes.Remove(fit.ModDirectory);
         RemoveMod(fit.ModDirectory);
     }
 

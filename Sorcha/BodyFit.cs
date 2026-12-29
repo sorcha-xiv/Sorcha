@@ -30,6 +30,7 @@ internal static class BodyFit
     private static readonly Regex SizeAfterName = new(@"\G[+\s_-]*(xxs|xs|s|m|l|xl|xxl|small|medium|large)(?![\p{L}\p{N}])",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly string[] SlotOrder = ["_top", "_glv", "_dwn", "_sho", .. AccessorySlots];
+    private static readonly int TrunkSlots = 1 << Array.IndexOf(SlotOrder, "_top") | 1 << Array.IndexOf(SlotOrder, "_dwn");
     private static readonly Regex StampPattern = new(@"^Proteus refit (\d{1,4})\.(\d{1,4})$", RegexOptions.CultureInvariant);
 
     // loaded: the actor's loaded files (served file -> the game paths it serves), as Penumbra reads them. The gear models
@@ -70,7 +71,8 @@ internal static class BodyFit
 
     // The body mods a clothing mod names, as BodyMods labels: those its chosen options name (a modpack holding every body's
     // model names them, "Rue+ M"), else its name, else its description ("[Pocky] Laced in Leather": "Fit for RUE M WC"),
-    // else the site page it came from (page: its title, "[Legacy Eve] Maidslut", and the bodies the site lists).
+    // else the site page it came from (page: its title, "[Legacy Eve] Maidslut", and the bodies the site lists). In the order
+    // they are named.
     public static string[] MadeFor(string modName, IReadOnlyCollection<string> chosenOptions, string description, string page)
     {
         foreach (var texts in new[] { chosenOptions, [modName], [description], [page] })
@@ -85,11 +87,28 @@ internal static class BodyFit
     // (bodyLabel). The player's pick then says.
     public static bool IsUnsettled(IReadOnlyCollection<string> madeFor, string bodyLabel) => madeFor.Count != 1 && !madeFor.Contains(bodyLabel);
 
-    // The body mod to fit a mod from, else empty: the one it names (madeFor), or the player's pick (picked, a label or
-    // empty) when that leaves it open. The character's own body leaves nothing to fit.
-    public static string SourceBody(IReadOnlyList<string> madeFor, string bodyLabel, string picked)
+    // The body a mod that leaves it open (IsUnsettled) is most likely on, else empty, so its fit starts without asking and
+    // the player only corrects a wrong one: of several named, the body the character's is built on, whose clothing it wears;
+    // else one that no option holding a model names (options), since a pack names its other bodies' variants and leaves its
+    // main body's plain ("Large" beside "Large Rue"); else the first named. A mod naming none has its skin's body (skin,
+    // GarmentSkin).
+    public static string Likely(IReadOnlyList<string> madeFor, string bodyLabel, IReadOnlyCollection<string> options, string skin)
     {
-        var source = IsUnsettled(madeFor, bodyLabel) ? picked : madeFor is [var only] ? only : string.Empty;
+        if (madeFor.Count == 0)
+            return skin;
+        var builtOn = BodyMods.All.FirstOrDefault(body => body.Label == bodyLabel)?.BuiltOn ?? string.Empty;
+        return madeFor.Contains(builtOn) ? builtOn : madeFor.FirstOrDefault(label => !HasVersion(options, label)) ?? madeFor[0];
+    }
+
+    // The body mods a site's tags, else its description, name, for a page whose title names none.
+    public static string[] PageBodies(string title, IReadOnlyCollection<string> tags, string description)
+        => Named([title]).Length > 0 ? [] : Named(tags) is { Length: > 0 } tagged ? tagged : Named([description]);
+
+    // The body mod to fit a mod from, else empty: the one it names (madeFor), or the player's pick (picked, a label or
+    // empty), else the likely one (Likely), when that leaves it open. The character's own body leaves nothing to fit.
+    public static string SourceBody(IReadOnlyList<string> madeFor, string bodyLabel, string picked, string likely = "")
+    {
+        var source = IsUnsettled(madeFor, bodyLabel) ? picked.Length > 0 ? picked : likely : madeFor is [var only] ? only : string.Empty;
         return source == bodyLabel ? string.Empty : source;
     }
 
@@ -107,8 +126,8 @@ internal static class BodyFit
         return [.. plain, .. chosen.Where(group => BodyMods.IsBodyModName(group.Key)).SelectMany(group => group.Value).Where(BodyMods.IsBodyModName)];
     }
 
-    // Whether one of the mod's options, or a group of them (names holds both), is named for the body mod (a BodyMods
-    // label): the pack then has its own version for that body, and nothing needs fitting. The body option picking
+    // Whether one of the mod's options holding a model, or a group of them (names holds both), is named for the body mod
+    // (a BodyMods label): the pack then has its own version for that body, and nothing needs fitting. The body option picking
     // (BodyMods.FittingOption) chooses a named option. A group can be the only place that names the body ("RueXB Sizes:"
     // with "Small" and "Innie"), and its version is then the player's to choose.
     public static bool HasVersion(IEnumerable<string> names, string bodyLabel)
@@ -225,6 +244,34 @@ internal static class BodyFit
             return null;
         var onto = inner[(on + " on ".Length)..];
         return BodyMods.Labels.Any(label => onto.StartsWith(label + " ", StringComparison.Ordinal)) || SkinFit.IsOnto(onto) ? onto : null;
+    }
+
+    // Whether a fit (ModName) goes onto that body mod, which the character may have changed since.
+    public static bool IsOnto(string fitName, string sourceName, string bodyLabel)
+        => FittedTo(fitName, sourceName)?.StartsWith(bodyLabel + " ", StringComparison.Ordinal) == true;
+
+    // A bit for each gear or accessory slot a model game path is for; 0 for any other path.
+    public static int SlotBit(string gamePath)
+        => gamePath.Length > "_top.mdl".Length && Array.IndexOf(SlotOrder, gamePath[^"_top.mdl".Length..^".mdl".Length]) is >= 0 and var slot ? 1 << slot : 0;
+
+    public static bool IsOnTrunk(int slots) => (slots & TrunkSlots) != 0;
+
+    // Whether a clothing refit can take one of a mod's gear models (Garments): jewellery and hats alone go onto any body as
+    // made. A mod whose models are unknown (none) may have one.
+    public static bool HasGarment(IReadOnlyCollection<string> gearModels)
+        => gearModels.Count == 0 || gearModels.Any(path => GearModel.Match(path) is { Success: true } model && !IsAccessory("_" + model.Groups["slot"].Value.ToLowerInvariant()));
+
+    // Whether the refit refused every garment (notes, one each) only because it has nothing to refit: a plain shoe or glove
+    // reaches no leg or arm and fits every body.
+    public static bool NeedsNoFit(IReadOnlyCollection<string> notes)
+        => notes.Count > 0 && notes.All(note => note.Contains("nothing to refit", StringComparison.OrdinalIgnoreCase));
+
+    // Whether a mod with models for the slots over (SlotBit) hides one with models for the slots under: they share the chest
+    // or the legs, or any slot when the one under has neither, as shoes do.
+    public static bool Hides(int over, int under)
+    {
+        var body = under & TrunkSlots;
+        return (over & (body != 0 ? body : under)) != 0;
     }
 
     // Whether a fit (ModName) was made from that variant of its original (From, or ModelOptions.Drawn for a piercing mod).
@@ -347,7 +394,8 @@ internal static class BodyFit
     }
 
     private static string[] Named(IReadOnlyCollection<string> texts)
-        => [.. BodyMods.All.Where(body => texts.Any(body.Name.IsMatch)).Select(body => body.Label)];
+        => [.. BodyMods.All.Select(body => (body.Label, At: texts.Select((text, index) => (Index: index, body.Name.Match(text))).FirstOrDefault(text => text.Item2.Success)))
+            .Where(body => body.At.Item2 is not null).OrderBy(body => body.At.Index).ThenBy(body => body.At.Item2.Index).Select(body => body.Label)];
 
     private static void WriteJson(ZipArchive archive, string entry, object value)
     {
@@ -392,6 +440,22 @@ internal static class BodyFit
             || SourceBody("Dress for YAB", [], "RueXB+", picked: "Gen3") != "YAB" || SourceBody("Dress for YAB", [], "YAB", picked: "Gen3") != string.Empty
             || SourceBody("Dress Rue-Yab", [], "YAB", picked: "RUE+") != string.Empty || SourceBody("Towel", [], "YAB", picked: "YAB") != string.Empty)
             throw new InvalidOperationException("The player's pick must say a mod's body only when the mod leaves it open.");
+        static string Guess(string body, string[] madeFor, string[]? options = null, string skin = "", string picked = "")
+            => BodyFit.SourceBody(madeFor, body, picked, Likely(madeFor, body, options ?? [], skin));
+        // Cultist's Confession has plain options for YAB beside its Rue and Lavabod ones; Lith's Hellbound draws Bibo+ shoes
+        // under Rue+ clothes; Aviator Jacket is one model for Rue+ and YAB.
+        string[] confession = ["Top", "Large", "Large Rue", "Lavabod Teardrop"];
+        if (Guess("Bibo+", ["RUE+", "YAB", "Lavabod"], confession) != "YAB" || Guess("RueXB+", ["RUE+", "Bibo+"], ["Rue Medium", "Bibo"]) != "RUE+"
+            || Guess("YAB", MadeFor("Hellbound", ["Rue Medium", "Rue WC", "Bibo"], string.Empty, string.Empty), ["Rue Medium", "Bibo"]) != "RUE+"
+            || Guess("Bibo+", MadeFor("Aviator Jacket Rue-Yab", [], string.Empty, string.Empty)) != "RUE+" || Guess("YAB", ["RUE+", "YAB"]) != string.Empty)
+            throw new InvalidOperationException("Clothes naming several bodies must start from the likeliest one.");
+        if (Guess("RueXB+", [], skin: "Gen3") != "Gen3" || Guess("Gen3", [], skin: "Gen3") != string.Empty || Guess("RueXB+", []) != string.Empty
+            || Guess("RueXB+", [], skin: "Gen3", picked: "Eve") != "Eve" || Guess("RueXB+", [], skin: "Gen3", picked: "RueXB+") != string.Empty
+            || Guess("RueXB+", ["Eve"], skin: "Gen3") != "Eve")
+            throw new InvalidOperationException("Clothes naming no body must start from their skin's, and the player's pick must win over it.");
+        if (PageBodies("[Gen3] Dress", ["bibo"], string.Empty).Length != 0 || PageBodies("Dress", ["dress", "yab"], "For Rue+") is not ["YAB"]
+            || PageBodies("Dress", ["dress"], "Made on Rue+, Bibo+ textures") is not ["RUE+", "Bibo+"] || PageBodies("Dress", [], string.Empty).Length != 0)
+            throw new InvalidOperationException("A page's tags, else its description, must say a mod's body when its title does not.");
         // Nyaughty's Bloodspiller (XMA 4067) names Eve only in its options.
         if (SourceBody("[Veil] Mentally Unstable", ["Rue+ M", "Off"], "RueXB+") != "RUE+" || SourceBody("[Veil] Mentally Unstable", ["YAB M"], "YAB") != string.Empty
             || SourceBody("Hanzo Dojo - Platforms Rue", [], "RueXB+") != "RUE+" || SourceBody("[Pocky] Aviator Jacket Rue-Yab S-M-L", [], "RueXB+") != string.Empty
@@ -485,6 +549,22 @@ internal static class BodyFit
             || FittedTo("Dress (Rue+ M on Nobody Small)", "Dress") is not null || FittedTo("Dress", "Dress") is not null
             || FitSources(["Dress (Rue+ M on RueXB+ Small)", "Hat", "Dress"]) is not [2, -1, -1])
             throw new InvalidOperationException("A fit must be told by its name: its source's name, then the body it went onto.");
+        var ontoRueXb = ModName("Dress", "Rue+ M", "RueXB+", ["Small"]);
+        // Hanzo Dojo's Spiked Choker names Eve on its page and holds a necklace.
+        const string choker = "chara/accessory/a0117/model/c0201a0117_nek.mdl";
+        if (HasGarment([choker, "chara/equipment/e6089/model/c0101e6089_met.mdl"]) || !HasGarment([choker, "chara/equipment/e6100/model/c0201e6100_sho.mdl"]) || !HasGarment([]))
+            throw new InvalidOperationException("A mod of jewellery or hats alone must not wait for a fit.");
+        if (!IsOnto(ontoRueXb, "Dress", "RueXB+") || IsOnto(ontoRueXb, "Dress", "YAB") || IsOnto(ontoRueXb, "Dress", "RUE+") || IsOnto(ontoRueXb, "Skirt", "RueXB+"))
+            throw new InvalidOperationException("A fit made for the body worn before must be told from one for the body worn now.");
+        int chestBit = SlotBit("chara/equipment/e6100/model/c0201e6100_top.mdl"), legsBit = SlotBit("chara/equipment/e6100/model/c0201e6100_dwn.mdl"),
+            shoesBit = SlotBit("chara/equipment/e6100/model/c0201e6100_sho.mdl");
+        if (chestBit == 0 || chestBit == legsBit || SlotBit("chara/equipment/e6100/material/v0001/mt_c0201e6100_top_a.mtrl") != 0 || SlotBit("x") != 0
+            || !Hides(chestBit, chestBit | legsBit | shoesBit) || Hides(legsBit, chestBit) || Hides(shoesBit, chestBit | legsBit | shoesBit)
+            || !Hides(chestBit | legsBit | shoesBit, shoesBit) || Hides(0, chestBit) || Hides(chestBit, 0))
+            throw new InvalidOperationException("Clothes must hide others only by the chest or the legs, or by the one slot the others have.");
+        if (!IsOnTrunk(chestBit | shoesBit) || IsOnTrunk(shoesBit) || !NeedsNoFit(["_sho: It reaches no legs, so it keeps its own shape: nothing to refit."]) || NeedsNoFit([])
+            || NeedsNoFit(["_sho: It reaches no legs, so it keeps its own shape: nothing to refit.", "_dwn: Its size could not be read."]))
+            throw new InvalidOperationException("Only a mod the refit has nothing to change in may count as fitting every body.");
         if (!IsFrom(ModName("Dress ", "Rue+ M", "RueXB+", ["Small"]), "Dress", "Rue+ M") || IsFrom(ModName("Dress", "Rue+ M", "RueXB+", ["Small"]), "Dress", "Rue+ L"))
             throw new InvalidOperationException("A fit must say which variant of its original it was made from.");
 

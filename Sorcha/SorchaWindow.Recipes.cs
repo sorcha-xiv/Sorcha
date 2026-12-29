@@ -49,7 +49,7 @@ internal sealed partial class SorchaWindow
             SetAction("Wait for the current save to finish.", false);
             return;
         }
-        if (bodyFit is not null)
+        if (IsFitDue)
         {
             keepAfterFit = (over, name);
             return;

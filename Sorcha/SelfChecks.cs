@@ -82,6 +82,7 @@ internal static class SelfChecks
         GearVariant.SelfCheck();
         ModelFile.SelfCheck();
         BodyPiercings.SelfCheck();
+        GarmentSkin.SelfCheck();
         PieceCover.SelfCheck();
         CoveredPieces.SelfCheck();
         PreviewCheck.SelfCheck();

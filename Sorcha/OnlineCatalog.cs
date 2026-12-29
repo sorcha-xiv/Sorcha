@@ -48,8 +48,9 @@ internal sealed record OnlineMod(
 {
     public string Key => $"{Source.Key}/{Id}";
 
-    // The body mods (BodyMods labels) the site says the mod is made for; empty when it does not say. Only Glamour
-    // Dresser's listing has them: XIV Mod Archive's search filters by body mod itself.
+    // The body mods (BodyMods labels) the site says the mod is made for; empty when it does not say. Glamour Dresser's
+    // listing has them. An XIV Mod Archive page has them in its tags or description, kept only when its title names none
+    // (BodyFit.PageBodies): its search filters by body mod itself.
     public string[] Bodies { get; init; } = [];
 
     // Where the package comes from: Heliosphere, Mega, Google Drive or Patreon for an XMA mod whose package Sorcha gets

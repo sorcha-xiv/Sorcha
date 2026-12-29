@@ -576,8 +576,10 @@ internal sealed partial class SorchaWindow
 
     // A bundle's versions as framed rows like the picker rows, so they read as buttons: the version's name on the left,
     // cut to fit; on the right its size or state, and the card's icon
-    // for what a click does (download, preview, take off), in the card's colors. The one on the character keeps the
-    // selection background. A version named for the character's body mod says so before its size.
+    // for what a click does (download, preview, take off), in the card's colors. Those on the character keep the
+    // selection background, and the one whose settings show under the rows has its name in gold. A page's skirt and top can
+    // both be on: a click on the one not shown opens its settings, and only its icon takes it off. A version named for the
+    // character's body mod says so before its size.
     private void DrawOnlineVersions(OnlineEntry entry)
     {
         ImGui.Spacing();
@@ -591,6 +593,7 @@ internal sealed partial class SorchaWindow
         {
             var installed = InstalledOnline(entry, variant);
             var active = IsPreviewed(installed);
+            var open = installed is not null && IsSelectedMod(selectedModDirectory, installed.Directory);
             var fits = BodyMods.Fits(variant.Label, CharacterBodyMod) ? $"fits your {CharacterBodyMod}" : null;
             var (icon, state, action, iconColor) =
                 active ? (FontAwesomeIcon.EyeSlash, "on your character", "Take it off your character", Success)
@@ -611,12 +614,15 @@ internal sealed partial class SorchaWindow
             if (active)
                 ImGui.PopStyleColor();
             ImGui.EndDisabled();
+            var opens = active && !open && ImGui.GetMousePos().X < start.X + width - height;
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                ImGui.SetTooltip(disabled ? $"{variant.Label}\nAfter the current download" : $"{variant.Label}\n{action}");
+                ImGui.SetTooltip(disabled ? $"{variant.Label}\nAfter the current download" : $"{variant.Label}\n{(opens ? "Show its settings" : action)}");
             ImGui.PopID();
             if (clicked)
             {
-                if (installed is not null)
+                if (opens)
+                    SelectMod(installed!);
+                else if (installed is not null)
                 {
                     if (!UpdateInstalledTryout(entry, installed, null))
                         ToggleMod(installed);
@@ -631,7 +637,7 @@ internal sealed partial class SorchaWindow
             var stateStart = new Vector2(start.X + width - height - stateSize.X, start.Y + padding.Y);
             draw.AddText(stateStart, Color(Muted), state);
             draw.PushClipRect(start, new Vector2(stateStart.X - padding.X, start.Y + height), true);
-            draw.AddText(start + padding, ImGui.GetColorU32(ImGuiCol.Text, alpha), variant.Label);
+            draw.AddText(start + padding, open ? Color(AccentGoldBright) : ImGui.GetColorU32(ImGuiCol.Text, alpha), variant.Label);
             draw.PopClipRect();
         }
         ImGui.PopStyleVar();
