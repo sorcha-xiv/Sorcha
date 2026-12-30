@@ -268,7 +268,14 @@ internal sealed partial class SorchaWindow
         var folder = Path.Combine(pluginInterface.GetPluginConfigDirectory(), BodyFitFolder);
         var cancellation = new CancellationTokenSource();
         var modFolder = preview.FolderOf(mod.Directory);
-        var work = Task.Run(() => RefitAsync(mod.Name, modFolder, plan, bodies, garments, installed, stamp,
+        // The installed body mods a garment may be made from, by label: a pack can mix them (BodyFit.MadeOn).
+        var sources = new Dictionary<string, string>(StringComparer.Ordinal) { [plan.SourceBody] = bodies.SourceFolder };
+        foreach (var label in BodyFit.OtherSources(bodies.Worn, plan.SourceBody, plan.Body))
+        {
+            if (InstalledBodyMod(label, onlyWorn: false) is { } other && preview.FolderOf(other.Directory) is { } otherFolder)
+                sources[label] = otherFolder;
+        }
+        var work = Task.Run(() => RefitAsync(mod.Name, modFolder, plan, bodies, sources, garments, installed, stamp,
             version, folder, cancellation.Token), cancellation.Token);
         bodyFit = new BodyFitJob(mod, plan.Made, work, cancellation);
         Trace("fit.start", true, $"Refitting {garments.Length} model(s) made on {plan.SourceBody} onto {plan.Body}.");
@@ -277,10 +284,10 @@ internal sealed partial class SorchaWindow
     // Off the framework thread: each garment's size (and a top's or an accessory's legs size), the bare body's first (BareBodyFiles, its
     // meta.json read here), then one refit after another, then the pack. The size the mod names goes along as a hint, by the
     // garment where Proteus reads any words (BodyFit.SizeWords), else the word beside its source body's name (SizeHint, its
-    // description read here too).
+    // description read here too). sources: the folders of the body mods a garment may be made from (BodyFit.MadeOn), by label.
     // installed leaves out the outdated fits this one replaces; stamp is the fit's mod version (BodyFit.Stamp); version is
     // the refit API that will make it, which says what a request may name (ProteusRefit).
-    private async Task<BodyFitOutcome> RefitAsync(string modName, string? modFolder, BodyFitPlan plan, BodyFitBodies bodies, BodyFit.Garment[] garments,
+    private async Task<BodyFitOutcome> RefitAsync(string modName, string? modFolder, BodyFitPlan plan, BodyFitBodies bodies, IReadOnlyDictionary<string, string> sources, BodyFit.Garment[] garments,
         IReadOnlySet<string> installed, string stamp, (int Major, int Minor)? version, string folder, CancellationToken cancellation)
     {
         var sized = new List<(BodyFit.Garment Garment, BodyFit.Size Size, BodyFit.Size? Legs)>();
@@ -299,11 +306,16 @@ internal sealed partial class SorchaWindow
         if (installed.Contains(name))
             return new(name, null, 0, [], [], []);
 
-        var hint = BodyFit.SizeHint(plan.SourceBody, [plan.From, modName, modFolder is null ? null : BodyFit.Description(modFolder)]);
+        var description = modFolder is null ? null : BodyFit.Description(modFolder);
         var readsWords = ProteusRefit.ReadsSizeWords(version);
         var served = readsWords && modFolder is not null ? ModOptionFiles.Read(modFolder, bodies.Worn) : [];
+        string MadeOn(BodyFit.Garment garment)
+            => modFolder is null ? plan.SourceBody : BodyFit.MadeOn(plan.SourceBody, [.. sources.Keys], garment, served, modFolder);
         string? Hint(BodyFit.Garment garment)
-            => readsWords && modFolder is not null ? BodyFit.SizeWords(plan.SourceBody, garments, garment, served, modFolder, hint) : hint;
+        {
+            var hint = BodyFit.SizeHint(MadeOn(garment), [plan.From, modName, description]);
+            return readsWords && modFolder is not null ? BodyFit.SizeWords(MadeOn(garment), garments, garment, served, modFolder, hint) : hint;
+        }
         BodyFit.Garment? Drawn(string slot, string race) => garments.FirstOrDefault(garment => garment.Slot == slot && garment.Race == race);
         var models = new List<(string GamePath, byte[] Model)>();
         var refits = new List<string>();
@@ -314,13 +326,19 @@ internal sealed partial class SorchaWindow
         {
             cancellation.ThrowIfCancellationRequested();
             var byOutfit = ProteusRefit.ReadsEndsByOutfit(version) || !BodyFit.IsEnd(garment.Slot);
-            // A piece read by the outfit's top is named by it too.
+            // A piece read by the outfit's top is named by it too, and was made on its body.
             var named = BodyFit.IsAccessory(garment.Slot) || garment.Slot == "_glv" ? Drawn("_top", garment.Race) ?? garment : garment;
             var waist = readsWords && garment.Slot == "_dwn"
                 ? BodyFit.TargetSize(proteusRefit.Sizes(bodies.TargetFolder, "_top", garment.Race), bodies.TargetChosen, bare) : null;
-            var (job, message) = proteusRefit.Start(BodyFit.Request(garment, bodies.SourceFolder, bodies.TargetFolder, size.Rel, bodies.TargetChosen,
-                hips?.Rel, byOutfit ? BodyFit.OutfitLegs(garments, garment) : null, Hint(named), byOutfit ? BodyFit.OutfitTop(garments, garment) : null,
-                readsWords && Drawn("_dwn", garment.Race) is { } legs ? Hint(legs) : null, waist?.Rel));
+            var source = MadeOn(named);
+            var legs = Drawn("_dwn", garment.Race);
+            // Legs made on another body say nothing of the hips this piece was made on, nor a top of the chest legs were.
+            var legsBody = legs is not null && MadeOn(legs) is var beneath && beneath != source ? sources[beneath] : null;
+            var withLegs = byOutfit && (legsBody is null || ProteusRefit.ReadsLegsBody(version));
+            var withTop = byOutfit && (Drawn("_top", garment.Race) is not { } top || MadeOn(top) == source);
+            var (job, message) = proteusRefit.Start(BodyFit.Request(garment, sources[source], bodies.TargetFolder, size.Rel, bodies.TargetChosen,
+                hips?.Rel, withLegs ? BodyFit.OutfitLegs(garments, garment) : null, Hint(named), withTop ? BodyFit.OutfitTop(garments, garment) : null,
+                readsWords && legs is not null ? Hint(legs) : null, waist?.Rel, legsBody));
             if (job == 0)
             {
                 refusal = message;

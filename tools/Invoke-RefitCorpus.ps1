@@ -205,6 +205,9 @@ $reference = @(
     'Frostfang Shirtless Edit/options/bibo m/'
     # Legs and bare feet in one skin mesh; the old belly came through the top.
     'Isabella/items/'
+    # Drawn in faces 100 mm across that sank into the hips, a scarf over it; a top and bottoms made on two bodies.
+    'Wintertide Sweater/items/'
+    'Frilly Bikini/top size options/tf3/'
 )
 
 function Get-RowKey($Row, [string]$Size) {

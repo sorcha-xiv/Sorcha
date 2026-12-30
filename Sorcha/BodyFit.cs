@@ -176,6 +176,22 @@ internal static class BodyFit
         return string.Join('\n', lines.OfType<string>());
     }
 
+    // The body mods a fit of the mod may be made from besides its own (sourceBody): those the worn options or their groups
+    // name, but the character's.
+    public static string[] OtherSources(IReadOnlyDictionary<string, List<string>> worn, string sourceBody, string bodyLabel)
+        => [.. Named([.. worn.SelectMany(group => group.Value.Prepend(group.Key))]).Where(label => label != sourceBody && label != bodyLabel && BodyMods.SameGender(label, bodyLabel))];
+
+    // The body mod one garment was made on: the only one that the chosen option serving its file names, else its group's,
+    // when it is among sources (the installed ones a fit may be made from), else the mod's own (sourceBody). A pack can put a
+    // top for one body over bottoms for another ("[Anno] Frilly Bikini": "TF3" over "Tre"), and each is refitted from its own.
+    public static string MadeOn(string sourceBody, IReadOnlyCollection<string> sources, Garment garment, IEnumerable<ModOptionFiles.Served> served, string modFolder)
+    {
+        var file = ModOptionFiles.Normal(Path.GetRelativePath(modFolder, garment.File));
+        var option = served.FirstOrDefault(candidate => candidate.GamePath == garment.GamePath && candidate.File == file);
+        var named = option is null ? [] : Named([option.Option]) is { Length: > 0 } own ? own : Named([option.Group]);
+        return named is [var only] && sources.Contains(only) ? only : sourceBody;
+    }
+
     // A mod's description from its meta.json, else empty.
     public static string Description(string modFolder) => MetaText(modFolder, "Description");
 
@@ -313,9 +329,10 @@ internal static class BodyFit
     // thigh-high boot, is read by them, and a shoe is kept outside the stockings those legs draw. Legs name the chest size
     // their waistband moves onto (targetTop) and the outfit's top, and the outfit's legs bring their own size words
     // (outfitLegsHint, SizeWords): both API 1.43 (ProteusRefit.ReadsSizeWords). Legs then answer the top's request too, which
-    // refits them beside it, as long as both name the same.
+    // refits them beside it, as long as both name the same. An outfit whose top and legs were made on two body mods (MadeOn)
+    // sends the legs' own body folder with them (outfitLegsBody, API 1.47, ProteusRefit.ReadsLegsBody), and no top with the legs.
     public static string Request(Garment garment, string sourceFolder, string targetFolder, string targetSize, IReadOnlyDictionary<string, List<string>> targetChosen,
-        string? targetLegs = null, string? outfitLegs = null, string? sourceHint = null, string? outfitTop = null, string? outfitLegsHint = null, string? targetTop = null)
+        string? targetLegs = null, string? outfitLegs = null, string? sourceHint = null, string? outfitTop = null, string? outfitLegsHint = null, string? targetTop = null, string? outfitLegsBody = null)
         => JsonSerializer.Serialize(new
         {
             garment = garment.File,
@@ -331,6 +348,7 @@ internal static class BodyFit
             targetLegs = TakesLegs(garment.Slot) ? targetLegs : null,
             outfitLegs = garment.Slot == "_sho" || TakesLegs(garment.Slot) && targetLegs is not null ? outfitLegs : null,
             outfitLegsHint = garment.Slot == "_dwn" || outfitLegs is null ? null : outfitLegsHint,
+            outfitLegsBody = garment.Slot == "_sho" || TakesLegs(garment.Slot) && targetLegs is not null ? outfitLegs is null ? null : outfitLegsBody : null,
             outfitTop = IsAccessory(garment.Slot) || garment.Slot == "_glv" || garment.Slot == "_dwn" && targetTop is not null ? outfitTop : null,
             targetTop = garment.Slot == "_dwn" ? targetTop : null,
         });
@@ -525,6 +543,21 @@ internal static class BodyFit
         if (SizeWords("YAB", garments, garments[0], served, mod, "M") != "YAB Medium_Buff\nYAB Chest size\nM" || SizeWords("YAB", garments, garments[1], served, mod, "M") != "YAB wc\nYAB Panties"
             || SizeWords("YAB", garments[1..], garments[1], [], mod, "M") != "YAB\nM" || SizeWords("YAB", garments, garments[1], [], mod, "M") != "YAB")
             throw new InvalidOperationException("A garment's size words must be those of the option serving its file, and the mod's own size its main garment's.");
+
+        // Frilly Bikini: a TF3 top over Tre bottoms, on a mod whose description names both.
+        ModOptionFiles.Served[] mixed = [new("Top Size Options", "TF3", garments[0].GamePath, "top/rue_m.mdl"), new("Bottom Size Options", "Tre", garments[1].GamePath, "legs/pants.mdl")];
+        if (MadeOn("Gen3", ["Gen3", "Tre"], garments[0], mixed, mod) != "Gen3" || MadeOn("Gen3", ["Gen3", "Tre"], garments[1], mixed, mod) != "Tre"
+            || MadeOn("Gen3", ["Gen3"], garments[1], mixed, mod) != "Gen3" || MadeOn("YAB", ["YAB", "Tre"], garments[1], served, mod) != "YAB")
+            throw new InvalidOperationException("A garment must be refitted from the installed body mod its own option names, else from the mod's.");
+        var wornMixed = new Dictionary<string, List<string>> { ["Top Size Options"] = ["TF3"], ["Bottom Size Options"] = ["Tre"], ["RueXB+"] = ["None"] };
+        if (!OtherSources(wornMixed, "Gen3", "RueXB+").SequenceEqual(["Tre"]) || OtherSources(new Dictionary<string, List<string>> { ["Size"] = ["Medium"] }, "Gen3", "RueXB+").Length != 0)
+            throw new InvalidOperationException("Only the body mods the worn options name may be looked up as further sources.");
+        using (var over = JsonDocument.Parse(Request(garments[0], "C:/mods/Gen3", "C:/mods/RUEXB+", "chest/small.mdl", new Dictionary<string, List<string>>(), "legs/a.mdl", garments[1].File, outfitLegsBody: "C:/mods/Tre")))
+        using (var alone = JsonDocument.Parse(Request(garments[0], "C:/mods/Gen3", "C:/mods/RUEXB+", "chest/small.mdl", new Dictionary<string, List<string>>(), "legs/a.mdl", outfitLegsBody: "C:/mods/Tre")))
+        {
+            if (over.RootElement.GetProperty("outfitLegsBody").GetString() != "C:/mods/Tre" || alone.RootElement.GetProperty("outfitLegsBody").ValueKind != JsonValueKind.Null)
+                throw new InvalidOperationException("The body of an outfit's legs must go with those legs only.");
+        }
 
         Size[] sizes = [new("chest/small.mdl", "Chest", "Small"), new("Chest\\EXQB.mdl", "Chest", "EXQB")];
         var noBare = new HashSet<string>();

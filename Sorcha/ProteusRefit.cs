@@ -25,6 +25,7 @@ internal sealed class ProteusRefit
     private const int EndsByOutfitMinor = 27;
     private const int PiercingsMinor = 40;
     private const int SizeWordsMinor = 43;
+    private const int LegsBodyMinor = 47;
     // How often the status is read again: the card asks every frame, and an IPC tuple allocates.
     private const ulong CheckFrames = 60;
     internal const string InternalName = "SorchaRefit";
@@ -91,6 +92,10 @@ internal sealed class ProteusRefit
     // Whether that version reads a garment's size from its mod's own words (BodyFit.SizeWords) and moves the waistband of legs
     // onto the chest (BodyFit.Request's targetTop, API 1.43); an older one refuses both.
     public static bool ReadsSizeWords((int Major, int Minor)? version) => version is { Major: ApiMajor, Minor: >= SizeWordsMinor };
+
+    // Whether that version refits an outfit whose legs were made on another body mod than its top (BodyFit.Request's
+    // outfitLegsBody, API 1.47); an older one would refit them from the top's.
+    public static bool ReadsLegsBody((int Major, int Minor)? version) => version is { Major: ApiMajor, Minor: >= LegsBodyMinor };
 
     // Whether the version Check last read moves piercings that come with no outfit onto another body (API 1.40); an older one
     // refuses them.
